@@ -1,0 +1,63 @@
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from src.config.settings import get_settings
+from src.modules.identity_auth.api.router import router as identity_router
+from src.modules.identity_auth.domain import models as _auth_models  # noqa: F401
+from src.modules.tracks_catalog.api.router import router as tracks_router
+from src.modules.tracks_catalog.application.seed import seed_tracks_catalog
+from src.modules.tracks_catalog.domain import models as _tracks_models  # noqa: F401
+from src.platform.database.base import Base
+from src.platform.database.session import SessionLocal, engine
+
+
+def init_database() -> None:
+    """Cria tabelas (em desenvolvimento) e garante o seed das 3 trilhas profissionais."""
+    Base.metadata.create_all(bind=engine)
+    with SessionLocal() as db:
+        seed_tracks_catalog(db)
+
+
+def create_app(run_init_db: bool = True) -> FastAPI:
+    settings = get_settings()
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        if run_init_db:
+            init_database()
+        yield
+
+    app = FastAPI(
+        title=settings.app_name,
+        version="0.1.0",
+        description=(
+            "API Backend da plataforma Trust the Prompt para avaliação técnica por trilhas, "
+            "análise assistida por LLMs e certificação digital verificável."
+        ),
+        lifespan=lifespan,
+    )
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    @app.get("/health", tags=["Sistema"])
+    def healthcheck() -> dict[str, str]:
+        return {
+            "status": "ok",
+            "service": settings.app_name,
+            "environment": settings.app_env,
+        }
+
+    app.include_router(identity_router, prefix=settings.api_v1_prefix)
+    app.include_router(tracks_router, prefix=settings.api_v1_prefix)
+    return app
+
+
+app = create_app()
