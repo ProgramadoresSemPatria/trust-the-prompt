@@ -1,15 +1,9 @@
-"""Coleção AI Engineer no Qdrant: vetor denso com HNSW e vetor esparso."""
+"""Qdrant com dois vetores: denso 384 em HNSW e esparso, fundidos na busca."""
 
 import hashlib
 import math
-import os
 import re
-import time
-import urllib.error
 from pathlib import Path
-
-import urllib.request
-import json
 
 from qdrant_client import QdrantClient, models
 
@@ -19,7 +13,7 @@ COLLECTION = "ai-engineer"
 COLLECTIONS = ("ai-engineer", "data", "fullstack")
 DENSE = "dense"
 SPARSE = "sparse"
-DENSE_SIZE = 768
+DENSE_SIZE = 384
 
 
 def client() -> QdrantClient:
@@ -42,46 +36,15 @@ def sparse_of(text: str) -> models.SparseVector:
     return models.SparseVector(indices=indices, values=values)
 
 
-def _api_key() -> str:
-    if os.environ.get("GEMINI_API_KEY"):
-        return os.environ["GEMINI_API_KEY"]
-    env = ROOT.parent / ".env"
-    for line in env.read_text(encoding="utf-8").splitlines():
-        if line.startswith("GEMINI_API_KEY="):
-            return line.split("=", 1)[1].strip().strip('"').strip("'")
-    raise RuntimeError("GEMINI_API_KEY ausente")
-
-
 def dense_of(text: str) -> list[float]:
-    body = json.dumps(
-        {
-            "content": {"parts": [{"text": text}]},
-            "outputDimensionality": DENSE_SIZE,
-        }
-    ).encode()
-    request_body = body
-    payload = None
-    for attempt in range(5):
-        request = urllib.request.Request(
-            "https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-001:embedContent",
-            data=request_body,
-            headers={"Content-Type": "application/json", "x-goog-api-key": _api_key()},
-            method="POST",
-        )
-        try:
-            with urllib.request.urlopen(request, timeout=60) as response:
-                payload = json.load(response)
-            break
-        except urllib.error.HTTPError as error:
-            if error.code not in (429, 503) or attempt == 4:
-                raise
-            time.sleep(2 * (attempt + 1))
-    if payload is None:
-        raise RuntimeError("Embedding sem resposta")
-    values = payload["embedding"]["values"]
-    if len(values) != DENSE_SIZE:
-        raise RuntimeError(f"Embedding veio com {len(values)} dimensões")
-    return values
+    vector = [0.0] * DENSE_SIZE
+    for word in _token(text):
+        digest = hashlib.sha256(word.encode()).digest()
+        index = int.from_bytes(digest[:4], "little") % DENSE_SIZE
+        sign = 1.0 if digest[4] % 2 == 0 else -1.0
+        vector[index] += sign
+    norm = math.sqrt(sum(value * value for value in vector)) or 1.0
+    return [value / norm for value in vector]
 
 
 def _create(db: QdrantClient, name: str) -> None:
@@ -96,6 +59,22 @@ def _create(db: QdrantClient, name: str) -> None:
         },
         sparse_vectors_config={SPARSE: models.SparseVectorParams(modifier=models.Modifier.IDF)},
     )
+
+
+def ensure_area(area: str) -> None:
+    from knowledge import CATALOG, LABELS
+
+    db = client()
+    try:
+        names = [item.name for item in db.get_collections().collections]
+        stale = False
+        if area in names:
+            dense = db.get_collection(area).config.params.vectors[DENSE]
+            stale = dense.size != DENSE_SIZE or db.count(area, exact=True).count == 0
+        if area not in names or stale:
+            _upsert(db, area, LABELS.get(area, area), CATALOG[area], replace=True)
+    finally:
+        db.close()
 
 
 def upsert_knowledge(chunks: list[dict[str, str]], name: str = COLLECTION, area: str = "AI Engineer") -> int:
