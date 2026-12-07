@@ -13,7 +13,7 @@ import json
 
 from qdrant_client import QdrantClient, models
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "qdrant_data"
 COLLECTION = "ai-engineer"
 COLLECTIONS = ("ai-engineer", "data", "fullstack")

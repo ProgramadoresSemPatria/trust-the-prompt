@@ -3,7 +3,7 @@
 import sqlite3
 from pathlib import Path
 
-DB = Path(__file__).resolve().parent / "attempts.db"
+DB = Path(__file__).resolve().parents[1] / "var" / "attempts.db"
 
 
 def _connect() -> sqlite3.Connection:

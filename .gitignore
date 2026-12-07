@@ -1,6 +1,5 @@
 .env
 backend/qdrant_data/
-backend/sessions.json
-backend/attempts.db
+backend/var/
 __pycache__/
 *.pyc
