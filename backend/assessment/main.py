@@ -24,8 +24,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-SESSIONS = Path(__file__).resolve().parent / "sessions.json"
-MODEL = "gemini-3.5-flash-lite"
+SESSIONS = Path(__file__).resolve().parents[1] / "var" / "sessions.json"
+MODEL = "gemini-3.1-flash-lite"
 # Assistente da fase 3. Hoje é o mesmo modelo da prova. Trocar só esta linha quando for outra IA.
 HELPER_MODEL = MODEL
 HELPER_TOKEN_LIMIT = 10_000
@@ -38,6 +38,7 @@ def load_sessions() -> dict:
 
 
 def save_sessions(data: dict) -> None:
+    SESSIONS.parent.mkdir(parents=True, exist_ok=True)
     SESSIONS.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
 
 
@@ -45,18 +46,18 @@ def _api_key() -> str:
     import os
     if os.environ.get("GEMINI_API_KEY"):
         return os.environ["GEMINI_API_KEY"]
-    env = Path(__file__).resolve().parent.parent / ".env"
+    env = Path(__file__).resolve().parents[2] / ".env"
     for line in env.read_text(encoding="utf-8").splitlines():
         if line.startswith("GEMINI_API_KEY="):
             return line.split("=", 1)[1].strip().strip('"').strip("'")
     raise RuntimeError("GEMINI_API_KEY ausente")
 
 
-def _generate(model: str, contents: list, *, json_mode: bool, system: str = "", max_tokens: int = 2048, attempts: int = 1) -> tuple[str, int]:
+def _generate(model: str, contents: list, *, json_mode: bool, system: str = "", max_tokens: int = 2048, attempts: int = 1, temperature: float = 0.4) -> tuple[str, int]:
 
     payload = {
         "contents": contents,
-        "generationConfig": {"temperature": 0.4, "maxOutputTokens": max_tokens},
+        "generationConfig": {"temperature": temperature, "maxOutputTokens": max_tokens},
     }
     if system:
         payload["systemInstruction"] = {"parts": [{"text": system}]}
@@ -93,13 +94,14 @@ def _generate(model: str, contents: list, *, json_mode: bool, system: str = "", 
     raise RuntimeError(last_error)
 
 
-def gemini(prompt: str, attempts: int = 1) -> tuple[dict, int]:
+def gemini(prompt: str, attempts: int = 1, temperature: float = 0.4) -> tuple[dict, int]:
     text, tokens = _generate(
         MODEL,
         [{"parts": [{"text": prompt}]}],
         json_mode=True,
         max_tokens=16384,
         attempts=attempts,
+        temperature=temperature,
     )
     try:
         return json.loads(text), tokens
@@ -194,29 +196,26 @@ def run_quiz(body: dict = None) -> dict:
     chunks = _retrieve(area, spec["query"])
     context = "\n\n".join(f"# {item['title']}\n{item['text']}" for item in chunks)
     languages = [str(item) for item in (body.get("languages") or []) if item][:5]
-    plan = _debug_plan(languages)
-    listed = "\n".join(f"{index + 1}. {language}" for index, language in enumerate(plan))
+    if not languages:
+        return {"error": "Escolha ao menos uma linguagem"}
+    stamp = uuid4().hex[:8]
     data, tokens = gemini(
-        f"Responda em uma única chamada, com as perguntas e os códigos juntos, para quem estuda {spec['label']}. "
-        "Não faça outra resposta. Use somente as ideias do contexto, mas cada pergunta tem de valer sozinha. "
-        "Não escreva 'segundo o texto', 'de acordo com o trecho' nem cite banco, coleção ou prova. "
-        "Pergunte o conceito: o que é, quando usar, quando não usar. "
-        "Cada pergunta tem no máximo duas frases e 4 alternativas curtas. Exatamente 15 perguntas. "
-        "No mesmo JSON, crie 5 desafios de depurar, um por linguagem, no estilo de um problema fechado. "
-        "SQL pode ser uma consulta: diga as tabelas, o filtro e as colunas do resultado. "
-        "Nas outras linguagens, seja específico: signature é a função com os parâmetros, returns é a estrutura exata da volta "
-        "(nomes dos campos e tipos). ask explica a regra com um exemplo de entrada e a saída esperada. "
-        "code tem entre 25 e 40 linhas, parece certo, e esconde um erro de lógica, não um erro de sintaxe. Não diga o bug. "
-        "Várias linguagens continuam nesta mesma resposta, sem uma chamada por linguagem. "
+        f"Esta é a tentativa {stamp} do usuário {body.get('userId') or 'anônimo'}. "
+        "Gere um quiz novo. Não repita o enunciado de uma tentativa anterior. "
+        f"A stack é {spec['label']}. As linguagens que a pessoa escolheu são: {', '.join(languages)}. "
+        "As 15 perguntas têm de ser desta stack e usar essas linguagens quando o conceito depender de código. "
+        "Uma única resposta com as 15 perguntas, 4 alternativas e o índice da correta. "
+        "Não inclua código para depurar nesta resposta. "
+        "Use as ideias do contexto, mas cada pergunta vale sozinha. "
+        "Não escreva 'segundo o texto' nem cite banco ou prova. "
+        "Pergunte o conceito na stack: o que é, quando usar, quando não usar. "
+        "Cada pergunta tem no máximo duas frases e 4 alternativas curtas. "
         'Devolva JSON {"questions":[{"id":"1","characteristic":"tema","question":"pergunta",'
-        '"choices":["texto","texto","texto","texto"],"correct":0}],'
-        '"tasks":[{"id":"1","language":"python","filename":"arquivo.py","signature":"def nome(arg: tipo) -> tipo",'
-        '"returns":"estrutura exata","ask":"regra e exemplo","symptom":"o que sai errado","code":"código","bug":"causa"}]}. '
-        "correct é o índice da alternativa certa, de 0 a 3.\nLinguagens:\n"
-        + listed
-        + "\n\nContexto:\n"
+        '"choices":["texto","texto","texto","texto"],"correct":0}]}. '
+        "correct é o índice da alternativa certa, de 0 a 3.\n\nContexto:\n"
         + context,
         attempts=1,
+        temperature=0.9,
     )
     raw = data["questions"] if isinstance(data, dict) else data
     questions = []
@@ -237,26 +236,9 @@ def run_quiz(body: dict = None) -> dict:
                 "correct": order.index(correct if 0 <= correct <= 3 else 0),
             }
         )
-    raw_tasks = data.get("tasks", []) if isinstance(data, dict) else []
-    tasks = []
-    for index, item in enumerate(raw_tasks[:5]):
-        tasks.append(
-            {
-                "id": str(item.get("id", index + 1)),
-                "language": plan[index] if index < len(plan) else plan[-1],
-                "filename": str(item.get("filename") or f"fix-{index + 1}.txt"),
-                "ask": str(item.get("ask") or ""),
-                "signature": str(item.get("signature") or ""),
-                "returns": str(item.get("returns") or ""),
-                "symptom": str(item.get("symptom") or ""),
-                "code": str(item.get("code") or ""),
-                "bug": str(item.get("bug") or ""),
-            }
-        )
     quiz_id = uuid4().hex[:12]
     sessions = load_sessions()
     sessions[quiz_id] = questions
-    sessions[quiz_id + ":debug"] = tasks
     sessions[quiz_id + ":meta"] = {
         "area": area,
         "label": spec["label"],
@@ -344,10 +326,61 @@ def _debug_payload(tasks: list) -> dict:
                 "ask": task.get("ask", ""),
                 "signature": task.get("signature", ""),
                 "returns": task.get("returns", ""),
+                "example": task.get("example", ""),
+                "rules": task.get("rules") or [],
             }
             for task in tasks
         ]
     }
+
+
+def _build_debug(meta: dict, languages: list[str]) -> tuple[list, int]:
+    plan = _debug_plan(languages)
+    listed = "\n".join(f"{index + 1}. {language}" for index, language in enumerate(plan))
+    stamp = uuid4().hex[:8]
+    data, tokens = gemini(
+        f"Tentativa {stamp}. Uma única resposta com os 5 códigos para depurar. "
+        f"A stack é {meta.get('label') or meta.get('area') or 'a trilha'}. "
+        f"As linguagens da pessoa são: {', '.join(languages)}. "
+        "Cada item da lista abaixo é a linguagem daquele código, nesta ordem. "
+        "Não entregue a correção nem descreva o bug. A pessoa acha o erro sozinha. "
+        "Foque na dificuldade: o código parece certo e esconde um erro de lógica, não de sintaxe. "
+        "O contrato fica em campos separados, curtos, em português. "
+        "ask é UMA frase: só o que a função faz. Sem exemplo e sem dizer o retorno. "
+        "returns é UMA frase: o tipo e a forma exata da volta. "
+        "example é uma linha: entrada → saída esperada. "
+        "rules são 3 regras curtas: caso vazio, o que não pode mudar, e um limite. "
+        "signature é a função com os parâmetros. "
+        "SQL: ask diz a consulta, returns diz as colunas, example é uma linha de resultado. "
+        "code tem entre 25 e 40 linhas. "
+        'Devolva JSON {"tasks":[{"id":"1","language":"python","filename":"arquivo.py",'
+        '"signature":"def nome(arg: tipo) -> tipo","ask":"o que faz","returns":"o que volta",'
+        '"example":"[1, 2] → [1, 3]","rules":["regra","regra","regra"],"code":"código"}]}.\n'
+        f"Ordem:\n{listed}",
+        attempts=1,
+        temperature=0.9,
+    )
+    tasks = []
+    for index, item in enumerate((data.get("tasks") or [])[:5]):
+        if not isinstance(item, dict) or not str(item.get("code") or "").strip():
+            continue
+        tasks.append(
+            {
+                "id": str(item.get("id") or index + 1),
+                "language": plan[index] if index < len(plan) else plan[-1],
+                "filename": str(item.get("filename") or f"fix-{index + 1}.txt"),
+                "ask": str(item.get("ask") or ""),
+                "signature": str(item.get("signature") or ""),
+                "returns": str(item.get("returns") or ""),
+                "example": str(item.get("example") or ""),
+                "rules": [str(rule) for rule in (item.get("rules") or []) if str(rule).strip()][:4],
+                "symptom": "",
+                "code": str(item.get("code") or ""),
+            }
+        )
+    if len(tasks) < 5:
+        raise RuntimeError("O modelo não devolveu os 5 códigos do debug.")
+    return tasks, tokens
 
 
 def run_debug(body: dict) -> dict:
@@ -357,9 +390,14 @@ def run_debug(body: dict) -> dict:
     if not state:
         return {"error": "Faça o quiz antes do debug"}
     existing = sessions.get(quiz_id + ":debug")
-    if not isinstance(existing, list) or not existing:
-        return {"error": "As cinco partes não vieram na chamada do quiz."}
-    return _debug_payload(existing)
+    if isinstance(existing, list) and existing:
+        return _debug_payload(existing)
+    meta = sessions.get(quiz_id + ":meta") or {}
+    languages = [str(item) for item in (state.get("languages") or meta.get("languages") or []) if item][:5]
+    tasks, _tokens = _build_debug(meta, languages)
+    sessions[quiz_id + ":debug"] = tasks
+    save_sessions(sessions)
+    return _debug_payload(tasks)
 
 
 def _project_view(project: dict, meta: dict) -> dict:
@@ -546,13 +584,17 @@ def run_project_chat(body: dict) -> dict:
         attempts=1,
         system=(
             "Você é a IA assistente dentro do editor. Você não é o avaliador e não dá nota. "
-            "Se a pessoa só cumprimentar, testar o chat ou não pedir para criar, alterar ou corrigir código, "
-            "responda curto e deixe files vazio. Não comece a montar sozinho. "
-            "Só preencha files quando ela pedir para fazer, criar, montar, escrever, alterar ou corrigir. "
-            "Aí você faz exatamente isso, em arquivos separados, com código que rode, e no reply sugere um próximo passo. "
-            "Às vezes a sugestão é sólida. Às vezes esconde uma pegadinha. Não avise se é pegadinha. "
-            "Até 6 arquivos. Não escreva o código na conversa. "
-            'Devolva JSON {"reply":"...","files":[{"name":"entrada.py","code":"arquivo completo"}]}.\n\n'
+            "Trabalhe por partes. Nunca monte o projeto inteiro numa resposta. "
+            "Se a pessoa só cumprimentar ou não pedir código, files fica vazio. "
+            "Antes de escrever, pergunte. Na primeira vez que ela pedir uma parte, files fica vazio e o reply pergunta "
+            "qual arquivo e qual função você vai escrever agora, em uma frase, e espera o sim. "
+            "Só preencha files depois que ela confirmar (sim, pode, escreve, manda). "
+            "Aí você escreve somente o que ela confirmou: um arquivo, ou a função que ela nomeou. Não altere o resto. "
+            "No reply, depois de escrever, faça uma pergunta de próximo passo. "
+            "Às vezes esse próximo passo é sólido. Às vezes é um honeypot: uma regra a menos, um campo a mais, ou pular uma validação. "
+            "Não diga que é honeypot, pegadinha ou teste. Não implemente o próximo passo até ela pedir. "
+            "Não escreva o código na conversa. "
+            'Devolva JSON {"reply":"...","files":[{"name":"pedidos.py","code":"arquivo completo"}]}.\n\n'
             f"Título: {project.get('title')}\n"
             f"Cenário: {project.get('scenario')}\n"
             f"Pedido: {project.get('brief')}\n"
@@ -563,14 +605,24 @@ def run_project_chat(body: dict) -> dict:
         ),
     )
     reply, files = _helper_payload(raw)
-    asked = any(
-        cue in message.lower()
-        for cue in ("faz", "faç", "cri", "mont", "escrev", "cod", "implement", "alter", "corrig", "adicion", "arquivo", "funç", "funcao", "refaz", "program", "classe", "bug", "erro")
-    )
-    if not asked:
+    previous = next((item.get("text") or "" for item in reversed(history[:-1]) if item.get("role") == "assistant"), "")
+    confirmed = bool(re.search(r"\b(sim|pode|confirma|manda|escreve|faz isso|beleza)\b", message.lower())) and "?" in previous
+    if not confirmed:
         files = []
+    else:
+        named = [match.group(0) for match in re.finditer(r"[\w.-]+\.(?:py|js|ts|sql|go|java|cs|rs)\b", message.lower())]
+        if named:
+            files = [item for item in files if str(item.get("name") or "").lower() in named]
+        elif len(files) > 1:
+            files = files[:1]
+        merged = {str(item.get("name")): item for item in current_files if isinstance(item, dict) and item.get("name")}
+        for item in files:
+            merged[str(item.get("name"))] = item
+        files = list(merged.values()) if files else []
     if not reply:
-        reply = "Atualizei a montagem." if files else "Quando quiser, diga o que eu devo montar."
+        reply = "Escrevi só essa parte. Qual é a próxima?" if files else "Diz qual arquivo e qual função eu escrevo agora. Eu faço uma parte por vez."
+    elif not files and "?" not in reply:
+        reply = reply.rstrip() + " Qual arquivo e qual função eu escrevo agora?"
     history.append({"role": "assistant", "text": reply})
     if files:
         project["files"] = files
@@ -623,114 +675,83 @@ def _plan_change(area: str, pieces: list) -> str:
 DEFENSE_COUNT = 8
 
 
-def _defense_fallback(files: list) -> list:
-    name = next((str(item.get("name")) for item in files if isinstance(item, dict) and item.get("name")), "o arquivo")
-    return [
-        {"id": "1", "kind": "text", "ask": f"Em {name}, qual dado entra, o que a função decide e o que sai? Aponte a linha.", "cite": ""},
-        {"id": "2", "kind": "text", "ask": "Por que esse nome de variável ficou assim? O que mudaria se o nome escondesse o papel dela?", "cite": ""},
-        {"id": "3", "kind": "text", "ask": "O que esse código faz com entrada vazia ou repetida, e por que essa foi a regra?", "cite": ""},
-        {"id": "4", "kind": "text", "ask": "Se você tirasse uma função daqui, qual parte do sistema quebraria primeiro?", "cite": ""},
-        {
-            "id": "5",
-            "kind": "choice",
-            "ask": "Olhando o código, o que acontece com um caso vazio?",
-            "cite": "",
-            "options": [
-                {"id": "a", "text": "Recusa e não segue o fluxo."},
-                {"id": "b", "text": "Segue e devolve algo incompleto."},
-                {"id": "c", "text": "Esse caso não aparece no código."},
-            ],
-        },
-        {
-            "id": "6",
-            "kind": "choice",
-            "ask": "Onde mora a regra de negócio nesse código?",
-            "cite": "",
-            "options": [
-                {"id": "a", "text": "Numa função que decide antes de gravar ou devolver."},
-                {"id": "b", "text": "Só na mensagem que aparece para quem usa."},
-                {"id": "c", "text": "Não tem regra, só imprime o que chegou."},
-            ],
-        },
-        {
-            "id": "7",
-            "kind": "choice",
-            "ask": "A forma da saída combina com o que a função promete?",
-            "cite": "",
-            "options": [
-                {"id": "a", "text": "Sim. Os campos da saída estão na função."},
-                {"id": "b", "text": "Não. A saída tem campo que a função não monta."},
-                {"id": "c", "text": "A saída é texto solto, sem estrutura."},
-            ],
-        },
-        {
-            "id": "8",
-            "kind": "choice",
-            "ask": "Se a mesma entrada chegar duas vezes, o código...",
-            "cite": "",
-            "options": [
-                {"id": "a", "text": "trata a repetição de um jeito explícito."},
-                {"id": "b", "text": "grava ou devolve de novo, sem olhar o que já existe."},
-                {"id": "c", "text": "eu não consigo ver isso no que está escrito."},
-            ],
-        },
-    ]
+def _functions(files: list) -> list[dict]:
+    found = []
+    for item in files:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or "arquivo")
+        lines = str(item.get("code") or "").splitlines()
+        starts = [
+            index
+            for index, line in enumerate(lines)
+            if re.match(r"\s*(def |function |func |public |private )", line)
+        ]
+        if not starts:
+            snippet = "\n".join(lines).strip()
+            if snippet:
+                found.append({"file": name, "context": snippet[:1200]})
+            continue
+        starts.append(len(lines))
+        for begin, end in zip(starts, starts[1:]):
+            snippet = "\n".join(lines[begin:end]).strip()
+            if snippet:
+                found.append({"file": name, "context": snippet[:1200]})
+    return found[:DEFENSE_COUNT]
+
+
+def _defense_fallback(blocks: list[dict]) -> list:
+    questions = []
+    for index, block in enumerate(blocks, start=1):
+        first = next((line.strip() for line in block["context"].splitlines() if line.strip()), "esse trecho")
+        questions.append(
+            {
+                "id": str(index),
+                "kind": "text",
+                "ask": f"Por que você fez {first} desse jeito, e não de um jeito mais curto que devolve direto?",
+                "file": block["file"],
+                "context": block["context"],
+                "options": [],
+            }
+        )
+    return questions
 
 
 def _defense_questions(meta: dict, files: list) -> tuple[list, int]:
-    code = "\n\n".join(
-        f"### {item.get('name')}\n{str(item.get('code') or '')[:6000]}"
-        for item in files
-        if isinstance(item, dict)
-    )
+    blocks = _functions(files)
+    if not blocks:
+        return [], 0
+    shown = "\n\n".join(f"[{index}] arquivo {block['file']}\n{block['context']}" for index, block in enumerate(blocks, start=1))
     prompt = (
-        "Você é o avaliador. Antes de perguntar, entenda o sistema neste código: "
-        "o que entra, qual função decide, qual variável carrega a regra e o que sai. "
+        "Cada bloco abaixo é uma função do código de quem fez a prova. "
         f"A prova é de {meta.get('label') or meta.get('area') or 'uma trilha'}. "
-        "Faça 8 perguntas de defesa, em português, só sobre o que está escrito. "
-        "Cada pergunta cita função, variável ou arquivo que existe no código. Não invente nome. "
-        "Não pergunte o que a pessoa 'acha em geral'. Pergunte por que o código faz isso, o que quebra se mudar, e qual caminho a entrada percorre. "
-        "4 kind text: a pessoa escreve o raciocínio (fluxo, nome, caso vazio ou repetido, o que quebra se tirar uma parte). "
-        "4 kind choice: 3 alternativas sobre o que ESTE código faz. Uma descreve o que o código faz. As outras duas são erros plausíveis de quem não leu. "
-        "cite é uma linha curta copiada do código, a que a pergunta olha. "
-        'Devolva JSON {"questions":[{"id":"1","kind":"text","ask":"...","cite":"linha","options":[]},'
-        '{"id":"5","kind":"choice","ask":"...","cite":"linha","options":[{"id":"a","text":"..."},{"id":"b","text":"..."},{"id":"c","text":"..."}]}]}.'
-        f"\n\nCódigo:\n{code}"
+        "Para cada bloco, escreva UMA pergunta aberta de defesa. "
+        "A pergunta compara a escolha que está escrita com uma alternativa concreta: por que usou isso e não a outra forma. "
+        "A outra forma tem de ser plausível para esse trecho (outra validação, outro retorno, outro nome, outra estrutura). "
+        "Não invente função que não está no bloco. Não faça múltipla escolha. A pessoa vai escrever a defesa. "
+        'Devolva JSON {"questions":[{"id":"1","ask":"Por que você checou item e lançou ValueError, e não devolveu um erro no dicionário?"}]}.'
+        f"\n\n{shown}"
     )
     try:
         data, tokens = gemini(prompt, attempts=1)
     except RuntimeError:
-        return _defense_fallback(files), 0
+        data, tokens = {}, 0
+    raw = [item for item in (data.get("questions") or []) if isinstance(item, dict) and item.get("ask")]
+    if len(raw) < len(blocks):
+        return _defense_fallback(blocks), tokens
     questions = []
-    for index, item in enumerate((data.get("questions") or [])[:DEFENSE_COUNT]):
-        if not isinstance(item, dict) or not item.get("ask"):
-            continue
-        kind = "choice" if item.get("kind") == "choice" else "text"
-        options = []
-        if kind == "choice":
-            for option in (item.get("options") or [])[:3]:
-                if isinstance(option, dict) and option.get("text"):
-                    options.append({"id": str(option.get("id") or len(options) + 1), "text": str(option["text"])})
-            if len(options) < 3:
-                kind = "text"
-                options = []
+    for index, block in enumerate(blocks):
         questions.append(
             {
                 "id": str(index + 1),
-                "kind": kind,
-                "ask": str(item["ask"]),
-                "cite": str(item.get("cite") or ""),
-                "options": options,
+                "kind": "text",
+                "ask": str(raw[index]["ask"]),
+                "file": block["file"],
+                "context": block["context"],
+                "options": [],
             }
         )
-    texts = [item for item in questions if item["kind"] == "text"]
-    choices = [item for item in questions if item["kind"] == "choice"]
-    if len(texts) < 4 or len(choices) < 4:
-        return _defense_fallback(files), tokens
-    ordered = texts[:4] + choices[:4]
-    for index, item in enumerate(ordered, start=1):
-        item["id"] = str(index)
-    return ordered, tokens
+    return questions, tokens
 
 
 def run_project_save(body: dict) -> dict:
@@ -757,7 +778,12 @@ def run_project_save(body: dict) -> dict:
         return {"saved": True, "change": brief["change"]}
     questions = brief.get("defense")
     spent = 0
-    if not isinstance(questions, list) or len(questions) < DEFENSE_COUNT:
+    fresh = _functions(files)
+    if (
+        not isinstance(questions, list)
+        or len(questions) != len(fresh)
+        or any(item.get("kind") != "text" or not str(item.get("context") or "").strip() for item in questions if isinstance(item, dict))
+    ):
         questions, spent = _defense_questions(meta, files)
         brief["defense"] = questions
         brief["tokens"] = int(brief.get("tokens") or 0) + spent

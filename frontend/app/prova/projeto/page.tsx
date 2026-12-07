@@ -28,7 +28,7 @@ function ProjectScreen() {
   const quizId = params.get("quiz") || "";
   const [status, setStatus] = useState("Abrindo o laboratório.");
   const [change, setChange] = useState("");
-  const [defense, setDefense] = useState<{ id: string; ask: string; kind?: string; cite?: string; options?: { id: string; text: string }[] }[]>([]);
+  const [defense, setDefense] = useState<{ id: string; ask: string; kind?: string; cite?: string; context?: string; file?: string; options?: { id: string; text: string }[] }[]>([]);
   const [defenseStep, setDefenseStep] = useState(0);
   const [picks, setPicks] = useState<Record<string, string>>({});
   const [tokens, setTokens] = useState(0);
@@ -232,12 +232,15 @@ function ProjectScreen() {
         {!project && <p className="lead">{status}</p>}
         {defenseQuestion && (
           <section className="defense">
+            <p className="defense-file">{defenseQuestion.file || "arquivo"}</p>
+            {(defenseQuestion.context || defenseQuestion.cite) && (
+              <pre className="defense-cite">{defenseQuestion.context || defenseQuestion.cite}</pre>
+            )}
             <h1>{defenseQuestion.ask}</h1>
-            {defenseQuestion.cite && <pre className="defense-cite">{defenseQuestion.cite}</pre>}
             {defenseQuestion.kind === "text" ? (
               <textarea
                 className="defense-input"
-                placeholder="Escreva com o código na frente."
+                placeholder="Defenda essa escolha."
                 value={picks[defenseQuestion.id] || ""}
                 onChange={(event) => setPicks((current) => ({ ...current, [defenseQuestion.id]: event.target.value }))}
               />

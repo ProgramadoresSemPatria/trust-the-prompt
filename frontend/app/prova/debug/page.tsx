@@ -13,6 +13,8 @@ type Task = {
   ask?: string;
   signature?: string;
   returns?: string;
+  example?: string;
+  rules?: string[];
 };
 
 function DebugScreen() {
@@ -136,22 +138,36 @@ function DebugScreen() {
                 <span>{task.filename}</span>
                 <span>{task.language}</span>
               </div>
-              <p className="ask">
-                <span>Tarefa</span>
-                {task.ask}
-                {task.signature && (
-                  <>
-                    <span>Assinatura</span>
-                    {task.signature}
-                  </>
-                )}
+              <dl className="ask">
+                <div>
+                  <dt>Tarefa</dt>
+                  <dd>{task.ask}</dd>
+                </div>
                 {task.returns && (
-                  <>
-                    <span>Deve retornar</span>
-                    {task.returns}
-                  </>
+                  <div>
+                    <dt>Deve retornar</dt>
+                    <dd>{task.returns}</dd>
+                  </div>
                 )}
-              </p>
+                {task.signature && (
+                  <div>
+                    <dt>Assinatura</dt>
+                    <dd>{task.signature}</dd>
+                  </div>
+                )}
+                {task.example && (
+                  <div>
+                    <dt>Exemplo</dt>
+                    <dd>{task.example}</dd>
+                  </div>
+                )}
+                {(task.rules || []).length > 0 && (
+                  <div>
+                    <dt>Regras</dt>
+                    <dd>{task.rules.join(" · ")}</dd>
+                  </div>
+                )}
+              </dl>
               <textarea
                 className="codepad"
                 value={drafts[task.id] ?? ""}
