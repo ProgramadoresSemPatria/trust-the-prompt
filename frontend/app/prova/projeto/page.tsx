@@ -2,6 +2,7 @@
 
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
+import { preloadLab } from "@/lib/lab-preload";
 import { userId } from "@/lib/user-id";
 
 const WAITING = ["Pensando...", "Raciocinando...", "Projetando...", "Escrevendo os arquivos...", "Revisando a sugestão..."];
@@ -27,7 +28,7 @@ function ProjectScreen() {
   const quizId = params.get("quiz") || "";
   const [status, setStatus] = useState("Abrindo o laboratório.");
   const [change, setChange] = useState("");
-  const [defense, setDefense] = useState<{ id: string; ask: string; options: { id: string; text: string }[] }[]>([]);
+  const [defense, setDefense] = useState<{ id: string; ask: string; kind?: string; options?: { id: string; text: string }[] }[]>([]);
   const [defenseStep, setDefenseStep] = useState(0);
   const [picks, setPicks] = useState<Record<string, string>>({});
   const [tokens, setTokens] = useState(0);
@@ -58,13 +59,7 @@ function ProjectScreen() {
       return;
     }
     let cancel = false;
-    fetch("/api/project", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ quizId }),
-    })
-      .then((response) => response.json())
-      .then((payload) => {
+    preloadLab(quizId).then((payload) => {
         if (cancel) return;
         if (payload.error) {
           setStatus(payload.error);
@@ -189,8 +184,9 @@ function ProjectScreen() {
 
   async function finishDefense() {
     const current = defense[defenseStep];
-    if (!current || !picks[current.id]) {
-      setStatus("Escolha uma opção.");
+    const written = (picks[current.id] || "").trim();
+    if (!current || !written) {
+      setStatus(current?.kind === "text" ? "Escreva a defesa." : "Escolha uma opção.");
       return;
     }
     if (defenseStep < defense.length - 1) {
@@ -206,7 +202,11 @@ function ProjectScreen() {
         body: JSON.stringify({
           quizId,
           userId: userId(),
-          picks: defense.map((item) => ({ id: item.id, option: picks[item.id] })),
+          picks: defense.map((item) => ({
+            id: item.id,
+            option: item.kind === "text" ? "" : picks[item.id],
+            text: item.kind === "text" ? picks[item.id] : "",
+          })),
         }),
       });
       const payload = await response.json();
@@ -214,7 +214,7 @@ function ProjectScreen() {
         setStatus(payload.error || "Não foi possível registrar a defesa.");
         return;
       }
-      router.replace("/home");
+      router.replace(`/prova/resultado?quiz=${quizId}`);
     } catch {
       setStatus("Não foi possível registrar a defesa.");
     } finally {
@@ -234,18 +234,26 @@ function ProjectScreen() {
           <section className="lab-card lab-change">
             <p className="exam-card-kicker">Por que foi assim</p>
             <h2>{defenseQuestion.ask}</h2>
-            <div className="lab-options">
-              {defenseQuestion.options.map((option) => (
-                <button
-                  key={option.id}
-                  type="button"
-                  className={picks[defenseQuestion.id] === option.id ? "is-on" : ""}
-                  onClick={() => setPicks((current) => ({ ...current, [defenseQuestion.id]: option.id }))}
-                >
-                  {option.text}
-                </button>
-              ))}
-            </div>
+            {defenseQuestion.kind === "text" ? (
+              <textarea
+                className="codepad lab-note"
+                value={picks[defenseQuestion.id] || ""}
+                onChange={(event) => setPicks((current) => ({ ...current, [defenseQuestion.id]: event.target.value }))}
+              />
+            ) : (
+              <div className="lab-options">
+                {(defenseQuestion.options || []).map((option) => (
+                  <button
+                    key={option.id}
+                    type="button"
+                    className={picks[defenseQuestion.id] === option.id ? "is-on" : ""}
+                    onClick={() => setPicks((current) => ({ ...current, [defenseQuestion.id]: option.id }))}
+                  >
+                    {option.text}
+                  </button>
+                ))}
+              </div>
+            )}
             <p className="status">{status}</p>
             <div className="flow-actions">
               <button className="btn btn-primary" type="button" onClick={finishDefense} disabled={busy}>

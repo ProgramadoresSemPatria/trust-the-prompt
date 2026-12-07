@@ -123,7 +123,7 @@ def save_defense(quiz_id: str, picks: list) -> None:
                 INSERT INTO defense_pick (quiz_id, question_id, option_id) VALUES (?, ?, ?)
                 ON CONFLICT(quiz_id, question_id) DO UPDATE SET option_id = excluded.option_id
                 """,
-                (quiz_id, str(item.get("id")), str(item.get("option"))),
+                (quiz_id, str(item.get("id")), str(item.get("text") or item.get("option") or "")),
             )
         connection.commit()
     finally:

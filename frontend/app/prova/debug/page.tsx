@@ -4,7 +4,16 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { userId } from "@/lib/user-id";
 
-type Task = { id: string; language: string; filename: string; symptom: string; code: string; ask?: string };
+type Task = {
+  id: string;
+  language: string;
+  filename: string;
+  symptom: string;
+  code: string;
+  ask?: string;
+  signature?: string;
+  returns?: string;
+};
 
 function DebugScreen() {
   const router = useRouter();
@@ -71,7 +80,7 @@ function DebugScreen() {
         setStatus(payload.error || "Não foi possível registrar.");
         return;
       }
-      router.replace(`/prova/projeto?quiz=${quizId}`);
+      router.replace(`/prova/aviso?quiz=${quizId}`);
     } catch {
       setStatus("Não foi possível registrar.");
     } finally {
@@ -130,6 +139,18 @@ function DebugScreen() {
               <p className="ask">
                 <span>Tarefa</span>
                 {task.ask}
+                {task.signature && (
+                  <>
+                    <span>Assinatura</span>
+                    {task.signature}
+                  </>
+                )}
+                {task.returns && (
+                  <>
+                    <span>Deve retornar</span>
+                    {task.returns}
+                  </>
+                )}
               </p>
               <textarea
                 className="codepad"

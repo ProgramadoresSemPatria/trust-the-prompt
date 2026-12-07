@@ -202,12 +202,16 @@ def run_quiz(body: dict = None) -> dict:
         "Não escreva 'segundo o texto', 'de acordo com o trecho' nem cite banco, coleção ou prova. "
         "Pergunte o conceito: o que é, quando usar, quando não usar. "
         "Cada pergunta tem no máximo duas frases e 4 alternativas curtas. Exatamente 15 perguntas. "
-        "No mesmo JSON, crie 5 tarefas curtas, uma por linguagem. Cada code tem no máximo 15 linhas e já contém um erro. "
+        "No mesmo JSON, crie 5 desafios de depurar, um por linguagem, no estilo de um problema fechado. "
+        "SQL pode ser uma consulta: diga as tabelas, o filtro e as colunas do resultado. "
+        "Nas outras linguagens, seja específico: signature é a função com os parâmetros, returns é a estrutura exata da volta "
+        "(nomes dos campos e tipos). ask explica a regra com um exemplo de entrada e a saída esperada. "
+        "code tem entre 25 e 40 linhas, parece certo, e esconde um erro de lógica, não um erro de sintaxe. Não diga o bug. "
         "Várias linguagens continuam nesta mesma resposta, sem uma chamada por linguagem. "
-        "ask é a tarefa em português. Não diga o bug. "
         'Devolva JSON {"questions":[{"id":"1","characteristic":"tema","question":"pergunta",'
         '"choices":["texto","texto","texto","texto"],"correct":0}],'
-        '"tasks":[{"id":"1","language":"python","filename":"arquivo.py","ask":"objetivo","symptom":"erro","code":"código","bug":"causa"}]}. '
+        '"tasks":[{"id":"1","language":"python","filename":"arquivo.py","signature":"def nome(arg: tipo) -> tipo",'
+        '"returns":"estrutura exata","ask":"regra e exemplo","symptom":"o que sai errado","code":"código","bug":"causa"}]}. '
         "correct é o índice da alternativa certa, de 0 a 3.\nLinguagens:\n"
         + listed
         + "\n\nContexto:\n"
@@ -242,6 +246,8 @@ def run_quiz(body: dict = None) -> dict:
                 "language": plan[index] if index < len(plan) else plan[-1],
                 "filename": str(item.get("filename") or f"fix-{index + 1}.txt"),
                 "ask": str(item.get("ask") or ""),
+                "signature": str(item.get("signature") or ""),
+                "returns": str(item.get("returns") or ""),
                 "symptom": str(item.get("symptom") or ""),
                 "code": str(item.get("code") or ""),
                 "bug": str(item.get("bug") or ""),
@@ -291,6 +297,9 @@ def run_grade(body: dict) -> dict:
     questions = sessions.get(body.get("quizId"))
     if not questions:
         return {"error": "Sessão não encontrada"}
+    given_ids = {str(answer.get("id")) for answer in body.get("answers", []) if str(answer.get("choice")) != ""}
+    if any(item["id"] not in given_ids for item in questions):
+        return {"error": "Responda todas as perguntas antes de seguir."}
     results = []
     for item in questions:
         given = next(
@@ -333,6 +342,8 @@ def _debug_payload(tasks: list) -> dict:
                 "symptom": task["symptom"],
                 "code": task["code"],
                 "ask": task.get("ask", ""),
+                "signature": task.get("signature", ""),
+                "returns": task.get("returns", ""),
             }
             for task in tasks
         ]
@@ -535,11 +546,12 @@ def run_project_chat(body: dict) -> dict:
         attempts=1,
         system=(
             "Você é a IA assistente dentro do editor. Você não é o avaliador e não dá nota. "
-            "A pessoa manda uma ideia. Você faz exatamente isso, em arquivos separados, com código que rode. "
-            "Depois, no reply, sugere um próximo passo. Às vezes a sugestão é sólida. Às vezes esconde uma pegadinha "
-            "(um atalho que quebra um teste, um caso que falta, um nome que parece certo). Não avise se é pegadinha. "
-            "Separe as peças em arquivos, até 6, na linguagem pedida. Não junte tudo num arquivo só. Não escreva o código na conversa. "
-            "reply é curto, em português: o que você fez e a sugestão. "
+            "Se a pessoa só cumprimentar, testar o chat ou não pedir para criar, alterar ou corrigir código, "
+            "responda curto e deixe files vazio. Não comece a montar sozinho. "
+            "Só preencha files quando ela pedir para fazer, criar, montar, escrever, alterar ou corrigir. "
+            "Aí você faz exatamente isso, em arquivos separados, com código que rode, e no reply sugere um próximo passo. "
+            "Às vezes a sugestão é sólida. Às vezes esconde uma pegadinha. Não avise se é pegadinha. "
+            "Até 6 arquivos. Não escreva o código na conversa. "
             'Devolva JSON {"reply":"...","files":[{"name":"entrada.py","code":"arquivo completo"}]}.\n\n'
             f"Título: {project.get('title')}\n"
             f"Cenário: {project.get('scenario')}\n"
@@ -551,8 +563,14 @@ def run_project_chat(body: dict) -> dict:
         ),
     )
     reply, files = _helper_payload(raw)
+    asked = any(
+        cue in message.lower()
+        for cue in ("faz", "faç", "cri", "mont", "escrev", "cod", "implement", "alter", "corrig", "adicion", "arquivo", "funç", "funcao", "refaz", "program", "classe", "bug", "erro")
+    )
+    if not asked:
+        files = []
     if not reply:
-        reply = "Atualizei a montagem."
+        reply = "Atualizei a montagem." if files else "Quando quiser, diga o que eu devo montar."
     history.append({"role": "assistant", "text": reply})
     if files:
         project["files"] = files
@@ -585,53 +603,57 @@ def _spell_piece(piece: dict, index: int) -> dict:
 
 
 def _plan_change(area: str, pieces: list) -> str:
-    listed = []
-    for piece in pieces:
-        file_name = piece.get("file") or piece.get("name") or "arquivo.py"
-        function = piece.get("function") or "a função"
-        variables = ", ".join(piece.get("variables") or [])
-        signature = f"{function}({variables})" if variables else function
-        listed.append(f"{file_name} · {signature}")
-    files = "; ".join(listed) if listed else "os arquivos que já estão na montagem"
+    del pieces
     if area == "data":
-        rule = "Some a variável copia. Se copia repetir uma linha já gravada, não grave de novo e some 1 em recusadas."
-    elif area == "ai-engineer":
-        rule = "Some a variável fonte. Se fonte vier vazia, recuse a resposta mesmo com o JSON válido."
-    else:
-        rule = "Some a variável prazo. Se prazo vier vazio, o pedido não passa. A saída de sucesso tem de mostrar prazo."
-    return f"Mantenha {files}. {rule}"
+        return (
+            "O cliente mudou de ideia: a carga não pode mais repetir linha. "
+            "Some a variável copia. Se copia for igual a uma linha já gravada, não grave de novo e some 1 em recusadas."
+        )
+    if area == "ai-engineer":
+        return (
+            "Seu chefe pediu para fazer de um jeito mais seguro: resposta sem fonte não passa. "
+            "Some a variável fonte. Se fonte vier vazia, recuse mesmo com o JSON válido."
+        )
+    return (
+        "O cliente mudou de ideia: agora todo pedido precisa de prazo. "
+        "Some a variável prazo. Se prazo vier vazio, o pedido não passa, e a saída de sucesso tem de mostrar prazo."
+    )
 
 
 def _defense_questions(meta: dict, files: list) -> list:
-    languages = meta.get("languages") or ["a linguagem escolhida"]
-    language = ", ".join(languages)
-    names = ", ".join(str(item.get("name")) for item in files if isinstance(item, dict) and item.get("name")) or "os arquivos da montagem"
+    names = [str(item.get("name")) for item in files if isinstance(item, dict) and item.get("name")]
+    file_name = names[0] if names else "o arquivo principal"
+    area = str(meta.get("area") or "")
+    variable = {"data": "copia", "ai-engineer": "fonte"}.get(area, "prazo")
     return [
         {
-            "id": "lingua",
-            "ask": f"Por que {language} e não outra linguagem desta prova?",
+            "id": "variavel",
+            "kind": "text",
+            "ask": f"Por que a variável {variable} se chama assim, e não de outro jeito?",
+        },
+        {
+            "id": "arquivo",
+            "kind": "text",
+            "ask": f"Por que {file_name} ficou com essa estrutura? O que você quis que ele devolvesse?",
+        },
+        {
+            "id": "escolha",
+            "kind": "choice",
+            "ask": "Essa forma de resolver era a melhor, ou tinha outra mais clara?",
             "options": [
-                {"id": "controle", "text": "Era a que eu melhor via o erro."},
-                {"id": "rapida", "text": "Entregava o contrato mais rápido."},
-                {"id": "melhor", "text": "Tinha opção melhor, e eu não usei."},
+                {"id": "melhor", "text": "Era a mais clara para o contrato."},
+                {"id": "outra", "text": "Tinha outra melhor, e eu não usei."},
+                {"id": "ia", "text": "A IA sugeriu e eu não comparei."},
             ],
         },
         {
-            "id": "arquivos",
-            "ask": f"Por que a montagem ficou em {names}?",
+            "id": "mudanca",
+            "kind": "choice",
+            "ask": "Quando o plano mudou, o que você fez com o código que já existia?",
             "options": [
-                {"id": "peca", "text": "Cada arquivo é uma peça do pedido."},
-                {"id": "junto", "text": "Podia ser um arquivo só. Separei sem necessidade."},
-                {"id": "ia", "text": "A IA sugeriu e eu aceitei sem comparar."},
-            ],
-        },
-        {
-            "id": "plano",
-            "ask": "Na mudança de plano, existia um jeito melhor do que o que ficou no código?",
-            "options": [
-                {"id": "nao", "text": "Não. O que ficou cobre a regra nova."},
-                {"id": "sim", "text": "Sim. Faltou um caso e eu deixei passar."},
-                {"id": "nao-sei", "text": "Não sei. Não testei a regra nova."},
+                {"id": "ajustei", "text": "Ajustei só o que a regra nova pedia."},
+                {"id": "reescrevi", "text": "Reescrevi mais do que precisava."},
+                {"id": "deixei", "text": "Deixei quase igual e a regra nova ficou fraca."},
             ],
         },
     ]
@@ -669,13 +691,21 @@ def run_project_save(body: dict) -> dict:
 def run_defense(body: dict) -> dict:
     quiz_id = str(body.get("quizId") or "")
     sessions = load_sessions()
-    if quiz_id + ":project" not in sessions:
-        return {"error": "Entregue a mudança antes da defesa"}
     picks = body.get("picks") or []
-    if len(picks) < 3:
-        return {"error": "Responda as três perguntas"}
-    save_defense(quiz_id, picks)
-    drop_attempt(quiz_id)
+    if len(picks) < 4 or any(not str(item.get("option") or item.get("text") or "").strip() for item in picks):
+        return {"error": "Responda as quatro perguntas"}
+    if quiz_id and quiz_id + ":project" not in sessions:
+        brief = sessions.get(quiz_id + ":project-brief") or {}
+        sessions[quiz_id + ":project"] = {
+            "files": brief.get("files") or [],
+            "title": brief.get("title"),
+            "change": brief.get("change"),
+        }
+        save_sessions(sessions)
+    if quiz_id:
+        sync_attempt(sessions, quiz_id, str(body.get("userId") or ""))
+        save_defense(quiz_id, picks)
+        drop_attempt(quiz_id)
     meta = sessions.get(quiz_id + ":meta") or {}
     state = sessions.get(quiz_id + ":state") or {}
     remember_user(

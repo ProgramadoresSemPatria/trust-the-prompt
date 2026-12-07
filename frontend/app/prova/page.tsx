@@ -104,6 +104,11 @@ function ProvaScreen() {
   }
 
   async function gradeQuiz() {
+    const missing = questions.filter((question) => !answers[question.id]).length;
+    if (missing) {
+      setStatus(missing === 1 ? "Falta 1 pergunta." : `Faltam ${missing} perguntas.`);
+      return;
+    }
     setBusy(true);
     setStatus("Enviando.");
     try {
