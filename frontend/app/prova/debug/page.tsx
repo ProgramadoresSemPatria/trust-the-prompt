@@ -52,7 +52,7 @@ function DebugScreen() {
     return () => {
       cancel = true;
     };
-  }, [quizId, router]);
+  }, [quizId]);
 
   async function finish(nextDrafts: Record<string, string>) {
     setBusy(true);

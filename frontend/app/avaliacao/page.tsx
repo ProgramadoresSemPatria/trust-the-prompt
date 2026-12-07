@@ -29,14 +29,7 @@ export default function AvaliacaoPage() {
               <h3>{track.name}</h3>
               <p>{track.text}</p>
               <p className="meta">{track.meta}</p>
-              <a
-                className="track-go"
-                href={`/prova?trilha=${track.slug}`}
-                onClick={(event) => {
-                  event.preventDefault();
-                  window.location.assign(`/prova?trilha=${track.slug}`);
-                }}
-              >
+              <a className="track-go" href={`/prova?trilha=${track.slug}`}>
                 Começar <span aria-hidden="true">→</span>
               </a>
             </article>

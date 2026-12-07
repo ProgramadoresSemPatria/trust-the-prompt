@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { userId } from "@/lib/user-id";
 
 const TRACKS: Record<string, { label: string; lead: string }> = {
@@ -37,6 +37,7 @@ function ProvaScreen() {
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [sent, setSent] = useState(false);
   const router = useRouter();
+  const asking = useRef(false);
 
   useEffect(() => {
     sessionStorage.removeItem("ttp-done");
@@ -73,6 +74,8 @@ function ProvaScreen() {
       setStatus("Escolha pelo menos uma linguagem.");
       return;
     }
+    if (asking.current) return;
+    asking.current = true;
     setBusy(true);
     setStatus("Preparando as 15 perguntas.");
     setSent(false);
@@ -80,11 +83,12 @@ function ProvaScreen() {
       const response = await fetch(`${API}/quiz`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ area, userId: userId() }),
+        body: JSON.stringify({ area, userId: userId(), languages }),
       });
       const payload = await response.json();
       if (!response.ok || payload.error) {
         setStatus(payload.error || "Não foi possível gerar o quiz.");
+        asking.current = false;
         return;
       }
       setQuizId(payload.quizId);
@@ -93,6 +97,7 @@ function ProvaScreen() {
       setStatus("");
     } catch {
       setStatus("Não foi possível gerar a prova.");
+      asking.current = false;
     } finally {
       setBusy(false);
     }

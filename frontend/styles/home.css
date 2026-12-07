@@ -467,16 +467,16 @@ h3 { margin: 0; font-family: var(--serif); font-weight: 560; letter-spacing: -0.
 
 .principles article {
   padding-top: 18px;
-  border-top: 1px solid rgba(20, 27, 23, 0.14);
+  border-top: 1px solid var(--line);
 }
 .principles h3 { font-size: 30px; }
-.principles p { margin: 12px 0 0; color: var(--muted-ink); max-width: 32ch; }
+.principles p { margin: 12px 0 0; color: var(--muted); max-width: 32ch; }
 
 .faq-block { padding-bottom: 28px; }
 .section-head.tight { margin-bottom: 18px; }
 .section-head.tight h2 { max-width: none; }
-.faq { display: grid; border-top: 1px solid rgba(20, 27, 23, 0.14); }
-.item { border-bottom: 1px solid rgba(20, 27, 23, 0.14); }
+.faq { display: grid; border-top: 1px solid var(--line); }
+.item { border-bottom: 1px solid var(--line); }
 .item h3 { margin: 0; font-family: var(--sans); font-weight: 500; letter-spacing: 0; }
 .item button {
   width: 100%;
@@ -510,7 +510,7 @@ h3 { margin: 0; font-family: var(--serif); font-weight: 560; letter-spacing: -0.
 .panel { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 0.3s ease; }
 .item.is-open .panel { grid-template-rows: 1fr; }
 .panel-inner { overflow: hidden; }
-.panel p { margin: 0 0 16px; max-width: 68ch; color: var(--muted-ink); }
+.panel p { margin: 0 0 16px; max-width: 68ch; color: var(--muted); }
 
 .banner {
   background: var(--lanterna);

@@ -1,10 +1,54 @@
 """Entrada usada pelo Next. Um processo só abre o Qdrant e devolve JSON."""
 
 import json
+import re
 import sys
 
 from main import run_debug, run_fixes, run_grade, run_quiz
 from runner import run_code
+
+
+def _quota_label(quota_id: str) -> str:
+    name = quota_id.lower()
+    if "token" in name and "perday" in name:
+        return "limite diário de tokens"
+    if "token" in name and "perminute" in name:
+        return "limite de tokens por minuto"
+    if "request" in name and "perday" in name:
+        return "limite diário de requisições"
+    if "request" in name and "perminute" in name:
+        return "limite de requisições por minuto"
+    return quota_id
+
+
+def explain_model_error(text: str) -> str:
+    code = ""
+    match = re.search(r"Gemini HTTP (\d+)", text)
+    if match:
+        code = match.group(1)
+    quotas = re.findall(r'"quotaId"\s*:\s*"([^"]+)"', text)
+    if not quotas:
+        quotas = re.findall(r'"quotaMetric"\s*:\s*"([^"]+)"', text)
+    if quotas:
+        details = ", ".join(f"{_quota_label(item)} ({item})" for item in dict.fromkeys(quotas))
+        return f"O modelo recusou a chamada ({code or 'limite'}): {details}."
+    if code == "429":
+        return "O modelo recusou a chamada: limite de uso atingido (429), sem dizer se foi dia, minuto ou token."
+    if code == "503":
+        return "O modelo está indisponível agora (503)."
+    if code in ("401", "403"):
+        return f"O modelo recusou a chave de acesso ({code})."
+    message = ""
+    try:
+        parsed = json.loads(text.split(": ", 1)[1])
+        message = str(parsed.get("error", {}).get("message") or "")
+    except (json.JSONDecodeError, IndexError, AttributeError):
+        message = ""
+    if message:
+        return f"O modelo recusou a chamada{f' ({code})' if code else ''}: {message[:280]}"
+    if "ilegível" in text.lower():
+        return "O modelo respondeu, mas o JSON veio ilegível."
+    return "Não foi possível falar com o modelo agora. Tente de novo."
 
 
 def main() -> None:
@@ -25,7 +69,7 @@ def main() -> None:
             payload = {"error": "comando desconhecido"}
     except Exception as exc:
         print(exc, file=sys.stderr)
-        payload = {"error": "Não foi possível falar com o modelo agora. Tente de novo."}
+        payload = {"error": explain_model_error(str(exc))}
     json.dump(payload, sys.stdout, ensure_ascii=False)
 
 

@@ -40,14 +40,7 @@ export default function TrilhasPage() {
                 </ul>
                 <h3>No código</h3>
                 <p>{track.code}</p>
-                <a
-                  className="btn btn-primary"
-                  href={`/prova?trilha=${track.slug}`}
-                  onClick={(event) => {
-                    event.preventDefault();
-                    window.location.assign(`/prova?trilha=${track.slug}`);
-                  }}
-                >
+                <a className="btn btn-primary" href={`/prova?trilha=${track.slug}`}>
                   Começar {track.name} <span aria-hidden="true">→</span>
                 </a>
               </div>

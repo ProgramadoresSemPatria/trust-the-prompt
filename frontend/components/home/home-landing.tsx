@@ -315,10 +315,10 @@ export function HomeLanding() {
           </div>
         </section>
 
-        <section className="slide slide-light" id="principios" data-theme="light">
+        <section className="slide slide-dark" id="principios" data-theme="dark">
           <div className="wrap">
             <div className="section-head">
-              <p className="kicker kicker-ink">Para o time, princípios</p>
+              <p className="kicker">Para o time, princípios</p>
               <div className="section-title">
                 <h2>Não é sobre decorar. É sobre resolver.</h2>
                 <p>
@@ -350,10 +350,10 @@ export function HomeLanding() {
           </div>
         </section>
 
-        <section className="slide slide-light slide-last" id="comecar" data-theme="light">
+        <section className="slide slide-dark slide-last" id="comecar" data-theme="dark">
           <div className="wrap faq-block">
             <div className="section-head tight">
-              <p className="kicker kicker-ink">Antes de começar</p>
+              <p className="kicker">Antes de começar</p>
               <h2>Boas perguntas. Respostas diretas.</h2>
             </div>
             <div className="faq">
