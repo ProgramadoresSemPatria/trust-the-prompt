@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: trust-the-prompt-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: trust_the_prompt
+      POSTGRES_PASSWORD: trust_the_prompt_dev_password
+      POSTGRES_DB: trust_the_prompt
+    ports:
+      - "5432:5432"
+    volumes:
+      - trust_the_prompt_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U trust_the_prompt -d trust_the_prompt"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  trust_the_prompt_pgdata:
