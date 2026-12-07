@@ -31,7 +31,7 @@ function Notice() {
       <div className="wrap">
         <section className="notice">
           <p className="kicker">Laboratório</p>
-          <p className="notice-count">10.000</p>
+          <p className="notice-count">5.000</p>
           <h1>tokens para a IA.</h1>
           <ul>
             <li>Esse é o limite desta etapa.</li>

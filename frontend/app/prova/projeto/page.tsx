@@ -32,7 +32,7 @@ function ProjectScreen() {
   const [defenseStep, setDefenseStep] = useState(0);
   const [picks, setPicks] = useState<Record<string, string>>({});
   const [tokens, setTokens] = useState(0);
-  const [tokenLimit, setTokenLimit] = useState(10000);
+  const [tokenLimit, setTokenLimit] = useState(5000);
   const [busy, setBusy] = useState(false);
   const [project, setProject] = useState<Project | null>(null);
   const [files, setFiles] = useState<Source[]>([]);
@@ -69,7 +69,7 @@ function ProjectScreen() {
         setChat(payload.chat || []);
         setChange(payload.change || "");
         setTokens(payload.tokens || 0);
-        setTokenLimit(payload.tokenLimit || 10000);
+        setTokenLimit(payload.tokenLimit || 5000);
         if (Array.isArray(payload.files) && payload.files.length) {
           setFiles(payload.files);
           setOpen(0);
@@ -87,7 +87,7 @@ function ProjectScreen() {
 
   async function ask() {
     const message = draft.trim();
-    if (!message || asking) return;
+    if (!message || asking || tokens >= tokenLimit) return;
     setAsking(true);
     setWaitIndex(0);
     setDraft("");
@@ -101,14 +101,19 @@ function ProjectScreen() {
       const payload = await response.json();
       if (typeof payload.tokens === "number") setTokens(payload.tokens);
       if (!response.ok || payload.error) {
-        setStatus(payload.error || "A IA não respondeu.");
+        const notice = payload.error || "A IA não respondeu.";
+        setStatus(notice);
+        if (String(notice).toLowerCase().includes("limite atingido")) {
+          setChat((current) => [...current, { role: "assistant", text: notice }]);
+        }
         return;
       }
       setChat(payload.chat || []);
-      if (Array.isArray(payload.files) && payload.files.length) {
+      if (Array.isArray(payload.files) && (payload.changed || payload.files.length)) {
         setFiles(payload.files);
-        setOpen(0);
-        setRename(payload.files[0]?.name || "");
+        const focus = Math.max(0, payload.files.length - 1);
+        setOpen(focus);
+        setRename(payload.files[focus]?.name || "");
       }
       setStatus("");
     } catch {
@@ -424,7 +429,7 @@ function ProjectScreen() {
             <aside className="lab-chat" aria-label="IA do laboratório">
               <div className="ide-bar">
                 <span>IA</span>
-                <span>{tokens.toLocaleString("pt-BR")} / {tokenLimit.toLocaleString("pt-BR")} tokens</span>
+                <span>{Math.min(tokens, tokenLimit).toLocaleString("pt-BR")} / {tokenLimit.toLocaleString("pt-BR")} tokens</span>
               </div>
               <div className="helper-log">
                 {chat.length === 0 && !asking && (
@@ -438,6 +443,7 @@ function ProjectScreen() {
                 ))}
               </div>
               {asking && <p className="lab-wait">{WAITING[waitIndex]}</p>}
+              {tokens >= tokenLimit && <p className="lab-wait">Limite atingido. Você perdeu o uso da IA nesta prova.</p>}
               <form
                 className="helper-compose"
                 onSubmit={(event) => {
@@ -447,6 +453,7 @@ function ProjectScreen() {
               >
                 <textarea
                   value={draft}
+                  disabled={tokens >= tokenLimit}
                   placeholder="Peça a próxima peça"
                   onChange={(event) => setDraft(event.target.value)}
                   onKeyDown={(event) => {
@@ -456,7 +463,7 @@ function ProjectScreen() {
                     }
                   }}
                 />
-                <button className="btn btn-primary" type="submit" disabled={asking || busy}>
+                <button className="btn btn-primary" type="submit" disabled={asking || busy || tokens >= tokenLimit}>
                   {asking ? "..." : "Pedir"}
                 </button>
               </form>

@@ -8,7 +8,7 @@ Participantes do hackathon Bordeless 2026: Estevão Castanhar, Maria Porto, Gust
 
 1. **Quiz.** Uma chamada ao modelo gera 15 perguntas da trilha e das linguagens escolhidas, com alternativas e a resposta certa. Cada tentativa pede um conjunto novo.
 2. **Debug.** Outra chamada gera cinco códigos, um de cada vez na tela. Em cima de cada um ficam a tarefa, o retorno, a assinatura, um exemplo e as regras. A correção não vem pronta.
-3. **Laboratório.** A IA da prova só escreve a parte que a pessoa confirmou. O limite desta etapa é 10.000 tokens.
+3. **Laboratório.** A IA da prova só escreve a parte que a pessoa confirmou. O limite desta etapa é 5.000 tokens.
 4. **Mudança de plano.** O mesmo código continua na tela e o pedido muda.
 5. **Defesa.** Para cada função, a tela mostra o arquivo, o trecho e uma pergunta do tipo “por que assim e não de outro jeito”.
 6. **Conta e trilhas.** A API em `backend/src` cuida de identidade e do catálogo das trilhas. O site em `frontend` é a prova e a página inicial.
