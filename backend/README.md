@@ -1,3 +1,5 @@
+A prova (quiz, debug, laboratório) fica em `assessment/` e sobe pelo site, não por este processo.
+
 # Trust the Prompt — Backend API (FastAPI + PostgreSQL)
 
 Backend modular da plataforma **Trust the Prompt** para avaliação técnica nas trilhas **Fullstack Engineer**, **Data Engineer** e **AI Engineer**.
