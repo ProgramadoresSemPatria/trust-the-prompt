@@ -89,7 +89,7 @@ export function HomeLanding() {
             <a className="entrar" href="#comecar">
               Entrar
             </a>
-            <a className="btn btn-primary" href="#trilhas">
+            <a className="btn btn-primary" href="/avaliacao">
               Começar avaliação
             </a>
             <button
@@ -120,7 +120,7 @@ export function HomeLanding() {
         <a href="#comecar" onClick={closeMenu}>
           Entrar
         </a>
-        <a className="btn btn-primary" href="#trilhas" onClick={closeMenu}>
+        <a className="btn btn-primary" href="/avaliacao" onClick={closeMenu}>
           Começar avaliação
         </a>
       </div>
@@ -144,10 +144,10 @@ export function HomeLanding() {
                 sustenta. Trilha certa, desafio real, leitura clara.
               </p>
               <div className="hero-cta">
-                <a className="btn btn-primary" href="#trilhas">
+                <a className="btn btn-primary" href="/avaliacao">
                   Começar avaliação <span aria-hidden="true">→</span>
                 </a>
-                <a className="btn btn-ghost" href="#trilhas">
+                <a className="btn btn-ghost" href="/trilhas">
                   Conhecer trilhas <span aria-hidden="true">→</span>
                 </a>
               </div>
@@ -216,8 +216,12 @@ export function HomeLanding() {
                   <p className="meta">{track.meta}</p>
                   <a
                     className="track-go"
-                    href="#comecar"
-                    onClick={() => setChosen(track.name)}
+                    href={`/prova?trilha=${track.slug}`}
+                    onClick={(event) => {
+                      event.preventDefault();
+                      setChosen(track.name);
+                      window.location.assign(`/prova?trilha=${track.slug}`);
+                    }}
                   >
                     Começar trilha <span aria-hidden="true">→</span>
                   </a>
@@ -384,7 +388,7 @@ export function HomeLanding() {
                 <h2>Pronto para mostrar o que você sabe?</h2>
                 {chosen ? <p className="chosen">Trilha escolhida: {chosen}.</p> : null}
               </div>
-              <a className="btn btn-dark" href="#trilhas">
+              <a className="btn btn-dark" href="/avaliacao">
                 Começar avaliação <span aria-hidden="true">→</span>
               </a>
             </div>

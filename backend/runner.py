@@ -1,0 +1,117 @@
+"""Executa o código do debug num diretório temporário, com limite de tempo."""
+
+import re
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+
+
+def run_snippet(language: str, code: str) -> dict:
+    source = (code or "")[:30_000]
+    kind = language.strip().lower()
+    with tempfile.TemporaryDirectory() as folder:
+        root = Path(folder)
+        command = _command(kind, source, root)
+        if command is None:
+            return {"ok": False, "output": f"{language} não está instalado nesta máquina."}
+        try:
+            result = subprocess.run(
+                command,
+                cwd=root,
+                capture_output=True,
+                text=True,
+                timeout=5,
+                shell=False,
+            )
+        except subprocess.TimeoutExpired:
+            return {"ok": False, "output": "Tempo esgotado. O código passou de 5 segundos."}
+        text = (result.stdout + (("\n" + result.stderr) if result.stderr else "")).strip()
+        if not text and result.returncode == 0:
+            text = "O programa terminou sem imprimir nada e sem erro. A saída pedida não apareceu."
+        elif not text:
+            text = f"O programa terminou com erro (código {result.returncode}) e não imprimiu mensagem."
+        else:
+            text = f"código de saída {result.returncode}\n{text}"
+        return {"ok": result.returncode == 0, "output": text[:4000]}
+
+
+def _command(kind: str, source: str, root: Path) -> list[str] | None:
+    if kind == "python":
+        (root / "main.py").write_text(source, encoding="utf-8")
+        return ["python", "main.py"]
+    if kind == "javascript":
+        if not shutil.which("node"):
+            return None
+        (root / "main.js").write_text(source, encoding="utf-8")
+        return ["node", "main.js"]
+    if kind == "typescript":
+        if not shutil.which("node"):
+            return None
+        (root / "main.ts").write_text(source, encoding="utf-8")
+        return ["node", "--experimental-strip-types", "main.ts"]
+    if kind == "java":
+        if not shutil.which("javac") or not shutil.which("java"):
+            return None
+        match = re.search(r"public\s+class\s+(\w+)", source)
+        name = match.group(1) if match else "Main"
+        (root / f"{name}.java").write_text(source, encoding="utf-8")
+        compiled = subprocess.run(
+            ["javac", f"{name}.java"],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            timeout=8,
+        )
+        if compiled.returncode != 0:
+            raise _CompileError((compiled.stdout + compiled.stderr).strip() or "Falha ao compilar.")
+        return ["java", name]
+    if kind == "go":
+        if not shutil.which("go"):
+            return None
+        (root / "main.go").write_text(source, encoding="utf-8")
+        return ["go", "run", "main.go"]
+    if kind == "c#":
+        if not shutil.which("dotnet"):
+            return None
+        (root / "Program.cs").write_text(source, encoding="utf-8")
+        (root / "app.csproj").write_text(
+            '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType>'
+            "<TargetFramework>net8.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings>"
+            "</PropertyGroup></Project>",
+            encoding="utf-8",
+        )
+        return ["dotnet", "run", "--nologo"]
+    if kind == "rust":
+        if not shutil.which("rustc"):
+            return None
+        (root / "main.rs").write_text(source, encoding="utf-8")
+        compiled = subprocess.run(
+            ["rustc", "main.rs", "-o", "main_bin"],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        if compiled.returncode != 0:
+            raise _CompileError((compiled.stdout + compiled.stderr).strip() or "Falha ao compilar.")
+        return [str(root / "main_bin")]
+    if kind == "sql":
+        if not shutil.which("sqlite3"):
+            return None
+        (root / "query.sql").write_text(source, encoding="utf-8")
+        return ["sqlite3", ":memory:", f".read {root / 'query.sql'}"]
+    return None
+
+
+class _CompileError(Exception):
+    pass
+
+
+def run_code(body: dict) -> dict:
+    try:
+        return run_snippet(str(body.get("language") or ""), str(body.get("code") or ""))
+    except _CompileError as error:
+        return {"ok": False, "output": str(error)[:4000]}
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "output": "Tempo esgotado ao compilar."}
