@@ -4,8 +4,8 @@ import json
 import re
 import sys
 
-from main import run_debug, run_fixes, run_grade, run_quiz
-from runner import run_code
+from main import run_debug, run_defense, run_fixes, run_grade, run_project, run_project_chat, run_project_save, run_quiz
+from runner import run_code, run_files
 
 
 def _quota_label(quota_id: str) -> str:
@@ -63,8 +63,18 @@ def main() -> None:
             payload = run_debug(json.loads(sys.stdin.read() or "{}"))
         elif command == "fixes":
             payload = run_fixes(json.loads(sys.stdin.read() or "{}"))
+        elif command == "project":
+            payload = run_project(json.loads(sys.stdin.read() or "{}"))
+        elif command == "project-chat":
+            payload = run_project_chat(json.loads(sys.stdin.read() or "{}"))
+        elif command == "defense":
+            payload = run_defense(json.loads(sys.stdin.read() or "{}"))
+        elif command == "project-save":
+            payload = run_project_save(json.loads(sys.stdin.read() or "{}"))
         elif command == "run":
             payload = run_code(json.loads(sys.stdin.read() or "{}"))
+        elif command == "terminal":
+            payload = run_files(json.loads(sys.stdin.read() or "{}"))
         else:
             payload = {"error": "comando desconhecido"}
     except Exception as exc:

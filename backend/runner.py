@@ -108,6 +108,54 @@ class _CompileError(Exception):
     pass
 
 
+_BIN = {"python": "python", "py": "python", "node": "node", "go": "go", "dotnet": "dotnet"}
+
+
+def run_files(body: dict) -> dict:
+    files = body.get("files") or []
+    written = []
+    with tempfile.TemporaryDirectory() as folder:
+        root = Path(folder)
+        for item in files:
+            if not isinstance(item, dict):
+                continue
+            name = Path(str(item.get("name") or "")).name
+            if not name or name in {".", ".."}:
+                continue
+            (root / name).write_text(str(item.get("code") or "")[:30_000], encoding="utf-8")
+            written.append(name)
+        command = _terminal_command(str(body.get("command") or ""), written)
+        if isinstance(command, str):
+            return {"ok": False, "output": command}
+        try:
+            result = subprocess.run(command, cwd=root, capture_output=True, text=True, timeout=8, shell=False)
+        except subprocess.TimeoutExpired:
+            return {"ok": False, "output": "Tempo esgotado. Passou de 8 segundos."}
+        text = (result.stdout + (("\n" + result.stderr) if result.stderr else "")).strip()
+        if not text:
+            text = f"código de saída {result.returncode}"
+        return {"ok": result.returncode == 0, "output": text[:4000]}
+
+
+def _terminal_command(line: str, names: list[str]) -> list[str] | str:
+    if re.search(r"[|&;<>`$]", line):
+        return "O terminal roda um arquivo da montagem. Sem encadear comandos."
+    parts = line.split()
+    if len(parts) < 2 or parts[0].lower() not in _BIN:
+        known = "python, node, go ou dotnet"
+        return f"Use {known}, depois o nome do arquivo. Exemplo: python main.py"
+    binary = _BIN[parts[0].lower()]
+    if not shutil.which(binary):
+        return f"{binary} não está instalado nesta máquina."
+    target = next((part for part in parts[1:] if part in names), "")
+    if not target:
+        return "Esse arquivo não está na montagem."
+    args = [part for part in parts[1:] if part != target and not part.startswith("-")]
+    if binary == "go":
+        return ["go", "run", target, *args]
+    return [binary, target, *args]
+
+
 def run_code(body: dict) -> dict:
     try:
         return run_snippet(str(body.get("language") or ""), str(body.get("code") or ""))

@@ -71,7 +71,7 @@ function DebugScreen() {
         setStatus(payload.error || "Não foi possível registrar.");
         return;
       }
-      router.replace("/home");
+      router.replace(`/prova/projeto?quiz=${quizId}`);
     } catch {
       setStatus("Não foi possível registrar.");
     } finally {
@@ -151,7 +151,7 @@ function DebugScreen() {
               Rodar
             </button>
             <button className="btn btn-primary" type="button" onClick={advance} disabled={busy || running}>
-              {step >= tasks.length - 1 ? "Enviar correção" : "Próximo"} <span aria-hidden="true">→</span>
+              {step >= tasks.length - 1 ? "Seguir para o mini projeto" : "Próximo"} <span aria-hidden="true">→</span>
             </button>
           </div>
         )}

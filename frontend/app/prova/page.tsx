@@ -150,7 +150,7 @@ function ProvaScreen() {
             <img src="/images/brand/lantern.svg" alt="" width={22} height={22} />
             Trust the Prompt
           </a>
-          <p>{onQuiz ? "Passo 2 de 3 · Conceitos" : "Passo 1 de 3 · Linguagens"}</p>
+          <p>{onQuiz ? "Passo 2 de 4 · Conceitos" : "Passo 1 de 4 · Linguagens"}</p>
         </div>
       </header>
 
@@ -167,6 +167,7 @@ function ProvaScreen() {
             <li className={onQuiz ? "is-done" : "is-on"}>Linguagens do debug</li>
             <li className={onQuiz ? "is-on" : undefined}>Perguntas da trilha</li>
             <li>Cinco códigos para corrigir</li>
+            <li>Mini projeto</li>
           </ol>
         </div>
 
