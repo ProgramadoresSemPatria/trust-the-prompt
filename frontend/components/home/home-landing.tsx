@@ -261,9 +261,9 @@ export function HomeLanding() {
         </section>
 
         <section
-          className={`slide slide-light${seen.includes("resultado") ? " is-in" : ""}`}
+          className={`slide slide-dark${seen.includes("resultado") ? " is-in" : ""}`}
           id="resultado"
-          data-theme="light"
+          data-theme="dark"
         >
           <div className="wrap result">
             <article className="score">
@@ -304,7 +304,7 @@ export function HomeLanding() {
               <p className="score-foot">Pronto para o próximo nível</p>
             </article>
             <div className="result-copy">
-              <p className="kicker kicker-ink">O que esse número diz</p>
+              <p className="kicker">O que esse número diz</p>
               <h2>Clareza para dar o próximo passo.</h2>
               <ul className="checks">
                 <li>Onde o raciocínio segurou o problema</li>
@@ -384,11 +384,11 @@ export function HomeLanding() {
           <div className="banner">
             <div className="wrap banner-inner">
               <div>
-                <p className="kicker kicker-ink">O próximo nível pede evidência</p>
+                <p className="kicker">O próximo nível pede evidência</p>
                 <h2>Pronto para mostrar o que você sabe?</h2>
                 {chosen ? <p className="chosen">Trilha escolhida: {chosen}.</p> : null}
               </div>
-              <a className="btn btn-dark" href="/avaliacao">
+              <a className="btn btn-primary" href="/avaliacao">
                 Começar avaliação <span aria-hidden="true">→</span>
               </a>
             </div>

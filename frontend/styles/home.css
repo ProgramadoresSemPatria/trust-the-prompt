@@ -317,7 +317,8 @@ h3 { margin: 0; font-family: var(--serif); font-weight: 560; letter-spacing: -0.
   font-size: 20px;
   letter-spacing: -0.02em;
 }
-.trust p + p { border-left: 1px solid rgba(20, 27, 23, 0.14); padding-left: 22px; }
+.trust p { display: flex; align-items: center; justify-content: center; gap: 12px; }
+.trust p::before { content: ""; width: 8px; height: 8px; border-radius: 99px; background: var(--lanterna); flex: none; }
 
 .section-head { margin-bottom: 32px; }
 .section-title {
@@ -400,11 +401,11 @@ h3 { margin: 0; font-family: var(--serif); font-weight: 560; letter-spacing: -0.
   align-items: center;
 }
 .score {
-  background: var(--cadeado);
+  background: var(--cadeado-2);
   color: var(--pergaminho);
+  border: 1px solid var(--line);
   border-radius: 22px;
   padding: 26px 26px 20px;
-  box-shadow: 0 24px 50px rgba(20, 27, 23, 0.12);
 }
 .score-kicker {
   margin: 0;
@@ -513,8 +514,9 @@ h3 { margin: 0; font-family: var(--serif); font-weight: 560; letter-spacing: -0.
 .panel p { margin: 0 0 16px; max-width: 68ch; color: var(--muted); }
 
 .banner {
-  background: var(--lanterna);
-  color: var(--cadeado);
+  background: var(--cadeado);
+  color: var(--pergaminho);
+  border-top: 1px solid var(--line);
 }
 .banner-inner {
   display: flex;
@@ -541,7 +543,7 @@ h3 { margin: 0; font-family: var(--serif); font-weight: 560; letter-spacing: -0.
     display: grid;
   }
   .section-title, .banner-inner { display: grid; }
-  .trust p + p { border-left: 0; padding-left: 8px; border-top: 1px solid rgba(20, 27, 23, 0.14); }
+  .trust p + p { padding-left: 8px; }
   h1, h2 { max-width: none; }
   h1 { font-size: clamp(40px, 12vw, 64px); }
   .hero-cta { flex-wrap: wrap; gap: 14px 22px; }
@@ -654,6 +656,11 @@ html:has(.flow) { scroll-snap-type: none !important; }
 .lab-card p { margin: 0; color: var(--muted); }
 .lab-scenario { margin-bottom: 10px !important; color: var(--pergaminho) !important; }
 .lab-change { margin-top: 14px; border-color: rgba(61, 220, 106, 0.45); }
+.defense { max-width: 760px; margin-top: 12px; }
+.defense h1 { max-width: 22ch; }
+.defense-cite { margin: 18px 0 0; padding: 14px 16px; border-radius: 14px; border: 1px solid var(--line); background: #0c110f; color: var(--lanterna); font-family: var(--mono); font-size: 13px; white-space: pre-wrap; }
+.defense-input { display: block; width: 100%; min-height: 160px; margin-top: 16px; padding: 16px; border-radius: 16px; border: 1px solid var(--line); background: var(--cadeado-2); color: var(--pergaminho); font: inherit; font-size: 16px; line-height: 1.5; resize: vertical; outline: none; }
+.defense-input:focus { border-color: var(--lanterna); }
 .lab-options { display: grid; gap: 10px; margin-top: 18px; }
 .lab-options button { text-align: left; border: 1px solid var(--line); background: transparent; color: var(--pergaminho); border-radius: 14px; padding: 14px 16px; cursor: pointer; }
 .lab-options button.is-on { border-color: var(--lanterna); background: rgba(61, 220, 106, 0.12); }

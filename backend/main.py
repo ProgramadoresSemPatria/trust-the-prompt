@@ -620,43 +620,117 @@ def _plan_change(area: str, pieces: list) -> str:
     )
 
 
-def _defense_questions(meta: dict, files: list) -> list:
-    names = [str(item.get("name")) for item in files if isinstance(item, dict) and item.get("name")]
-    file_name = names[0] if names else "o arquivo principal"
-    area = str(meta.get("area") or "")
-    variable = {"data": "copia", "ai-engineer": "fonte"}.get(area, "prazo")
+DEFENSE_COUNT = 8
+
+
+def _defense_fallback(files: list) -> list:
+    name = next((str(item.get("name")) for item in files if isinstance(item, dict) and item.get("name")), "o arquivo")
     return [
+        {"id": "1", "kind": "text", "ask": f"Em {name}, qual dado entra, o que a função decide e o que sai? Aponte a linha.", "cite": ""},
+        {"id": "2", "kind": "text", "ask": "Por que esse nome de variável ficou assim? O que mudaria se o nome escondesse o papel dela?", "cite": ""},
+        {"id": "3", "kind": "text", "ask": "O que esse código faz com entrada vazia ou repetida, e por que essa foi a regra?", "cite": ""},
+        {"id": "4", "kind": "text", "ask": "Se você tirasse uma função daqui, qual parte do sistema quebraria primeiro?", "cite": ""},
         {
-            "id": "variavel",
-            "kind": "text",
-            "ask": f"Por que a variável {variable} se chama assim, e não de outro jeito?",
-        },
-        {
-            "id": "arquivo",
-            "kind": "text",
-            "ask": f"Por que {file_name} ficou com essa estrutura? O que você quis que ele devolvesse?",
-        },
-        {
-            "id": "escolha",
+            "id": "5",
             "kind": "choice",
-            "ask": "Essa forma de resolver era a melhor, ou tinha outra mais clara?",
+            "ask": "Olhando o código, o que acontece com um caso vazio?",
+            "cite": "",
             "options": [
-                {"id": "melhor", "text": "Era a mais clara para o contrato."},
-                {"id": "outra", "text": "Tinha outra melhor, e eu não usei."},
-                {"id": "ia", "text": "A IA sugeriu e eu não comparei."},
+                {"id": "a", "text": "Recusa e não segue o fluxo."},
+                {"id": "b", "text": "Segue e devolve algo incompleto."},
+                {"id": "c", "text": "Esse caso não aparece no código."},
             ],
         },
         {
-            "id": "mudanca",
+            "id": "6",
             "kind": "choice",
-            "ask": "Quando o plano mudou, o que você fez com o código que já existia?",
+            "ask": "Onde mora a regra de negócio nesse código?",
+            "cite": "",
             "options": [
-                {"id": "ajustei", "text": "Ajustei só o que a regra nova pedia."},
-                {"id": "reescrevi", "text": "Reescrevi mais do que precisava."},
-                {"id": "deixei", "text": "Deixei quase igual e a regra nova ficou fraca."},
+                {"id": "a", "text": "Numa função que decide antes de gravar ou devolver."},
+                {"id": "b", "text": "Só na mensagem que aparece para quem usa."},
+                {"id": "c", "text": "Não tem regra, só imprime o que chegou."},
+            ],
+        },
+        {
+            "id": "7",
+            "kind": "choice",
+            "ask": "A forma da saída combina com o que a função promete?",
+            "cite": "",
+            "options": [
+                {"id": "a", "text": "Sim. Os campos da saída estão na função."},
+                {"id": "b", "text": "Não. A saída tem campo que a função não monta."},
+                {"id": "c", "text": "A saída é texto solto, sem estrutura."},
+            ],
+        },
+        {
+            "id": "8",
+            "kind": "choice",
+            "ask": "Se a mesma entrada chegar duas vezes, o código...",
+            "cite": "",
+            "options": [
+                {"id": "a", "text": "trata a repetição de um jeito explícito."},
+                {"id": "b", "text": "grava ou devolve de novo, sem olhar o que já existe."},
+                {"id": "c", "text": "eu não consigo ver isso no que está escrito."},
             ],
         },
     ]
+
+
+def _defense_questions(meta: dict, files: list) -> tuple[list, int]:
+    code = "\n\n".join(
+        f"### {item.get('name')}\n{str(item.get('code') or '')[:6000]}"
+        for item in files
+        if isinstance(item, dict)
+    )
+    prompt = (
+        "Você é o avaliador. Antes de perguntar, entenda o sistema neste código: "
+        "o que entra, qual função decide, qual variável carrega a regra e o que sai. "
+        f"A prova é de {meta.get('label') or meta.get('area') or 'uma trilha'}. "
+        "Faça 8 perguntas de defesa, em português, só sobre o que está escrito. "
+        "Cada pergunta cita função, variável ou arquivo que existe no código. Não invente nome. "
+        "Não pergunte o que a pessoa 'acha em geral'. Pergunte por que o código faz isso, o que quebra se mudar, e qual caminho a entrada percorre. "
+        "4 kind text: a pessoa escreve o raciocínio (fluxo, nome, caso vazio ou repetido, o que quebra se tirar uma parte). "
+        "4 kind choice: 3 alternativas sobre o que ESTE código faz. Uma descreve o que o código faz. As outras duas são erros plausíveis de quem não leu. "
+        "cite é uma linha curta copiada do código, a que a pergunta olha. "
+        'Devolva JSON {"questions":[{"id":"1","kind":"text","ask":"...","cite":"linha","options":[]},'
+        '{"id":"5","kind":"choice","ask":"...","cite":"linha","options":[{"id":"a","text":"..."},{"id":"b","text":"..."},{"id":"c","text":"..."}]}]}.'
+        f"\n\nCódigo:\n{code}"
+    )
+    try:
+        data, tokens = gemini(prompt, attempts=1)
+    except RuntimeError:
+        return _defense_fallback(files), 0
+    questions = []
+    for index, item in enumerate((data.get("questions") or [])[:DEFENSE_COUNT]):
+        if not isinstance(item, dict) or not item.get("ask"):
+            continue
+        kind = "choice" if item.get("kind") == "choice" else "text"
+        options = []
+        if kind == "choice":
+            for option in (item.get("options") or [])[:3]:
+                if isinstance(option, dict) and option.get("text"):
+                    options.append({"id": str(option.get("id") or len(options) + 1), "text": str(option["text"])})
+            if len(options) < 3:
+                kind = "text"
+                options = []
+        questions.append(
+            {
+                "id": str(index + 1),
+                "kind": kind,
+                "ask": str(item["ask"]),
+                "cite": str(item.get("cite") or ""),
+                "options": options,
+            }
+        )
+    texts = [item for item in questions if item["kind"] == "text"]
+    choices = [item for item in questions if item["kind"] == "choice"]
+    if len(texts) < 4 or len(choices) < 4:
+        return _defense_fallback(files), tokens
+    ordered = texts[:4] + choices[:4]
+    for index, item in enumerate(ordered, start=1):
+        item["id"] = str(index)
+    return ordered, tokens
 
 
 def run_project_save(body: dict) -> dict:
@@ -681,19 +755,28 @@ def run_project_save(body: dict) -> dict:
         save_sessions(sessions)
         sync_attempt(sessions, quiz_id, str(body.get("userId") or ""))
         return {"saved": True, "change": brief["change"]}
+    questions = brief.get("defense")
+    spent = 0
+    if not isinstance(questions, list) or len(questions) < DEFENSE_COUNT:
+        questions, spent = _defense_questions(meta, files)
+        brief["defense"] = questions
+        brief["tokens"] = int(brief.get("tokens") or 0) + spent
+        sessions[quiz_id + ":project-brief"] = brief
     delivery = {"files": files, "title": brief.get("title"), "change": brief.get("change"), "chat": brief.get("chat") or []}
     sessions[quiz_id + ":project"] = delivery
     save_sessions(sessions)
     sync_attempt(sessions, quiz_id, str(body.get("userId") or ""))
-    return {"saved": True, "defense": _defense_questions(meta, files)}
+    return {"saved": True, "defense": questions, "tokens": brief.get("tokens"), "tokenLimit": HELPER_TOKEN_LIMIT}
 
 
 def run_defense(body: dict) -> dict:
     quiz_id = str(body.get("quizId") or "")
     sessions = load_sessions()
     picks = body.get("picks") or []
-    if len(picks) < 4 or any(not str(item.get("option") or item.get("text") or "").strip() for item in picks):
-        return {"error": "Responda as quatro perguntas"}
+    brief = sessions.get(quiz_id + ":project-brief") or {}
+    expected = len(brief.get("defense") or []) or DEFENSE_COUNT
+    if len(picks) < expected or any(not str(item.get("option") or item.get("text") or "").strip() for item in picks):
+        return {"error": "Responda todas as perguntas"}
     if quiz_id and quiz_id + ":project" not in sessions:
         brief = sessions.get(quiz_id + ":project-brief") or {}
         sessions[quiz_id + ":project"] = {

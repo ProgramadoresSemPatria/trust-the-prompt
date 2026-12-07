@@ -28,7 +28,7 @@ function ProjectScreen() {
   const quizId = params.get("quiz") || "";
   const [status, setStatus] = useState("Abrindo o laboratório.");
   const [change, setChange] = useState("");
-  const [defense, setDefense] = useState<{ id: string; ask: string; kind?: string; options?: { id: string; text: string }[] }[]>([]);
+  const [defense, setDefense] = useState<{ id: string; ask: string; kind?: string; cite?: string; options?: { id: string; text: string }[] }[]>([]);
   const [defenseStep, setDefenseStep] = useState(0);
   const [picks, setPicks] = useState<Record<string, string>>({});
   const [tokens, setTokens] = useState(0);
@@ -228,15 +228,16 @@ function ProjectScreen() {
     <main className="flow lab-page">
       <div className="wrap">
         <p className="kicker">{defenseQuestion ? `3.3 · Defesa ${defenseStep + 1} de ${defense.length}` : change && change !== "O plano mudou." ? "3.2 · Mudança de plano" : `Passo 4 de 4 · ${project?.label || "Laboratório"}`}</p>
-        <h1>{project?.title || "Monte as peças."}</h1>
+        {!defenseQuestion && <h1>{project?.title || "Monte as peças."}</h1>}
         {!project && <p className="lead">{status}</p>}
         {defenseQuestion && (
-          <section className="lab-card lab-change">
-            <p className="exam-card-kicker">Por que foi assim</p>
-            <h2>{defenseQuestion.ask}</h2>
+          <section className="defense">
+            <h1>{defenseQuestion.ask}</h1>
+            {defenseQuestion.cite && <pre className="defense-cite">{defenseQuestion.cite}</pre>}
             {defenseQuestion.kind === "text" ? (
               <textarea
-                className="codepad lab-note"
+                className="defense-input"
+                placeholder="Escreva com o código na frente."
                 value={picks[defenseQuestion.id] || ""}
                 onChange={(event) => setPicks((current) => ({ ...current, [defenseQuestion.id]: event.target.value }))}
               />
