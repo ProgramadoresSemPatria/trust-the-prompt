@@ -24,7 +24,7 @@ app.add_middleware(
 )
 
 SESSIONS = Path(__file__).resolve().parent / "sessions.json"
-MODEL = "gemini-3.5-flash-lite"
+MODEL = "gemini-3.5-flash"
 
 
 def load_sessions() -> dict:
