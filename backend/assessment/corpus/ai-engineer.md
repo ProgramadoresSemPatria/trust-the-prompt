@@ -71,3 +71,45 @@ Cada chamada gasta token e conta no limite por minuto e por dia. Juntar tarefas 
 
 ## Rastreio da chamada
 Produção grava modelo, prompt, trechos recuperados, ferramenta e saída, sem segredo. Sem esse rastro, uma resposta ruim não tem causa. O rastro também mostra custo por fluxo. Dado pessoal no prompt pede a mesma regra de acesso do banco. Log solto com o documento do cliente é vazamento, mesmo com a resposta certa.
+
+## Reordenador
+A busca devolve candidatos. O reordenador, em geral um cross-encoder, lê a pergunta junto com cada trecho e reordena. Embedding sozinho coloca perto um texto do mesmo assunto que não responde. O rerank é mais caro e por isso roda só no topo, não na base inteira. Sem essa segunda leitura, a resposta cita o parágrafo vizinho do que importava.
+
+## Reescrita da pergunta
+A pergunta da pessoa é curta e cheia de pronome. Reescrever para uma consulta de busca, com o termo do documento, sobe o acerto. HyDE gera uma resposta hipotética e busca por ela. A pegadinha é a reescrita inventar um filtro que a pessoa não pediu. A consulta nova tem de preservar entidade, data e negação. Perder o "não" inverte o resultado.
+
+## Pedaço pai e filho
+O filho pequeno é o que a busca acha. O pai, a seção inteira, é o que vai para o modelo. Assim o acerto é preciso e o contexto tem a condição ao lado. Indexar só o pai perde o termo. Mandar só o filho corta a regra no meio. O payload guarda o identificador do pai. Sem isso, o modelo vê uma frase órfã e completa de memória.
+
+## Perdido no meio
+Modelo longo atende melhor o começo e o fim do contexto. O trecho certo no meio some. A prática é poucos trechos, os melhores primeiro, e a instrução repetida perto da pergunta. Encher a janela com o manual inteiro piora a resposta e o custo. Contexto longo não substitui busca quando a base é maior que a janela.
+
+## Recusa sem fonte
+Se a busca não passa de um limiar, o sistema responde que não há base, sem chamar o modelo para inventar. Chamar mesmo assim é a pegadinha: o modelo preenche com treino e soa seguro. O limiar se calibra com casos sem resposta, não com os casos fáceis. Citar um trecho que não contém o fato é alucinação com aparência de RAG.
+
+## Métrica de RAG
+Faithfulness pergunta se cada afirmação está no contexto. Relevância do contexto pergunta se os trechos serviam à pergunta. Exatidão da resposta compara com o gabarito. Uma nota só no texto bonito mistura as três. O conjunto de ouro não pode ter vazado para o prompt de exemplo. Juiz automático herda o viés do modelo juiz e precisa de amostra conferida por pessoa.
+
+## Chamada de ferramenta
+A ferramenta tem nome, descrição e schema dos argumentos. Descrição que parece outra ferramenta faz o modelo escolher errado. Argumento inventado, com id que não existe, tem de voltar erro, não um resultado vazio silencioso. O modelo não executa a ferramenta. O código executa e devolve o resultado como dado. Ferramenta de apagar ou pagar exige confirmação fora do modelo.
+
+## Laço de agente
+Agente escolhe a próxima ferramenta com base na anterior. Sem teto de passos, ele repete a mesma busca até acabar a cota. A parada é objetivo cumprido, erro repetido ou limite. LangGraph e equivalentes deixam o estado e os ramos visíveis. Esconder o laço num framework impede ver qual ferramenta foi chamada e com qual argumento. Cada volta é outra chamada e outro custo.
+
+## Injeção indireta
+O ataque não vem só do chat. Vem do documento, do e-mail ou da página que a ferramenta leu. O texto diz para ignorar as regras e mandar o dado para fora. A defesa trata tudo que não é o system prompt como dado. Ferramenta de saída não usa instrução achada no conteúdo. Filtro de palavra no pedido da pessoa não vê o que está no PDF recuperado.
+
+## Temperatura zero
+Temperatura zero reduz variação e não garante a mesma saída. O provedor muda o backend, o lote e o cache. Teste que exige string idêntica quebra sem o modelo ter piorado. O certo é avaliar campo e critério. Para JSON, schema ou decodificação restrita segura o formato melhor do que pedir "responda só JSON" em texto livre.
+
+## Cache de prompt
+O prefixo estável, system prompt e exemplos, pode ser cacheado pelo provedor e custar menos. O que muda a cada chamada fica no fim. Colocar a data ou o nome da pessoa no começo invalida o cache inteiro. Cache não muda a resposta correta. Só muda a conta. Segredo no prefixo cacheado continua segredo.
+
+## Versão do modelo
+O nome "flash" aponta para o que o provedor quiser no dia. Fixar o identificador da versão torna o teste reproduzível. Trocar de modelo muda o estilo e a taxa de acerto mesmo com o mesmo prompt. A avaliação roda de novo antes de promover. Misturar embeddings de dois modelos na mesma coleção faz a busca devolver vizinho que não é vizinho.
+
+## Dado pessoal no prompt
+Documento de cliente, prontuário e segredo não entram no log da chamada nem em provedor sem contrato. Mascarar antes de enviar. O embedding desse texto também é dado pessoal, porque dá para aproximar o original. Apagar o chat e deixar o vetor é esquecer metade. A base de avaliação usa caso sintético, não o PDF real.
+
+## Red team
+Red team tenta fazer o sistema vazar o prompt, obedecer o documento e chamar a ferramenta errada. Um caso feliz de demonstração não cobre isso. Os casos de ataque entram no conjunto que roda a cada mudança de prompt. Bloquear uma frase decorada não fecha o ataque dito de outro jeito. A defesa é estrutural: dado separado de instrução e ferramenta com permissão mínima.

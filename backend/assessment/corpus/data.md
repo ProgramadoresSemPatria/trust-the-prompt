@@ -68,3 +68,42 @@ Métrica é a conta com nome, grão e filtros. Receita não é um sentimento. É
 
 ## Acesso e dado pessoal
 Dado pessoal não fica em tabela aberta. Máscara ou agregação serve o relatório. A linha identificável fica em conjunto restrito. Copiar a tabela para um arquivo local quebra a regra mesmo com o warehouse certo. Ambiente de teste não usa cópia integral de produção sem anonimizar. Permissão por tabela publicada é parte do caminho do dado, não um ajuste final.
+
+## Medalhão
+Bronze guarda o bruto, o mais perto da origem, sem regra de negócio. Prata limpa tipo, deduplica e dá nome estável. Ouro publica o grão e a métrica que o negócio lê. Pular para o ouro direto esconde a origem e impede reprocessar quando a regra muda. Corrigir número só no painel deixa a próxima pessoa lendo o ouro errado. A correção volta para a transformação versionada.
+
+## Grão e junção que multiplica
+O grão é o que uma linha representa: um pedido, um item, um dia por cliente. Somar depois de um join que multiplica linha infla a métrica. A pegadinha clássica é juntar fato de venda com uma dimensão que tem várias versões e contar a venda duas vezes. A soma acontece no grão certo, antes do join que abre atributo. Teste de grão conta a chave e compara com a origem.
+
+## Chave substituta e chave natural
+Chave natural é o código que o negócio já usa, como o pedido. Ela muda de formato e às vezes se reaproveita. Chave substituta é o inteiro do armazém e não sai na conversa com o cliente. As duas têm papel. Usar só a substituta impede reconciliar com a origem. Usar só a natural quebra quando o código é reutilizado. A ponte entre elas fica na dimensão.
+
+## Marca d'água e atraso
+No fluxo, a marca d'água diz até onde o evento está completo. Fechar a janela antes da marca publica cedo. Evento atrasado cai fora e some se não houver política de atraso. Kafka guarda offset. Consumir e commitar antes de gravar perde o evento na queda. Gravar e não commitar reprocessa. Os dois juntos, com chave idempotente, sobrevivem. Offset não é a hora do negócio.
+
+## Compatibilidade de esquema
+Avro, Protobuf e o registry decidem se um produtor novo pode falar com um consumidor velho. Compatibilidade para trás deixa o consumidor antigo ler o evento novo. Apagar campo ou mudar tipo quebra. Coluna nova no warehouse segue a mesma regra: adicionar é compatível, renomear não é. Schema combinado no chat diverge do que o job lê na sexta à noite.
+
+## Incremental no dbt
+Incremental de append duplica quando o job repete o dia. Merge pela chave do evento substitui. Delete e insert da partição também, se a partição for o dia do evento e não o dia da carga. A pegadinha é filtrar pela data de execução: o atraso de ontem nunca entra. O predicado usa a data do evento e uma folga para o atraso. Full refresh escondido num modelo grande estoura custo sem ninguém perceber.
+
+## Arquivo pequeno
+Muita partição e muito arquivo pequeno fazem a consulta gastar mais tempo abrindo arquivo do que lendo dado. Isso nasce de micro-lote sem compactação. Compactar e agrupar por dia, ou clusterizar pela coluna do filtro, devolve a leitura. Particionar por usuário, que tem cardinalidade alta, é a forma mais comum de chegar nesse estado. Vacuum e optimize fazem parte do job, não são faxina opcional.
+
+## Junção no tempo
+Fato antigo tem de ver a dimensão como ela era naquele dia. Juntar pela chave atual cola o plano de hoje na venda de dois anos atrás. O intervalo de início e fim da versão precisa conter a data do fato. Versão sem fim para a linha corrente exige cuidado para não casar com tudo. Tipo 1, que sobrescreve, é escolha consciente quando o histórico não importa. Não é o padrão para atributo que explica o número.
+
+## Quarentena
+Linha que falha a regra não entra na tabela publicada e não derruba o lote inteiro, se o negócio aceita parcial. Ela vai para quarentena com o motivo: nulo, tipo, chave órfã. Publicar e avisar depois já contaminou o painel. Reprocessar a quarentena quando a origem corrige faz parte do desenho. Sem dono da quarentena, ela vira cemitério.
+
+## Custo da consulta
+Warehouse cobra pelo que se lê. SELECT estrela no ouro, todo dia, no painel que ninguém abre, é o custo invisível. Materializar a métrica do dia evita repetir o scan. Limite de desenvolvimento e warehouse separado de produção impedem o notebook de competir com o relatório das nove. Partição que a consulta não poda, porque o filtro está na coluna errada, lê o ano inteiro.
+
+## Orquestração de verdade
+Airflow dispara tarefa no horário. Dagster e equivalentes modelam o ativo: a tabela é o produto, não o cron. Sensor que espera arquivo sem timeout segura a fila. Um job que escreve a mesma tabela que outro é incidente. Backfill marca o intervalo e não reprocessa o ano quando alguém clica sem querer. Falha no meio recomeça do ponto idempotente, não do zero silencioso.
+
+## Reconciliação
+Reconciliação conta a origem e o destino no mesmo grão e no mesmo intervalo. Diferença de uma linha é melhor do que confiança. A comparação usa a chave de negócio, não a quantidade solta, porque duas duplicatas e uma falta fecham a conta. Sem reconciliação, o incremental mente por meses. O número da reconciliação fica ao lado da métrica, não num caderno.
+
+## Exclusão na origem
+Origem que apaga a linha some do incremental se a carga só olha o que chegou. Soft delete com data de exclusão permite tirar do ouro. Hard delete exige CDC ou uma varredura que compare chaves. Ignorar a exclusão deixa o cliente cancelado ainda na receita. A regra de negócio diz se o histórico permanece ou se a linha sai da métrica corrente.
