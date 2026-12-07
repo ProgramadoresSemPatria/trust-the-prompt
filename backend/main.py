@@ -45,7 +45,7 @@ def gemini(prompt: str, attempts: int = 1) -> tuple[dict, int]:
             "contents": [{"parts": [{"text": prompt}]}],
             "generationConfig": {
                 "temperature": 0.4,
-                "maxOutputTokens": 8192,
+                "maxOutputTokens": 16384,
                 "responseMimeType": "application/json",
             },
         }
