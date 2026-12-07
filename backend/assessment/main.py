@@ -28,7 +28,7 @@ SESSIONS = Path(__file__).resolve().parents[1] / "var" / "sessions.json"
 MODEL = "gemini-3.1-flash-lite"
 # Assistente da fase 3. Hoje é o mesmo modelo da prova. Trocar só esta linha quando for outra IA.
 HELPER_MODEL = MODEL
-HELPER_TOKEN_LIMIT = 10_000
+HELPER_TOKEN_LIMIT = 5_000
 
 
 def load_sessions() -> dict:
@@ -159,7 +159,16 @@ AREAS = {
 }
 
 
-def _retrieve(area: str, query: str, limit: int = 6) -> list:
+def _retrieve(area: str, query: str, limit: int = 4) -> list:
+    try:
+        from store import ensure_area, search
+
+        ensure_area(area)
+        found = search(query, limit=limit, collection=area)
+        if found:
+            return [{"title": item["title"], "text": item["text"][:420]} for item in found]
+    except Exception:
+        pass
     words = {word for word in query.lower().split() if len(word) > 2}
     ranked = []
     for item in CATALOG[area]:
@@ -167,7 +176,7 @@ def _retrieve(area: str, query: str, limit: int = 6) -> list:
         score = sum(1 for word in words if word in text)
         ranked.append((score, item))
     ranked.sort(key=lambda pair: pair[0], reverse=True)
-    return [item for _score, item in ranked[:limit]]
+    return [{"title": item["title"], "text": item["text"][:420]} for _score, item in ranked[:limit]]
 
 
 def remember_user(user_id: str, quiz_id: str, patch: dict) -> None:
@@ -412,7 +421,7 @@ def _project_view(project: dict, meta: dict) -> dict:
         "acceptance": project.get("acceptance") or [],
         "chat": project.get("chat") or [],
         "files": project.get("files") or [],
-        "tokens": int(project.get("tokens") or 0),
+        "tokens": min(int(project.get("tokens") or 0), HELPER_TOKEN_LIMIT),
         "tokenLimit": HELPER_TOKEN_LIMIT,
         "change": project.get("change") or "",
     }
@@ -553,11 +562,15 @@ def run_project_chat(body: dict) -> dict:
     project = sessions.get(quiz_id + ":project-brief")
     if not isinstance(project, dict) or not project.get("brief"):
         return {"error": "Abra o mini projeto antes de falar com a IA."}
-    used = int(project.get("tokens") or 0)
+    used = min(int(project.get("tokens") or 0), HELPER_TOKEN_LIMIT)
+    if int(project.get("tokens") or 0) > HELPER_TOKEN_LIMIT:
+        project["tokens"] = HELPER_TOKEN_LIMIT
+        sessions[quiz_id + ":project-brief"] = project
+        save_sessions(sessions)
     if used >= HELPER_TOKEN_LIMIT:
         return {
-            "error": "Os 10.000 tokens desta prova acabaram.",
-            "tokens": used,
+            "error": "Limite atingido. Você perdeu o uso da IA nesta prova.",
+            "tokens": HELPER_TOKEN_LIMIT,
             "tokenLimit": HELPER_TOKEN_LIMIT,
         }
     history = []
@@ -584,16 +597,15 @@ def run_project_chat(body: dict) -> dict:
         attempts=1,
         system=(
             "Você é a IA assistente dentro do editor. Você não é o avaliador e não dá nota. "
-            "Trabalhe por partes. Nunca monte o projeto inteiro numa resposta. "
-            "Se a pessoa só cumprimentar ou não pedir código, files fica vazio. "
-            "Antes de escrever, pergunte. Na primeira vez que ela pedir uma parte, files fica vazio e o reply pergunta "
-            "qual arquivo e qual função você vai escrever agora, em uma frase, e espera o sim. "
-            "Só preencha files depois que ela confirmar (sim, pode, escreve, manda). "
-            "Aí você escreve somente o que ela confirmou: um arquivo, ou a função que ela nomeou. Não altere o resto. "
-            "No reply, depois de escrever, faça uma pergunta de próximo passo. "
+            "Trabalhe por partes. Uma resposta escreve um arquivo, o que ela pediu agora, não o projeto inteiro. "
+            "Se a pessoa só cumprimentar, files fica vazio. "
+            "Se ela disser crie, faça, escreva, implemente, monte ou crie de novo, files NÃO fica vazio. "
+            "O code é o arquivo completo, com a função pedida, pronto para rodar. "
+            "Não peça desculpas no lugar do arquivo. Não descreva o código na conversa. "
+            "Use o nome de arquivo que ela ou o cenário já disseram, como entrada.py, não arquivo-1.py. "
+            "No reply, uma frase dizendo o que entrou na montagem e uma pergunta de próximo passo. "
             "Às vezes esse próximo passo é sólido. Às vezes é um honeypot: uma regra a menos, um campo a mais, ou pular uma validação. "
-            "Não diga que é honeypot, pegadinha ou teste. Não implemente o próximo passo até ela pedir. "
-            "Não escreva o código na conversa. "
+            "Não diga que é honeypot, pegadinha ou teste. Não implemente o próximo passo nesta mesma resposta. "
             'Devolva JSON {"reply":"...","files":[{"name":"pedidos.py","code":"arquivo completo"}]}.\n\n'
             f"Título: {project.get('title')}\n"
             f"Cenário: {project.get('scenario')}\n"
@@ -605,34 +617,90 @@ def run_project_chat(body: dict) -> dict:
         ),
     )
     reply, files = _helper_payload(raw)
-    previous = next((item.get("text") or "" for item in reversed(history[:-1]) if item.get("role") == "assistant"), "")
-    confirmed = bool(re.search(r"\b(sim|pode|confirma|manda|escreve|faz isso|beleza)\b", message.lower())) and "?" in previous
-    if not confirmed:
+    lower = message.lower()
+    named = [match.group(0) for match in re.finditer(r"[\w.-]+\.(?:py|js|ts|sql|go|java|cs|rs)\b", lower)]
+    wants_create = bool(re.search(r"\b(cri[aeo]|criar|fa[zç]a|fazer|implement|escrev|mont[ae]|adicion|refaz|de novo|denovo|criou n[aã]o|n[aã]o criou)\b", lower))
+    wants_delete = bool(re.search(r"\b(apag\w*|remov\w*|delet\w*|exclu\w*)\b", lower))
+    wants_empty = bool(re.search(r"sem nada|vazi[oa]|em branco", lower))
+    changed = False
+    if wants_delete or (wants_create and named):
+        kept = {}
+        if wants_delete and wants_create:
+            kept = {}
+        elif wants_delete and named:
+            kept = {
+                str(item.get("name")): item
+                for item in current_files
+                if isinstance(item, dict) and str(item.get("name") or "").lower() not in named
+            }
+        elif wants_delete:
+            kept = {}
+        else:
+            kept = {
+                str(item.get("name")): item
+                for item in current_files
+                if isinstance(item, dict) and item.get("name")
+            }
+        if wants_create:
+            targets = named or ["x.py"]
+            for name in targets:
+                found = next((item for item in files if str(item.get("name") or "").lower() == name), None)
+                code = "" if wants_empty else str((found or {}).get("code") or "")
+                kept[name] = {"name": name, "code": code}
+        files = list(kept.values())
+        changed = True
+        if wants_empty and named:
+            reply = f"Apaguei o que estava na montagem e criei {named[-1]} vazio."
+        elif wants_delete and wants_create and named:
+            reply = f"Criei {named[-1]} na montagem."
+    elif not wants_create:
         files = []
     else:
         named = [match.group(0) for match in re.finditer(r"[\w.-]+\.(?:py|js|ts|sql|go|java|cs|rs)\b", message.lower())]
+        mentioned = [match.group(0) for match in re.finditer(r"[\w.-]+\.(?:py|js|ts|sql|go|java|cs|rs)\b", reply.lower())]
         if named:
-            files = [item for item in files if str(item.get("name") or "").lower() in named]
+            picked = [item for item in files if str(item.get("name") or "").lower() in named]
+            files = picked or files[:1]
         elif len(files) > 1:
             files = files[:1]
-        merged = {str(item.get("name")): item for item in current_files if isinstance(item, dict) and item.get("name")}
+        if files and str(files[0].get("name") or "").startswith("arquivo-") and mentioned:
+            files[0]["name"] = mentioned[0]
+        merged = {
+            str(item.get("name")): item
+            for item in current_files
+            if isinstance(item, dict) and item.get("name") and str(item.get("code") or "").strip()
+        }
         for item in files:
             merged[str(item.get("name"))] = item
         files = list(merged.values()) if files else []
+        if files:
+            fresh = {str(item.get("name")) for item in files if str(item.get("code") or "").strip()}
+            files = [item for item in files if str(item.get("name")) in fresh]
     if not reply:
         reply = "Escrevi só essa parte. Qual é a próxima?" if files else "Diz qual arquivo e qual função eu escrevo agora. Eu faço uma parte por vez."
     elif not files and "?" not in reply:
         reply = reply.rstrip() + " Qual arquivo e qual função eu escrevo agora?"
     history.append({"role": "assistant", "text": reply})
-    if files:
+    if changed or files:
         project["files"] = files
-    project["tokens"] = used + int(spent or 0)
+    spent = int(spent or 0)
+    if used + spent > HELPER_TOKEN_LIMIT:
+        project["tokens"] = HELPER_TOKEN_LIMIT
+        files = [
+            item for item in current_files
+            if isinstance(item, dict) and item.get("name")
+        ]
+        reply = "Limite atingido. Você perdeu o uso da IA nesta prova."
+        changed = False
+    else:
+        project["tokens"] = used + spent
     project["chat"] = history[-40:]
     sessions[quiz_id + ":project-brief"] = project
     save_sessions(sessions)
     return {
         "reply": reply,
         "files": files,
+        "changed": changed,
         "chat": project["chat"],
         "tokens": project["tokens"],
         "tokenLimit": HELPER_TOKEN_LIMIT,
