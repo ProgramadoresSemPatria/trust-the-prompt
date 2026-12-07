@@ -8,7 +8,6 @@ export function HomeLanding() {
   const [lightHeader, setLightHeader] = useState(false);
   const [active, setActive] = useState("topo");
   const [seen, setSeen] = useState<string[]>([]);
-  const [openFaq, setOpenFaq] = useState(0);
   const [chosen, setChosen] = useState<string | null>(null);
   const [score, setScore] = useState(0);
   const [progress, setProgress] = useState(0);
@@ -82,7 +81,6 @@ export function HomeLanding() {
           <nav className="nav" aria-label="Seções">
             <a href="#trilhas">Trilhas</a>
             <a href="#como">Como funciona</a>
-            <a href="#principios">Área do CTO</a>
           </nav>
 
           <div className="actions">
@@ -113,9 +111,6 @@ export function HomeLanding() {
         </a>
         <a href="#como" onClick={closeMenu}>
           Como funciona
-        </a>
-        <a href="#principios" onClick={closeMenu}>
-          Área do CTO
         </a>
         <a href="#comecar" onClick={closeMenu}>
           Entrar
@@ -196,24 +191,28 @@ export function HomeLanding() {
           </div>
         </section>
 
-        <section className="slide slide-dark" id="trilhas" data-theme="dark">
+        <section className="slide slide-dark slide-flow" id="trilhas" data-theme="dark">
           <div className="wrap">
             <div className="section-head">
-              <p className="kicker">As trilhas técnicas</p>
-              <div className="section-title">
+              <p className="kicker">01 / Encontre seu desafio</p>
+              <div className="section-title section-stack">
                 <h2>Três caminhos. Seu próximo nível.</h2>
-                <p>Escolha o papel, encare um problema de verdade e saia sabendo onde você está.</p>
+                <p>Escolha a especialidade que faz sentido para a sua jornada.</p>
               </div>
             </div>
             <div className="tracks">
-              {tracks.map((track) => (
+              {tracks.map((track, index) => (
                 <article className="track" key={track.name}>
-                  <div className="track-mark" aria-hidden="true">
-                    {track.mark}
+                  <div className="track-top">
+                    <span className="track-no">0{index + 1}</span>
+                    <span className="track-mark" aria-hidden="true">
+                      {track.mark}
+                    </span>
                   </div>
                   <h3>{track.name}</h3>
                   <p>{track.text}</p>
-                  <p className="meta">{track.meta}</p>
+                  <p className="meta">{track.topics}</p>
+                  <p className="meta">{track.stack}</p>
                   <a
                     className="track-go"
                     href={`/prova?trilha=${track.slug}`}
@@ -223,59 +222,58 @@ export function HomeLanding() {
                       window.location.assign(`/prova?trilha=${track.slug}`);
                     }}
                   >
-                    Começar trilha <span aria-hidden="true">→</span>
+                    Explorar trilha <span aria-hidden="true">→</span>
                   </a>
                 </article>
               ))}
             </div>
-          </div>
-        </section>
-
-        <section className="slide slide-dark" id="como" data-theme="dark">
-          <div className="wrap">
-            <div className="section-head">
-              <p className="kicker">Como você é avaliado</p>
+            <div className="section-head" id="como">
+              <p className="kicker">02 / Do desafio à clareza</p>
               <div className="section-title">
                 <h2>Mostre como você pensa. Não só o que você sabe.</h2>
-                <p>Três movimentos. Uma leitura que você consegue usar no dia seguinte.</p>
+                <p>Uma experiência pensada para transformar conhecimento técnico em evidências práticas.</p>
               </div>
             </div>
             <ol className="steps">
               <li>
                 <span className="step-no">01</span>
                 <h3>Escolha sua trilha</h3>
-                <p>O recorte certo para o papel que você quer ocupar. Sem prova genérica.</p>
+                <p>FullStack, AI ou Data Engineer. Comece pela sua especialidade.</p>
               </li>
               <li>
                 <span className="step-no">02</span>
                 <h3>Encare um desafio</h3>
-                <p>Um problema com critério, tempo e espaço para decidir com calma.</p>
+                <p>Aplique seu raciocínio em problemas conectados ao dia a dia tech.</p>
               </li>
               <li>
                 <span className="step-no">03</span>
                 <h3>Enxergue sua evolução</h3>
-                <p>Nota, leitura e o próximo passo, no mesmo lugar. Sem ranking opaco.</p>
+                <p>Explore competências, pontos fortes e oportunidades de desenvolvimento.</p>
               </li>
             </ol>
           </div>
         </section>
 
         <section
-          className={`slide slide-dark${seen.includes("resultado") ? " is-in" : ""}`}
+          className={`slide slide-light${seen.includes("resultado") ? " is-in" : ""}`}
           id="resultado"
-          data-theme="dark"
+          data-theme="light"
         >
           <div className="wrap result">
             <article className="score">
-              <p className="score-kicker">Exemplo de leitura</p>
-              <div className="score-top">
-                <h3>FullStack</h3>
-                <p className="score-num">{score}</p>
+              <div className="score-kicker">
+                <span>Seu mapa de competências</span>
+                <span aria-hidden="true">↗</span>
               </div>
+              <h3>FullStack</h3>
+              <p className="score-num">
+                {score}
+                <small>/ 100 · visão geral</small>
+              </p>
               <ul className="bars">
                 <li>
                   <div>
-                    <span>Raciocínio</span>
+                    <span>Resolução de problemas</span>
                     <span>92</span>
                   </div>
                   <i>
@@ -284,112 +282,64 @@ export function HomeLanding() {
                 </li>
                 <li>
                   <div>
-                    <span>Qualidade</span>
-                    <span>84</span>
+                    <span>Qualidade do código</span>
+                    <span>86</span>
                   </div>
                   <i>
-                    <b style={{ ["--v" as string]: "84%" }} />
+                    <b style={{ ["--v" as string]: "86%" }} />
                   </i>
                 </li>
                 <li>
                   <div>
-                    <span>Contexto</span>
-                    <span>81</span>
+                    <span>Arquitetura</span>
+                    <span>80</span>
                   </div>
                   <i>
-                    <b style={{ ["--v" as string]: "81%" }} />
+                    <b style={{ ["--v" as string]: "80%" }} />
                   </i>
                 </li>
               </ul>
-              <p className="score-foot">Pronto para o próximo nível</p>
+              <p className="score-foot">Dados ilustrativos · exemplo de resultado</p>
             </article>
             <div className="result-copy">
-              <p className="kicker">O que esse número diz</p>
+              <p className="kicker kicker-ink">03 / Mais do que uma nota</p>
               <h2>Clareza para dar o próximo passo.</h2>
+              <p>Entenda o que você já domina e onde vale investir energia. O resultado é o começo da sua próxima evolução.</p>
               <ul className="checks">
-                <li>Onde o raciocínio segurou o problema</li>
-                <li>O que a entrega já sustenta sozinha</li>
-                <li>Qual decisão faz sentido agora</li>
+                <li>Competências técnicas em perspectiva</li>
+                <li>Pontos fortes que merecem destaque</li>
+                <li>Oportunidades para continuar evoluindo</li>
               </ul>
-            </div>
-          </div>
-        </section>
-
-        <section className="slide slide-dark" id="principios" data-theme="dark">
-          <div className="wrap">
-            <div className="section-head">
-              <p className="kicker">Para o time, princípios</p>
-              <div className="section-title">
-                <h2>Não é sobre decorar. É sobre resolver.</h2>
-                <p>
-                  Uma leitura que serve para quem faz e para quem contrata. O mesmo critério dos dois
-                  lados.
-                </p>
-              </div>
-            </div>
-            <div className="principles">
-              <article>
-                <h3>O caminho importa.</h3>
-                <p>
-                  A resposta certa sem o raciocínio ainda deixa o nível no escuro. A trilha mostra
-                  como você chegou.
-                </p>
-              </article>
-              <article>
-                <h3>Qualidade na prática.</h3>
-                <p>
-                  Código que roda, se explica e aguenta o próximo requisito. Beleza sem teste não
-                  entra na nota.
-                </p>
-              </article>
-              <article>
-                <h3>Decisões com contexto.</h3>
-                <p>Trade-off explícito vale mais do que um palpite bonito. O critério aparece na entrega.</p>
-              </article>
             </div>
           </div>
         </section>
 
         <section className="slide slide-dark slide-last" id="comecar" data-theme="dark">
           <div className="wrap faq-block">
-            <div className="section-head tight">
-              <p className="kicker">Antes de começar</p>
-              <h2>Boas perguntas. Respostas diretas.</h2>
-            </div>
-            <div className="faq">
-              {faqs.map((item, index) => {
-                const open = openFaq === index;
-                return (
-                  <article className={`item${open ? " is-open" : ""}`} key={item.q}>
-                    <h3>
-                      <button
-                        type="button"
-                        aria-expanded={open}
-                        onClick={() => setOpenFaq(open ? -1 : index)}
-                      >
-                        {item.q}
-                        <span className="plus" aria-hidden="true" />
-                      </button>
-                    </h3>
-                    <div className="panel">
-                      <div className="panel-inner">
-                        <p>{item.a}</p>
-                      </div>
-                    </div>
+            <div className="faq-layout">
+              <div>
+                <p className="kicker">Antes de começar</p>
+                <h2>Boas perguntas. Respostas diretas.</h2>
+              </div>
+              <div className="faq">
+                {faqs.map((item) => (
+                  <article className="item" key={item.q}>
+                    <h3>{item.q}</h3>
+                    <p>{item.a}</p>
                   </article>
-                );
-              })}
+                ))}
+              </div>
             </div>
           </div>
-          <div className="banner">
+          <div className="banner" id="comecar">
             <div className="wrap banner-inner">
               <div>
-                <p className="kicker">O próximo nível pede evidência</p>
+                <p className="kicker">Seu próximo nível não é um cargo. É uma conquista.</p>
                 <h2>Pronto para mostrar o que você sabe?</h2>
                 {chosen ? <p className="chosen">Trilha escolhida: {chosen}.</p> : null}
               </div>
-              <a className="btn btn-primary" href="/avaliacao">
-                Começar avaliação <span aria-hidden="true">→</span>
+              <a className="btn btn-dark" href="/avaliacao">
+                Escolher minha trilha <span aria-hidden="true">↗</span>
               </a>
             </div>
           </div>
