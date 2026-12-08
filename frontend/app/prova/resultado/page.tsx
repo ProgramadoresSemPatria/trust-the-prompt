@@ -421,9 +421,15 @@ function Resultado() {
                 >
                   Gerar verificação / certificado
                 </button>
-                <button className="btn btn-line" type="button" onClick={() => setPanel(hasPath ? "path" : "locked")}>
-                  Gerar trilha de estudos
-                </button>
+                {hasPath ? (
+                  <a className="btn btn-line" href="/trilha">
+                    Abrir trilha de estudos
+                  </a>
+                ) : (
+                  <button className="btn btn-line" type="button" onClick={() => setPanel("locked")}>
+                    Gerar trilha de estudos
+                  </button>
+                )}
                 <a className="btn btn-line" href="/home">Voltar</a>
               </div>
               <p className="result-scale">
