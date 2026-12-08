@@ -1,5 +1,8 @@
+import type { Metadata } from "next";
 import { AccountBar } from "@/components/account-bar";
 import { tracks } from "@/components/home/content";
+
+export const metadata: Metadata = { title: "Avaliação" };
 
 export default function AvaliacaoPage() {
   return (

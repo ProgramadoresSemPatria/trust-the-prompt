@@ -1,3 +1,7 @@
+import type { Metadata } from "next";
+
+export const metadata: Metadata = { title: "Uso de IA" };
+
 export default function IaPage() {
   return (
     <main className="flow exam">

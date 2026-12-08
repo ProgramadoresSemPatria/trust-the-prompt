@@ -1,3 +1,7 @@
+import type { Metadata } from "next";
+
+export const metadata: Metadata = { title: "Privacidade" };
+
 export default function PrivacidadePage() {
   return (
     <main className="flow exam">

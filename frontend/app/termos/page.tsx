@@ -1,3 +1,7 @@
+import type { Metadata } from "next";
+
+export const metadata: Metadata = { title: "Termos de uso" };
+
 export default function TermosPage() {
   return (
     <main className="flow exam">

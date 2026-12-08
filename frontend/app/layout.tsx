@@ -3,7 +3,10 @@ import "./globals.css";
 import "../styles/home.css";
 
 export const metadata: Metadata = {
-  title: "Trust the Prompt — Seu talento tech, colocado à prova",
+  title: {
+    default: "Trust the Prompt — Seu talento tech, colocado à prova",
+    template: "%s · Trust the Prompt",
+  },
   description:
     "Avaliação técnica pelo código que você escreve. Três trilhas, um desafio real e clareza para o próximo passo.",
 };

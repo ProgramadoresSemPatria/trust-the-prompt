@@ -1,6 +1,9 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { AccountBar } from "@/components/account-bar";
 import { tracks } from "@/components/home/content";
+
+export const metadata: Metadata = { title: "Trilhas" };
 
 const shared = [
   { n: "01", t: "15 conceitos", d: "Uma escolha em cada. A pergunta sai da trilha, não de um banco genérico." },
