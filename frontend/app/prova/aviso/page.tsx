@@ -2,55 +2,62 @@
 
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
+import { PhaseGate } from "@/components/phase-gate";
 import { preloadLab } from "@/lib/lab-preload";
 
 function Notice() {
   const router = useRouter();
   const quizId = useSearchParams().get("quiz") || "";
   const [status, setStatus] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [accepted, setAccepted] = useState(false);
 
   useEffect(() => {
-    if (quizId) preloadLab(quizId);
-  }, [quizId]);
-
-  async function go() {
-    if (!quizId || busy) return;
-    setBusy(true);
-    const payload = await preloadLab(quizId);
-    if (payload.error) {
-      setStatus(String(payload.error));
-      setBusy(false);
+    if (!quizId) {
+      setStatus("O debug ainda não foi enviado.");
       return;
     }
-    router.replace(`/prova/projeto?quiz=${quizId}`);
-  }
+    let cancel = false;
+    preloadLab(quizId).then((payload) => {
+      if (cancel) return;
+      if (payload.error) {
+        setStatus(String(payload.error));
+        return;
+      }
+      setReady(true);
+    });
+    return () => {
+      cancel = true;
+    };
+  }, [quizId]);
+
+  useEffect(() => {
+    if (accepted && ready && quizId) router.replace(`/prova/projeto?quiz=${quizId}`);
+  }, [accepted, ready, quizId, router]);
 
   return (
-    <main className="flow lab-page">
-      <div className="wrap">
-        <section className="notice">
-          <p className="kicker">Laboratório</p>
-          <p className="notice-count">5.000</p>
-          <h1>tokens para a IA.</h1>
-          <ul>
-            <li>Esse é o limite desta etapa.</li>
-            <li>Cada mensagem gasta, inclusive um oi.</li>
-            <li>Pense no que vai pedir antes de enviar.</li>
-          </ul>
-          <p className="status">{status}</p>
-          <button className="btn btn-primary" type="button" onClick={go} disabled={busy || !quizId}>
-            {busy ? "Abrindo" : "Entendi, estou ciente"} <span aria-hidden="true">→</span>
-          </button>
-        </section>
-      </div>
-    </main>
+    <PhaseGate
+      step="Próxima fase · Laboratório"
+      kicker="Laboratório"
+      title="Como vai ser o mini projeto."
+      lead="Enquanto você lê, o cenário está sendo montado. Concordar e continuar abre o editor."
+      points={[
+        "Você recebe um cenário e monta os arquivos. A IA ajuda, mas não faz a prova sozinha.",
+        "O teto é de 5.000 tokens. Cada mensagem gasta, inclusive um oi. No limite, a IA para.",
+        "No fim, a defesa pergunta por que você escreveu daquele jeito, olhando a função de verdade.",
+      ]}
+      accepted={accepted}
+      pending={!ready}
+      error={status}
+      loadingText="O cenário está sendo montado para a sua trilha."
+      onAgree={() => setAccepted(true)}
+    />
   );
 }
 
 export default function AvisoPage() {
   return (
-    <Suspense fallback={<main className="flow"><div className="wrap"><p>Abrindo o aviso.</p></div></main>}>
+    <Suspense fallback={<main className="flow" />}>
       <Notice />
     </Suspense>
   );
