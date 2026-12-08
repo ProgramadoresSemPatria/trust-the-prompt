@@ -873,3 +873,25 @@ html:has(.result-flow) { scroll-snap-type: y mandatory !important; }
 
 .no-copy, .no-copy * { user-select: none; -webkit-user-select: none; }
 .no-copy .copy-ok, .no-copy .copy-ok * { user-select: text !important; }
+
+.quiz-board { display: grid; grid-template-columns: minmax(280px, 34%) minmax(0, 1fr); gap: 28px; align-items: start; }
+.quiz-q { background: var(--pergaminho); color: var(--ink); border-radius: 22px; padding: 28px 26px 24px; }
+.quiz-q .exam-card-kicker { color: var(--ink); }
+.quiz-index { margin: 18px 0 0; font-family: var(--serif); font-size: clamp(64px, 8vw, 96px); line-height: 0.85; letter-spacing: -0.04em; color: var(--ink); }
+.quiz-index span { font-family: var(--mono); font-size: 14px; letter-spacing: 0.08em; color: var(--muted-ink); }
+.quiz-q h1 { margin: 18px 0 0; color: var(--ink); font-size: clamp(28px, 3vw, 40px); max-width: 16ch; }
+.quiz-note { margin: 18px 0 0; color: var(--muted-ink); }
+.quiz-map { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-top: 22px; }
+.quiz-map button { border: 1px solid rgba(20, 27, 23, 0.18); background: transparent; color: var(--ink); border-radius: 10px; min-height: 36px; font-family: var(--mono); font-size: 12px; cursor: pointer; }
+.quiz-map .is-open { opacity: 0.45; }
+.quiz-map .is-done { background: var(--ink); color: var(--pergaminho); border-color: var(--ink); }
+.quiz-map .is-on { background: var(--lanterna); color: var(--cadeado); border-color: var(--lanterna); opacity: 1; }
+.quiz-a { display: grid; gap: 10px; }
+.quiz-opt { display: flex; gap: 14px; align-items: flex-start; text-align: left; width: 100%; border: 1px solid var(--line); background: #101613; color: #F2E9D0; border-radius: 14px; padding: 16px; cursor: pointer; font: inherit; line-height: 1.4; }
+.quiz-opt span { font-family: var(--mono); font-size: 12px; letter-spacing: 0.08em; color: var(--lanterna); }
+.quiz-opt strong { font-weight: 500; color: #F2E9D0; }
+.quiz-opt.is-on { background: var(--lanterna); border-color: var(--lanterna); }
+.quiz-opt.is-on span, .quiz-opt.is-on strong { color: var(--cadeado); }
+@media (max-width: 800px) {
+  .quiz-board { grid-template-columns: 1fr; }
+}
