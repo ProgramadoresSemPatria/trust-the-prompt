@@ -53,7 +53,8 @@ async function tryRefresh(): Promise<boolean> {
 
 async function request(path: string, body?: unknown, method = "POST", retried = false): Promise<any> {
   const token = accessToken();
-  const privatePath = path.startsWith("/api/v1/assessments") || path.startsWith("/api/v1/me");
+  const privatePath =
+    path.startsWith("/api/v1/assessments") || path.startsWith("/api/v1/me") || path.startsWith("/api/v1/study-trail");
   if (!token && typeof window !== "undefined" && privatePath) {
     window.location.href = loginUrl(window.location.pathname + window.location.search);
     return { error: "Entre na conta para continuar." };
@@ -186,6 +187,38 @@ export function updateConsents(allow_public_certificate_name: boolean) {
 
 export function listAssessments() {
   return request("/api/v1/assessments", undefined, "GET");
+}
+
+export function fetchStudyStatus() {
+  return request("/api/v1/study-trail/status", undefined, "GET");
+}
+
+export function fetchStudyTrail() {
+  return request("/api/v1/study-trail", undefined, "GET");
+}
+
+export function generateStudyTrail() {
+  return request("/api/v1/study-trail/generate");
+}
+
+export function setStudyHours(hours: number) {
+  return request("/api/v1/study-trail/hours", { hours });
+}
+
+export function completeStudyStep(step_id: string) {
+  return request("/api/v1/study-trail/steps/complete", { step_id });
+}
+
+export function gradeStudyCheckpoint(step_id: string, answers: number[]) {
+  return request("/api/v1/study-trail/checkpoint", { step_id, answers });
+}
+
+export function finishStudyReview(id: string) {
+  return request(`/api/v1/study-trail/reviews/${encodeURIComponent(id)}`);
+}
+
+export function fetchStudyResource(slug: string) {
+  return request(`/api/v1/study-trail/resources/${encodeURIComponent(slug)}`, undefined, "GET");
 }
 
 export function abandonAssessment(quizId: string) {
