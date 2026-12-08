@@ -194,6 +194,10 @@ export default function ContaPage() {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      setStatus("A foto pode ter no máximo 2 MB.");
+      return;
+    }
     setBusy("avatar");
     setStatus("");
     const payload = await uploadAvatar(file);
@@ -225,6 +229,10 @@ export default function ContaPage() {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      setStatus("O PDF pode ter no máximo 5 MB.");
+      return;
+    }
     setBusy("cv");
     setStatus("");
     const payload = await uploadCv(file);
@@ -404,6 +412,7 @@ export default function ContaPage() {
               </button>
             ) : null}
           </div>
+          <p className="quiz-note">Jpg, png ou webp. No máximo 2 MB.</p>
           <label>
             O que faz
             <textarea value={headline} onChange={(event) => setHeadline(event.target.value)} maxLength={400} rows={4} />
@@ -448,6 +457,7 @@ export default function ContaPage() {
               </>
             )}
           </div>
+          <p className="quiz-note">Currículo em PDF. No máximo 5 MB.</p>
           <div className="flow-actions">
             <button className="btn btn-primary" type="submit" disabled={busy === "card"}>
               {busy === "card" ? "Salvando" : "Salvar perfil"}
