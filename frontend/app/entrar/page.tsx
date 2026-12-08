@@ -96,7 +96,11 @@ function EnterForm() {
         <div className="exam-copy">
           <p className="kicker">Acesso</p>
           <h1>{mode === "login" ? "Entre para fazer a prova." : "Crie a conta da prova."}</h1>
-          <p className="lead">A prova, a nota e o certificado ficam nesta conta. Sem spawn de processo: um backend só, na porta 8000.</p>
+          <p className="lead">
+            {mode === "login"
+              ? "A prova, a nota e o certificado ficam nesta conta. Entre para retomar de onde parou."
+              : "Crie a conta para fazer a prova. Termos, privacidade e o uso de IA na correção são obrigatórios."}
+          </p>
         </div>
         <form className="exam-card" onSubmit={submit}>
           <p className="exam-card-kicker">{mode === "login" ? "Login" : "Cadastro"}</p>
