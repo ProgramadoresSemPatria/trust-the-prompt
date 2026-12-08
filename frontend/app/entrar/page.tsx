@@ -27,6 +27,9 @@ function EnterForm() {
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [allowName, setAllowName] = useState(true);
+  const [acceptTerms, setAcceptTerms] = useState(false);
+  const [acceptPrivacy, setAcceptPrivacy] = useState(false);
+  const [acceptAi, setAcceptAi] = useState(false);
 
   useEffect(() => {
     if (accessAlive()) router.replace(next);
@@ -36,6 +39,10 @@ function EnterForm() {
     event.preventDefault();
     if (mode === "register" && password !== confirm) {
       setStatus("As senhas não conferem.");
+      return;
+    }
+    if (mode === "register" && (!acceptTerms || !acceptPrivacy || !acceptAi)) {
+      setStatus("Aceite termos, LGPD e o uso de IA para criar a conta.");
       return;
     }
     setBusy(true);
@@ -50,9 +57,9 @@ function EnterForm() {
               email,
               password,
               password_confirm: confirm,
-              accept_terms: true,
-              accept_privacy_lgpd: true,
-              accept_ai_processing: true,
+              accept_terms: acceptTerms,
+              accept_privacy_lgpd: acceptPrivacy,
+              accept_ai_processing: acceptAi,
               allow_public_certificate_name: allowName,
             };
       const response = await fetch(`${API_BASE}${path}`, {
@@ -107,7 +114,24 @@ function EnterForm() {
           {mode === "register" && (
             <>
               <PasswordField label="Confirmar senha" value={confirm} onChange={setConfirm} required minLength={8} />
-              <p className="quiz-note">Ao criar a conta você aceita termos, LGPD e o uso de IA na correção.</p>
+              <label className="choice">
+                <input type="checkbox" checked={acceptTerms} onChange={(event) => setAcceptTerms(event.target.checked)} required />
+                <span>
+                  Li e aceito os <a href="/termos">termos de uso</a>
+                </span>
+              </label>
+              <label className="choice">
+                <input type="checkbox" checked={acceptPrivacy} onChange={(event) => setAcceptPrivacy(event.target.checked)} required />
+                <span>
+                  Li e aceito a <a href="/privacidade">política de privacidade</a>
+                </span>
+              </label>
+              <label className="choice">
+                <input type="checkbox" checked={acceptAi} onChange={(event) => setAcceptAi(event.target.checked)} required />
+                <span>
+                  Aceito o <a href="/ia">uso de IA na correção</a>
+                </span>
+              </label>
               <label className="choice">
                 <input type="checkbox" checked={allowName} onChange={(event) => setAllowName(event.target.checked)} />
                 Mostrar meu nome no certificado
