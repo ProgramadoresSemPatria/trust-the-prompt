@@ -84,7 +84,7 @@ export function HomeLanding() {
           </nav>
 
           <div className="actions">
-            <a className="entrar" href="#comecar">
+            <a className="entrar" href="/profile">
               Entrar
             </a>
             <a className="btn btn-primary" href="/avaliacao">
@@ -112,7 +112,7 @@ export function HomeLanding() {
         <a href="#como" onClick={closeMenu}>
           Como funciona
         </a>
-        <a href="#comecar" onClick={closeMenu}>
+        <a href="/profile" onClick={closeMenu}>
           Entrar
         </a>
         <a className="btn btn-primary" href="/avaliacao" onClick={closeMenu}>

@@ -1,0 +1,55 @@
+export const mockProfile = {
+  name: "Maya Silva",
+  email: "maya.silva@example.com",
+  github: "github.com",
+  role: "Candidata",
+  experience: "Sênior",
+  experienceRange: "6–8 anos de experiência relevante",
+  stacks: ["TypeScript", "React", "Node.js", "PostgreSQL", "AWS"],
+  projects: [
+    { name: "Plataforma de orquestração de pagamentos", detail: "Liderança técnica · 2023–2025" },
+    { name: "Conjunto de análises para desenvolvedores", detail: "Engenheira full stack · 2021–2023" },
+    { name: "Kit de código aberto para esquemas", detail: "Mantenedora · 4,2 mil estrelas" },
+  ],
+  assessment: {
+    track: "Desenvolvimento Full Stack",
+    completed: 6,
+    total: 8,
+    percent: 75,
+    startedAt: "18 mai. 2025",
+    expectedAt: "24 mai. 2025",
+    skills: [
+      { name: "Especificar", score: 88 },
+      { name: "Decompor", score: 77 },
+      { name: "Julgar", score: 84 },
+      { name: "Decidir compensações", score: 70 },
+      { name: "Verificar", score: 92 },
+      { name: "Depurar o inesperado", score: 81 },
+      { name: "Direcionar a IA", score: 86 },
+    ],
+  },
+  strengths: [
+    {
+      label: "Pontos fortes",
+      title: "Verificação com intenção",
+      text: "Você define verificações úteis desde o início e questiona resultados que apenas parecem plausíveis.",
+    },
+    {
+      label: "Área de desenvolvimento",
+      title: "Compensações sob pressão",
+      text: "Explicite o custo da alternativa antes de se comprometer com um caminho.",
+    },
+  ],
+  certificate: {
+    track: "Full Stack · Avançado",
+    issuedAt: "28 mai. 2025",
+    validUntil: "28 mai. 2027",
+    id: "TTP-FS-25-00841",
+  },
+  privacy: [
+    { id: "data", title: "Coleta de dados", description: "Permitir que os dados do perfil e da avaliação sejam armazenados para certificação.", enabled: true },
+    { id: "ai", title: "Uso de IA", description: "Permitir que a IA analise os materiais profissionais enviados e as respostas da avaliação.", enabled: true },
+    { id: "public-certificate", title: "Certificado público", description: "Qualquer pessoa com o link de verificação pode confirmar o status do certificado.", enabled: true },
+    { id: "visible-name", title: "Nome visível no certificado", description: "Exibir seu nome completo no certificado público.", enabled: true },
+  ],
+};
