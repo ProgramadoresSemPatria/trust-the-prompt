@@ -3,3 +3,4 @@ backend/qdrant_data/
 backend/var/
 __pycache__/
 *.pyc
+*.pytest_cache/
