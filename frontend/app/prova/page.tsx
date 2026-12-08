@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
+import { NoCopy } from "@/components/no-copy";
+import { PhaseGate } from "@/components/phase-gate";
 import { userId } from "@/lib/user-id";
 
 const TRACKS: Record<string, { label: string; lead: string }> = {
@@ -22,6 +24,7 @@ const TRACKS: Record<string, { label: string; lead: string }> = {
 
 const API = "/api";
 const LANGUAGES = ["Python", "JavaScript", "TypeScript", "Java", "Go", "C#", "Rust", "SQL"];
+const WAIT_DAYS = 7;
 
 type Question = { id: string; question: string; choices: string[] };
 
@@ -36,6 +39,9 @@ function ProvaScreen() {
   const [questions, setQuestions] = useState<Question[]>([]);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [sent, setSent] = useState(false);
+  const [quizIndex, setQuizIndex] = useState(0);
+  const [gate, setGate] = useState(false);
+  const [accepted, setAccepted] = useState(false);
   const router = useRouter();
   const asking = useRef(false);
 
@@ -50,12 +56,18 @@ function ProvaScreen() {
     setQuestions([]);
     setAnswers({});
     setSent(false);
+    setGate(false);
+    setAccepted(false);
     const onShow = (event: PageTransitionEvent) => {
       if (event.persisted) window.location.reload();
     };
     window.addEventListener("pageshow", onShow);
     return () => window.removeEventListener("pageshow", onShow);
   }, [area]);
+
+  useEffect(() => {
+    if (accepted && questions.length) setGate(false);
+  }, [accepted, questions.length]);
 
   function toggle(language: string) {
     setLanguages((current) => {
@@ -65,7 +77,7 @@ function ProvaScreen() {
     });
   }
 
-  async function generateQuiz() {
+  function openContract() {
     if (!track) {
       setStatus("Escolha a trilha antes de gerar as perguntas.");
       return;
@@ -74,10 +86,15 @@ function ProvaScreen() {
       setStatus("Escolha pelo menos uma linguagem.");
       return;
     }
-    if (asking.current) return;
+    setStatus("");
+    setAccepted(false);
+    setGate(true);
+    void generateQuiz();
+  }
+
+  async function generateQuiz() {
+    if (!track || !languages.length || asking.current) return;
     asking.current = true;
-    setBusy(true);
-    setStatus("Preparando as 15 perguntas.");
     setSent(false);
     try {
       const response = await fetch(`${API}/quiz`, {
@@ -98,10 +115,21 @@ function ProvaScreen() {
     } catch {
       setStatus("Não foi possível gerar a prova.");
       asking.current = false;
-    } finally {
-      setBusy(false);
     }
   }
+
+  function agree() {
+    setAccepted(true);
+  }
+
+  useEffect(() => {
+    if (!quizId) return;
+    fetch("/api/debug", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ quizId }),
+    }).catch(() => undefined);
+  }, [quizId]);
 
   async function gradeQuiz() {
     const missing = questions.filter((question) => !answers[question.id]).length;
@@ -138,7 +166,28 @@ function ProvaScreen() {
   }
 
   const answered = questions.filter((question) => answers[question.id]).length;
-  const onQuiz = questions.length > 0;
+  const onQuiz = questions.length > 0 && !gate;
+
+  if (gate) {
+    return (
+      <PhaseGate
+        step="Próxima fase"
+        kicker={track ? track.label : "Trilha"}
+        title="Como vão ser as perguntas."
+        lead=""
+        points={[
+          `Intervalo de ${WAIT_DAYS} dias. Dependendo do plano, a próxima avaliação só começa depois desse prazo.`,
+          "Quinze conceitos, uma escolha em cada. A pergunta é da trilha e das linguagens que você marcou.",
+          "Não há volta para trocar a resposta depois de enviar. O envio abre a fase de código.",
+        ]}
+        accepted={accepted}
+        pending={!questions.length}
+        error={status}
+        loadingText="As perguntas estão sendo montadas baseado no seu perfil."
+        onAgree={agree}
+      />
+    );
+  }
 
   return (
     <main className="flow exam">
@@ -159,10 +208,10 @@ function ProvaScreen() {
         </div>
       </header>
 
-      <div className="wrap exam-grid">
-        <div className="exam-copy">
+      <div className={onQuiz ? "wrap sheet-wrap stage-in" : "wrap exam-grid stage-in"} key={onQuiz ? "quiz" : "langs"}>
+        {!onQuiz && <div className="exam-copy">
           <p className="kicker">{track ? track.label : "Trilha"}</p>
-          <h1>{onQuiz ? "Quinze conceitos. Uma escolha em cada." : "Escolha as linguagens do código."}</h1>
+          <h1>Escolha as linguagens do código.</h1>
           <p className="lead">
             {track
               ? track.lead
@@ -174,7 +223,7 @@ function ProvaScreen() {
             <li>Cinco códigos para corrigir</li>
             <li>Mini projeto</li>
           </ol>
-        </div>
+        </div>}
 
         {!onQuiz && (
           <section className="exam-card" aria-label="Linguagens">
@@ -203,7 +252,7 @@ function ProvaScreen() {
             </p>
             {track && (
               <div className="flow-actions">
-                <button className="btn btn-primary" type="button" onClick={generateQuiz} disabled={busy || !languages.length}>
+                <button className="btn btn-primary" type="button" onClick={openContract} disabled={busy || !languages.length}>
                   {busy ? "Preparando as perguntas" : "Seguir para as perguntas"} <span aria-hidden="true">→</span>
                 </button>
                 <Link className="btn btn-line" href="/home">
@@ -217,46 +266,59 @@ function ProvaScreen() {
           </section>
         )}
 
-        {onQuiz && (
-          <section className="exam-card exam-card-wide" aria-label="Perguntas">
-            <p className="exam-card-kicker">
-              {answered} de {questions.length} respondidas
-            </p>
-            <div className="quiz-meter" aria-hidden="true">
-              <span style={{ width: `${(answered / questions.length) * 100}%` }} />
-            </div>
-            <div className="quiz-list">
-              {questions.map((question, index) => (
-                <fieldset className="quiz-card" key={question.id}>
-                  <legend>
-                    <span>{String(index + 1).padStart(2, "0")}</span>
-                    {question.question}
-                  </legend>
-                  {question.choices.map((choice, choiceIndex) => (
-                    <label className="opt" key={choice}>
-                      <input
-                        type="radio"
-                        name={question.id}
-                        checked={answers[question.id] === String(choiceIndex)}
-                        onChange={() => setAnswers((current) => ({ ...current, [question.id]: String(choiceIndex) }))}
-                      />
-                      <span>{choice}</span>
-                    </label>
-                  ))}
-                </fieldset>
-              ))}
-            </div>
-            {!sent && (
-              <div className="flow-actions">
-                <button className="btn btn-primary" type="button" onClick={gradeQuiz} disabled={busy}>
-                  {busy ? "Enviando" : "Enviar e abrir o código"} <span aria-hidden="true">→</span>
-                </button>
+        {onQuiz && questions[quizIndex] && (
+          <NoCopy className="quiz-board" as="section" aria-label="Perguntas">
+            <aside className="quiz-q">
+              <p className="exam-card-kicker">{track?.label}</p>
+              <p className="quiz-index">{String(quizIndex + 1).padStart(2, "0")}<span> / {String(questions.length).padStart(2, "0")}</span></p>
+              <h1>{questions[quizIndex].question}</h1>
+              <p className="quiz-note">{answered} de {questions.length} respondidas.</p>
+              <div className="quiz-map" aria-label="Mapa das questões">
+                {questions.map((question, index) => (
+                  <button
+                    key={question.id}
+                    type="button"
+                    className={index === quizIndex ? "is-on" : answers[question.id] ? "is-done" : "is-open"}
+                    onClick={() => setQuizIndex(index)}
+                  >
+                    {String(index + 1).padStart(2, "0")}
+                  </button>
+                ))}
               </div>
-            )}
-            <p className="status" role="status">
-              {status}
-            </p>
-          </section>
+            </aside>
+            <div className="quiz-a">
+              {questions[quizIndex].choices.map((choice, choiceIndex) => {
+                const picked = answers[questions[quizIndex].id] === String(choiceIndex);
+                const label = typeof choice === "string" ? choice : String((choice as { text?: string }).text || "");
+                return (
+                  <button
+                    key={`${questions[quizIndex].id}-${choiceIndex}`}
+                    type="button"
+                    className={picked ? "quiz-opt is-on" : "quiz-opt"}
+                    onClick={() => setAnswers((current) => ({ ...current, [questions[quizIndex].id]: String(choiceIndex) }))}
+                  >
+                    <span>{String.fromCharCode(65 + choiceIndex)}</span>
+                    <strong>{label}</strong>
+                  </button>
+                );
+              })}
+              <div className="flow-actions">
+                <button className="btn btn-line" type="button" disabled={quizIndex === 0} onClick={() => setQuizIndex((index) => Math.max(0, index - 1))}>
+                  Anterior
+                </button>
+                {quizIndex < questions.length - 1 ? (
+                  <button className="btn btn-primary" type="button" onClick={() => setQuizIndex((index) => index + 1)}>
+                    Próxima <span aria-hidden="true">→</span>
+                  </button>
+                ) : (
+                  <button className="btn btn-primary" type="button" onClick={gradeQuiz} disabled={busy || answered < questions.length}>
+                    {busy ? "Enviando" : "Enviar e abrir o código"} <span aria-hidden="true">→</span>
+                  </button>
+                )}
+              </div>
+              <p className="status" role="status">{status}</p>
+            </div>
+          </NoCopy>
         )}
       </div>
     </main>
