@@ -93,11 +93,7 @@ def register_user(db: Session, payload: RegisterRequest, client_ip: str | None =
         db.rollback()
         raise AuthDomainError("Já existe uma conta cadastrada com este e-mail.", status_code=409) from exc
 
-    loaded_user = db.scalar(
-        select(User)
-        .options(selectinload(User.consents), selectinload(User.profile))
-        .where(User.id == user.id)
-    )
+    loaded_user = load_user(db, user.id)
     assert loaded_user is not None
     return loaded_user, _build_tokens(loaded_user)
 
@@ -158,7 +154,7 @@ def update_profile(db: Session, user: User, payload: UpdateProfileRequest) -> Us
     return loaded
 
 
-def change_password(db: Session, user: User, payload: ChangePasswordRequest) -> None:
+def change_password(db: Session, user: User, payload: ChangePasswordRequest) -> dict[str, str]:
     if not verify_password(payload.current_password, user.password_hash):
         raise AuthDomainError("A senha atual não confere.", status_code=400)
     if payload.current_password == payload.new_password:
@@ -167,9 +163,16 @@ def change_password(db: Session, user: User, payload: ChangePasswordRequest) -> 
     user.token_version = _token_version(user) + 1
     db.add(user)
     db.commit()
+    db.refresh(user)
+    return _build_tokens(user)
 
 
-def update_public_name_consent(db: Session, user: User, payload: UpdateConsentsRequest) -> User:
+def update_public_name_consent(
+    db: Session,
+    user: User,
+    payload: UpdateConsentsRequest,
+    client_ip: str | None = None,
+) -> User:
     settings = get_settings()
     active = [
         item
@@ -182,6 +185,7 @@ def update_public_name_consent(db: Session, user: User, payload: UpdateConsentsR
                 UserConsent(
                     consent_type=ConsentType.PUBLIC_CERTIFICATE_NAME.value,
                     policy_version=settings.privacy_policy_version,
+                    ip_hash=hash_ip_address(client_ip, salt=settings.jwt_secret_key),
                 )
             )
             db.add(user)

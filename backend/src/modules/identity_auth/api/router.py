@@ -1,7 +1,5 @@
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, status
 from fastapi.responses import FileResponse
-from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from src.modules.identity_auth.api.dependencies import get_current_user
@@ -9,6 +7,7 @@ from src.modules.identity_auth.api.schemas import (
     AuthResponse,
     ChangePasswordRequest,
     LoginRequest,
+    PasswordChangeResponse,
     PublicProfileResponse,
     RefreshTokenRequest,
     RegisterRequest,
@@ -19,20 +18,22 @@ from src.modules.identity_auth.api.schemas import (
     UserProfileResponse,
 )
 from src.modules.identity_auth.application.login_guard import blocked as login_blocked
+from src.modules.identity_auth.application.login_guard import clear_failures as clear_login_failures
 from src.modules.identity_auth.application.login_guard import note_failure as note_login_failure
 from src.modules.identity_auth.application.profiles import (
     AVATAR_TYPES,
     MAX_AVATAR,
     MAX_CV,
-    drop_named,
+    ProfileDomainError,
+    clear_upload,
     ensure_profile,
     load_public_profile,
     public_view,
-    save_named,
-    sniff_image,
-    sniff_pdf,
+    save_avatar,
+    save_cv,
     stored_file,
     to_me,
+    update_card,
 )
 from src.modules.identity_auth.application.service import (
     AuthDomainError,
@@ -44,10 +45,14 @@ from src.modules.identity_auth.application.service import (
     update_profile,
     update_public_name_consent,
 )
-from src.modules.identity_auth.domain.models import Profile, User
+from src.modules.identity_auth.domain.models import User
 from src.platform.database.session import get_db
 
 router = APIRouter(tags=["Identidade e Autenticação"])
+
+
+def _client_ip(request: Request) -> str | None:
+    return request.client.host if request.client else None
 
 
 def _me(db: Session, user: User) -> UserProfileResponse:
@@ -56,9 +61,8 @@ def _me(db: Session, user: User) -> UserProfileResponse:
 
 @router.post("/auth/register", response_model=AuthResponse, status_code=status.HTTP_201_CREATED)
 def register(payload: RegisterRequest, request: Request, db: Session = Depends(get_db)) -> AuthResponse:
-    client_ip = request.client.host if request.client else None
     try:
-        user, tokens = register_user(db=db, payload=payload, client_ip=client_ip)
+        user, tokens = register_user(db=db, payload=payload, client_ip=_client_ip(request))
     except AuthDomainError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
     return AuthResponse(
@@ -69,15 +73,19 @@ def register(payload: RegisterRequest, request: Request, db: Session = Depends(g
 
 @router.post("/auth/login", response_model=AuthResponse)
 def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)) -> AuthResponse:
-    client_ip = request.client.host if request.client else None
+    client_ip = _client_ip(request)
     if login_blocked(client_ip):
-        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Muitas tentativas. Espere alguns minutos.")
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Muitas tentativas. Espere alguns minutos.",
+        )
     try:
         user, tokens = authenticate_user(db=db, payload=payload)
     except AuthDomainError as exc:
-        if exc.status_code == 401:
+        if exc.status_code == status.HTTP_401_UNAUTHORIZED:
             note_login_failure(client_ip)
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    clear_login_failures(client_ip)
     return AuthResponse(
         user=_me(db, user),
         tokens=TokenResponse(**tokens),
@@ -117,27 +125,28 @@ def patch_me(
     return _me(db, user)
 
 
-@router.post("/me/password")
+@router.post("/me/password", response_model=PasswordChangeResponse)
 def post_password(
     payload: ChangePasswordRequest,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
-) -> dict[str, bool]:
+) -> PasswordChangeResponse:
     try:
-        change_password(db, current_user, payload)
+        tokens = change_password(db, current_user, payload)
     except AuthDomainError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
-    return {"saved": True}
+    return PasswordChangeResponse(saved=True, tokens=TokenResponse(**tokens))
 
 
 @router.patch("/me/consents", response_model=UserProfileResponse)
 def patch_consents(
     payload: UpdateConsentsRequest,
+    request: Request,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> UserProfileResponse:
     try:
-        user = update_public_name_consent(db, current_user, payload)
+        user = update_public_name_consent(db, current_user, payload, client_ip=_client_ip(request))
     except AuthDomainError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
     return _me(db, user)
@@ -149,25 +158,10 @@ def patch_card(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> UserProfileResponse:
-    card = ensure_profile(db, current_user)
-    taken = db.scalar(select(Profile).where(Profile.slug == payload.slug, Profile.user_id != current_user.id))
-    if taken:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Este endereço já está em uso.")
-    card.headline = payload.headline
-    card.github = payload.github
-    card.linkedin = payload.linkedin
-    card.contact_email = payload.contact_email
-    card.slug = payload.slug
-    card.is_public = payload.is_public
-    card.show_contact = payload.show_contact
-    db.add(card)
     try:
-        db.commit()
-    except IntegrityError as exc:
-        db.rollback()
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Este endereço já está em uso.") from exc
-    db.refresh(card)
-    current_user.profile = card
+        update_card(db, current_user, payload)
+    except ProfileDomainError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
     return _me(db, current_user)
 
 
@@ -187,15 +181,10 @@ def post_avatar(
     db: Session = Depends(get_db),
 ) -> UserProfileResponse:
     data = _read_upload(file, MAX_AVATAR)
-    suffix = sniff_image(data)
-    if not suffix:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Envie uma foto jpg, png ou webp.")
-    card = ensure_profile(db, current_user)
-    card.avatar_path = save_named(current_user.id, "avatar", suffix, data)
-    db.add(card)
-    db.commit()
-    db.refresh(card)
-    current_user.profile = card
+    try:
+        save_avatar(db, current_user, data)
+    except ProfileDomainError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
     return _me(db, current_user)
 
 
@@ -206,29 +195,10 @@ def post_cv(
     db: Session = Depends(get_db),
 ) -> UserProfileResponse:
     data = _read_upload(file, MAX_CV)
-    if not sniff_pdf(data):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Envie o currículo em PDF.")
-    card = ensure_profile(db, current_user)
-    card.cv_path = save_named(current_user.id, "cv", ".pdf", data)
-    db.add(card)
-    db.commit()
-    db.refresh(card)
-    current_user.profile = card
-    return _me(db, current_user)
-
-
-def _clear_upload(db: Session, current_user: User, field: str) -> UserProfileResponse:
-    card = ensure_profile(db, current_user)
-    if field == "avatar":
-        drop_named(card.avatar_path)
-        card.avatar_path = ""
-    else:
-        drop_named(card.cv_path)
-        card.cv_path = ""
-    db.add(card)
-    db.commit()
-    db.refresh(card)
-    current_user.profile = card
+    try:
+        save_cv(db, current_user, data)
+    except ProfileDomainError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
     return _me(db, current_user)
 
 
@@ -237,7 +207,8 @@ def delete_avatar(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> UserProfileResponse:
-    return _clear_upload(db, current_user, "avatar")
+    clear_upload(db, current_user, "avatar")
+    return _me(db, current_user)
 
 
 @router.delete("/me/cv", response_model=UserProfileResponse)
@@ -245,7 +216,8 @@ def delete_cv(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> UserProfileResponse:
-    return _clear_upload(db, current_user, "cv")
+    clear_upload(db, current_user, "cv")
+    return _me(db, current_user)
 
 
 def _suffix(relative: str) -> str:

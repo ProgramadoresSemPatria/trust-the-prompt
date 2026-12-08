@@ -5,6 +5,15 @@ from urllib.parse import urlparse
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
 
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def _non_blank_password(value: str) -> str:
+    if not value.strip():
+        raise ValueError("A senha não pode conter apenas espaços em branco.")
+    return value
+
+
 class RegisterRequest(BaseModel):
     full_name: str = Field(min_length=2, max_length=160)
     email: EmailStr
@@ -22,6 +31,11 @@ class RegisterRequest(BaseModel):
         if len(cleaned) < 2:
             raise ValueError("Informe um nome válido com ao menos 2 caracteres.")
         return cleaned
+
+    @field_validator("password")
+    @classmethod
+    def password_not_blank(cls, value: str) -> str:
+        return _non_blank_password(value)
 
     @field_validator("accept_terms", "accept_privacy_lgpd", "accept_ai_processing")
     @classmethod
@@ -85,7 +99,7 @@ class StatsResponse(BaseModel):
     average: float | None = None
     highest: float | None = None
     lowest: float | None = None
-    certificates: list[CertificateStat] = []
+    certificates: list[CertificateStat] = Field(default_factory=list)
 
 
 class UserProfileResponse(BaseModel):
@@ -144,7 +158,7 @@ class UpdateCardRequest(BaseModel):
     def optional_email(cls, value: str) -> str:
         if not value:
             return ""
-        if "@" not in value or "." not in value.split("@")[-1]:
+        if not EMAIL_RE.fullmatch(value):
             raise ValueError("Informe um e-mail de contato válido.")
         return value.lower()
 
@@ -189,6 +203,23 @@ class UpdateProfileRequest(BaseModel):
 class ChangePasswordRequest(BaseModel):
     current_password: str = Field(min_length=1, max_length=128)
     new_password: str = Field(min_length=8, max_length=128)
+    new_password_confirm: str | None = Field(default=None, max_length=128)
+
+    @field_validator("new_password")
+    @classmethod
+    def new_password_not_blank(cls, value: str) -> str:
+        return _non_blank_password(value)
+
+    @model_validator(mode="after")
+    def passwords_match(self):
+        if self.new_password_confirm is not None and self.new_password_confirm != self.new_password:
+            raise ValueError("As senhas não conferem.")
+        return self
+
+
+class PasswordChangeResponse(BaseModel):
+    saved: bool = True
+    tokens: TokenResponse
 
 
 class UpdateConsentsRequest(BaseModel):

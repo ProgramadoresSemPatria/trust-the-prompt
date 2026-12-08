@@ -11,17 +11,28 @@ def reset() -> None:
     _hits.clear()
 
 
+def _prune(key: str, now: float) -> list[float]:
+    stamps = [stamp for stamp in _hits.get(key, []) if now - stamp < WINDOW]
+    if stamps:
+        _hits[key] = stamps
+    else:
+        _hits.pop(key, None)
+    return stamps
+
+
 def blocked(ip: str | None) -> bool:
     key = ip or "unknown"
-    now = time()
-    stamps = [stamp for stamp in _hits.get(key, []) if now - stamp < WINDOW]
-    _hits[key] = stamps
-    return len(stamps) >= MAX_FAILURES
+    return len(_prune(key, time())) >= MAX_FAILURES
 
 
 def note_failure(ip: str | None) -> None:
     key = ip or "unknown"
     now = time()
-    stamps = [stamp for stamp in _hits.get(key, []) if now - stamp < WINDOW]
+    stamps = _prune(key, now)
     stamps.append(now)
     _hits[key] = stamps
+
+
+def clear_failures(ip: str | None) -> None:
+    key = ip or "unknown"
+    _hits.pop(key, None)

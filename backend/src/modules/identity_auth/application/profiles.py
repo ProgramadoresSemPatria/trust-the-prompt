@@ -5,26 +5,36 @@ from __future__ import annotations
 import re
 import unicodedata
 from pathlib import Path
+from typing import Literal
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from src.modules.assessments.domain.models import Assessment, Certificate
+from src.modules.identity_auth.api.schemas import UpdateCardRequest
 from src.modules.identity_auth.domain.models import Profile, User, UserStatus
 
 UPLOADS = Path(__file__).resolve().parents[4] / "var" / "uploads"
 SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+MAX_SLUG_LENGTH = 40
 MAX_AVATAR = 2 * 1024 * 1024
 MAX_CV = 5 * 1024 * 1024
 AVATAR_TYPES = {".jpg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
+
+
+class ProfileDomainError(Exception):
+    def __init__(self, message: str, status_code: int = 400):
+        super().__init__(message)
+        self.message = message
+        self.status_code = status_code
 
 
 def _fold(text: str) -> str:
     normalized = unicodedata.normalize("NFKD", text or "")
     ascii_text = normalized.encode("ascii", "ignore").decode("ascii")
     slug = re.sub(r"[^a-z0-9]+", "-", ascii_text.lower()).strip("-")
-    return slug[:40] or "pessoa"
+    return slug[:MAX_SLUG_LENGTH].rstrip("-") or "pessoa"
 
 
 def make_slug(db: Session, name: str, ignore_id: str | None = None) -> str:
@@ -36,7 +46,9 @@ def make_slug(db: Session, name: str, ignore_id: str | None = None) -> str:
         if not row or row.user_id == ignore_id:
             return slug
         index += 1
-        slug = f"{base}-{index}"
+        suffix = f"-{index}"
+        prefix = base[: MAX_SLUG_LENGTH - len(suffix)].rstrip("-") or "pessoa"
+        slug = f"{prefix}{suffix}"
 
 
 def ensure_profile(db: Session, user: User) -> Profile:
@@ -172,7 +184,7 @@ def public_view(db: Session, user: User, card: Profile) -> dict:
     stats = user_stats(db, user.id, hide_named_certs=not named)
     return {
         "slug": card.slug,
-        "name": user.full_name if public_name_allowed(user) else "Candidato",
+        "name": user.full_name if named else "Candidato",
         "headline": card.headline or "",
         "github": card.github or "",
         "linkedin": card.linkedin or "",
@@ -183,6 +195,71 @@ def public_view(db: Session, user: User, card: Profile) -> dict:
         "joined_at": user.created_at,
         "stats": stats,
     }
+
+
+def update_card(db: Session, user: User, payload: UpdateCardRequest) -> Profile:
+    card = ensure_profile(db, user)
+    taken = db.scalar(select(Profile).where(Profile.slug == payload.slug, Profile.user_id != user.id))
+    if taken:
+        raise ProfileDomainError("Este endereço já está em uso.", status_code=409)
+
+    card.headline = payload.headline
+    card.github = payload.github
+    card.linkedin = payload.linkedin
+    card.contact_email = payload.contact_email
+    card.slug = payload.slug
+    card.is_public = payload.is_public
+    card.show_contact = payload.show_contact
+
+    db.add(card)
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise ProfileDomainError("Este endereço já está em uso.", status_code=409) from exc
+    db.refresh(card)
+    user.profile = card
+    return card
+
+
+def save_avatar(db: Session, user: User, data: bytes) -> Profile:
+    suffix = sniff_image(data)
+    if not suffix:
+        raise ProfileDomainError("Envie uma foto jpg, png ou webp.", status_code=400)
+    card = ensure_profile(db, user)
+    card.avatar_path = save_named(user.id, "avatar", suffix, data)
+    db.add(card)
+    db.commit()
+    db.refresh(card)
+    user.profile = card
+    return card
+
+
+def save_cv(db: Session, user: User, data: bytes) -> Profile:
+    if not sniff_pdf(data):
+        raise ProfileDomainError("Envie o currículo em PDF.", status_code=400)
+    card = ensure_profile(db, user)
+    card.cv_path = save_named(user.id, "cv", ".pdf", data)
+    db.add(card)
+    db.commit()
+    db.refresh(card)
+    user.profile = card
+    return card
+
+
+def clear_upload(db: Session, user: User, field: Literal["avatar", "cv"]) -> Profile:
+    card = ensure_profile(db, user)
+    if field == "avatar":
+        drop_named(card.avatar_path)
+        card.avatar_path = ""
+    else:
+        drop_named(card.cv_path)
+        card.cv_path = ""
+    db.add(card)
+    db.commit()
+    db.refresh(card)
+    user.profile = card
+    return card
 
 
 def user_dir(user_id: str) -> Path:
