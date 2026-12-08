@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from src.app.main import create_app
+from src.modules.study_path.application.catalog import seed_content_catalog
 from src.modules.tracks_catalog.application.seed import seed_tracks_catalog
 from src.platform.database.base import Base
 from src.platform.database.session import get_db
@@ -26,6 +27,7 @@ def db_session() -> Generator[Session, None, None]:
     db = TestingSessionLocal()
     try:
         seed_tracks_catalog(db)
+        seed_content_catalog(db)
         yield db
     finally:
         db.close()
