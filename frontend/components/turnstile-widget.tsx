@@ -77,20 +77,16 @@ export function TurnstileWidget({ siteKey, resetKey, onToken }: TurnstileWidgetP
     }
   }, [onToken, resetKey]);
 
+  if (!siteKey) return null;
+
   return (
     <div className="turnstile-wrap">
-      {siteKey ? (
-        <>
-          <Script
-            src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit"
-            strategy="afterInteractive"
-            onReady={renderWidget}
-          />
-          <div className="turnstile-slot" ref={containerRef} aria-label="Verificação de segurança" />
-        </>
-      ) : (
-        <p className="turnstile-hint">A verificação de segurança não está configurada.</p>
-      )}
+      <Script
+        src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit"
+        strategy="afterInteractive"
+        onReady={renderWidget}
+      />
+      <div className="turnstile-slot" ref={containerRef} aria-label="Verificação de segurança" />
       <p className="turnstile-hint">
         {widgetError
           ? "Não foi possível carregar a verificação de segurança. Atualize a página e tente novamente."
