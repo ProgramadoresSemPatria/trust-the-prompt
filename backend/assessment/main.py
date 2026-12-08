@@ -340,17 +340,16 @@ def run_quiz(body: dict = None) -> dict:
     data, tokens = gemini(
         f"Esta é a tentativa {stamp} do usuário {body.get('userId') or 'anônimo'}. "
         f"{_used_prompts(str(body.get('userId') or ''), 'quiz')} "
-        f"A stack é {spec['label']}. As linguagens que a pessoa escolheu são: {', '.join(languages)}. "
-        "As 15 perguntas têm de ser desta stack e usar essas linguagens quando o conceito depender de código. "
-        "Uma única resposta com as 15 perguntas, 4 alternativas e o índice da correta. "
-        "Não inclua código para depurar nesta resposta. "
-        "Use as ideias do contexto, mas cada pergunta vale sozinha. "
-        "Não escreva 'segundo o texto' nem cite banco ou prova. "
-        "Pergunte o conceito na stack: o que é, quando usar, quando não usar. "
-        "Cada pergunta tem no máximo duas frases e 4 alternativas curtas. "
-        'Devolva JSON {"questions":[{"id":"1","characteristic":"tema","question":"pergunta",'
+        f"A stack é {spec['label']}. Linguagens: {', '.join(languages)}. "
+        "Gere 15 perguntas novas desta stack. Cada pergunta tem 2 a 4 frases, com um caso concreto. "
+        "Cada alternativa tem 12 a 22 palavras. As quatro têm tamanho parecido: a certa NÃO é a mais longa. "
+        "Duas erradas são quase iguais à certa, mudando um detalhe fácil de passar. "
+        "Não deixe a certa ser a mais específica nem a que cita mais termos. "
+        "Use as linguagens quando o conceito for de código. "
+        "Não inclua código para depurar. Não escreva 'segundo o texto'. "
+        'JSON {"questions":[{"id":"1","characteristic":"tema","question":"pergunta",'
         '"choices":["texto","texto","texto","texto"],"correct":0}]}. '
-        "correct é o índice da alternativa certa, de 0 a 3.\n\nContexto:\n"
+        "correct é 0 a 3.\n\nContexto:\n"
         + context,
         attempts=1,
         temperature=0.9,
