@@ -208,7 +208,13 @@ function ProjectScreen() {
         final: Boolean(change) && change !== "O plano mudou.",
       });
       if (payload.error) {
-        setStatus(payload.error || "Não foi possível registrar.");
+        const left = payload.triesLeft != null ? Number(payload.triesLeft) : null;
+        const limit = Number(payload.triesLimit || 4);
+        setStatus(
+          left != null
+            ? `${payload.error} Tentativa ${limit - left} de ${limit}.`
+            : payload.error || "Não foi possível registrar.",
+        );
         if (payload.output) {
           setLog((current) => [...current, "$ testes ocultos", String(payload.output)]);
         }
@@ -216,7 +222,13 @@ function ProjectScreen() {
       }
       if (!change) {
         setChange(payload.change || "");
-        setStatus(payload.change ? "" : "O plano novo não chegou.");
+        setStatus(
+          payload.exhausted
+            ? "As 4 tentativas acabaram. A prova segue para a mudança de plano."
+            : payload.change
+              ? ""
+              : "O plano novo não chegou.",
+        );
         return;
       }
       if (Array.isArray(payload.defense) && payload.defense.length) {
@@ -377,7 +389,7 @@ function ProjectScreen() {
             <NoCopy className="bench-brief" as="aside">
               <p className="exam-card-kicker">O que entregar</p>
               <p className="bench-lead">
-                Escreva o código no campo escuro. Continuar dispara 3 testes ocultos na função. Print da resposta não passa. Um arquivo vazio não conta.
+                Escreva o código no campo escuro. Continuar dispara 3 testes ocultos na função, com 4 tentativas. Se não passar, a prova segue para a mudança de plano. Print da resposta não passa. Um arquivo vazio não conta.
               </p>
               {project.scenario && <p>{project.scenario}</p>}
               <p>{project.brief}</p>
