@@ -32,20 +32,6 @@ function formatRunMs(ms: number) {
   return `${seconds.toFixed(seconds < 10 ? 1 : 0).replace(".", ",")} s`;
 }
 
-function runHint(task: Task): string {
-  const name = task.filename || "main.py";
-  const lang = (task.language || "").toLowerCase();
-  if (lang === "python" || lang === "py") return `python ${name}`;
-  if (lang === "javascript" || lang === "js") return `node ${name}`;
-  if (lang === "typescript" || lang === "ts") return `node ${name}`;
-  if (lang === "java") return `java ${name.replace(/\.java$/i, "")}`;
-  if (lang === "go") return `go run ${name}`;
-  if (lang === "c#" || lang === "csharp") return "dotnet run";
-  if (lang === "rust") return `rustc ${name}`;
-  if (lang === "sql") return `sqlite3 ${name}`;
-  return name;
-}
-
 function DebugScreen() {
   const router = useRouter();
   const params = useSearchParams();
@@ -235,14 +221,6 @@ function DebugScreen() {
     }
   }
 
-  async function submitOrNext() {
-    if (lastOk || card?.exhausted || (task && skipped.includes(task.id))) {
-      goNext();
-      return;
-    }
-    await runFile();
-  }
-
   function goNext() {
     const skippedNow = Boolean(card?.exhausted) || Boolean(task && skipped.includes(task.id));
     if (!skippedNow && task && (drafts[task.id] ?? "") !== passedCode) {
@@ -276,7 +254,7 @@ function DebugScreen() {
         points={[
           "Cinco códigos, nas linguagens que você escolheu. Um por vez.",
           "O erro não é de sintaxe. O programa roda e o resultado mente.",
-          "Em cima do editor está o contrato: o que a função faz, o que devolve e um exemplo.",
+          "À esquerda está o problema, na linguagem que você escolheu. À direita, o código e o aviso das 3 execuções.",
           "Três testes ocultos chamam a função. Print da resposta não passa.",
           "A função precisa da lógica. Retorno fixo ou copiar o exemplo não basta.",
           "Cada código tem três tentativas. Se não passar, segue para o próximo.",
@@ -306,100 +284,88 @@ function DebugScreen() {
         </div>
       </header>
       <div className="wrap debug-wrap">
-        <p className="kicker">Debug {`${step + 1} de ${tasks.length}`}</p>
-        <h1>Ache o erro.</h1>
-        <p className="lead">Um código por vez. Três testes ocultos. Se a saída não bater, segue para o próximo.</p>
         {status ? <p className="status">{status}</p> : null}
         {task && !done && (
           <div className="debug-board">
             <aside className="debug-brief">
-              <p className="debug-file">{task.filename}</p>
-              <p className="debug-lang">{task.language}</p>
+              <p className="debug-file">{task.language} · {step + 1} / {tasks.length}</p>
+              <h2>{task.filename.replace(/\.[^.]+$/, "").replaceAll("_", " ")}</h2>
               <p className="debug-ask">{task.ask}</p>
-              <dl className="debug-spec">
-                {task.returns && (
-                  <div>
-                    <dt>Deve devolver</dt>
-                    <dd>{task.returns}</dd>
-                  </div>
-                )}
-                {task.signature && (
-                  <div>
-                    <dt>Assinatura</dt>
-                    <dd className="debug-sig">{task.signature}</dd>
-                  </div>
-                )}
-                {task.example && (
-                  <div>
-                    <dt>Exemplo</dt>
-                    <dd>{task.example}</dd>
-                  </div>
-                )}
-                <div>
-                  <dt>Verificação</dt>
-                  <dd>3 testes ocultos na função. Print não passa.</dd>
+              {task.returns ? <p className="debug-returns">{task.returns}</p> : null}
+              {task.signature ? <pre className="debug-sig">{task.signature}</pre> : null}
+              {task.example ? (
+                <div className="debug-example">
+                  <p>Exemplo</p>
+                  <label>
+                    Entrada
+                    <code>{task.example.split(/→|->/)[0]?.trim()}</code>
+                  </label>
+                  <label>
+                    Saída
+                    <code>{task.example.split(/→|->/).slice(1).join("→").trim() || task.example}</code>
+                  </label>
                 </div>
-              </dl>
+              ) : null}
               {(task.rules || []).length > 0 && (
                 <ul className="debug-rules">
-                  {task.rules.map((rule) => (
+                  {(task.rules ?? []).map((rule) => (
                     <li key={rule}>{rule}</li>
                   ))}
                 </ul>
               )}
+              <p className="debug-note">3 testes ocultos chamam a função. Print da resposta não passa.</p>
             </aside>
             <section className="debug-stage">
               <div className="debug-ide">
                 <div className="ide-bar">
                   <span>{task.filename}</span>
-                  <span className="debug-tries">
-                    {taskSkipped ? "Sem tentativas" : used === 0 ? "3 tentativas" : `${triesLeft} restante${triesLeft === 1 ? "" : "s"}`}
-                  </span>
-                  <span>{task.language}</span>
+                  <b>{task.language}</b>
                 </div>
-                <textarea
-                  className="codepad copy-ok"
-                  value={drafts[task.id] ?? ""}
-                  spellCheck={false}
-                  onChange={(event) => {
-                    setLastOk(false);
-                    setPassedCode("");
-                    setDrafts((current) => ({ ...current, [task.id]: event.target.value }));
-                  }}
-                  onKeyDown={(event) => {
-                    if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
-                      event.preventDefault();
-                      if (!taskSkipped) void runFile();
-                    }
-                  }}
-                />
-                <div className="debug-term copy-ok">
-                  <p>Terminal</p>
-                  <pre>{output || "Aperte Rodar para executar o arquivo. A saída aparece aqui."}</pre>
-                  <form
-                    className="terminal-line"
-                    onSubmit={(event) => {
-                      event.preventDefault();
-                      void runFile();
+                <div className="debug-editor">
+                  <pre className="debug-gutter" aria-hidden="true">
+                    {(drafts[task.id] ?? " ").split("\n").map((_, index) => String(index + 1)).join("\n")}
+                  </pre>
+                  <textarea
+                    className="codepad copy-ok"
+                    value={drafts[task.id] ?? ""}
+                    spellCheck={false}
+                    onScroll={(event) => {
+                      const gutter = event.currentTarget.previousElementSibling;
+                      if (gutter) gutter.scrollTop = event.currentTarget.scrollTop;
                     }}
-                  >
-                    <span>$ {runHint(task)}</span>
-                    <button type="submit" disabled={busy || running || taskSkipped}>
-                      {running ? "..." : "Rodar"}
-                    </button>
-                  </form>
+                    onChange={(event) => {
+                      setLastOk(false);
+                      setPassedCode("");
+                      setDrafts((current) => ({ ...current, [task.id]: event.target.value }));
+                    }}
+                    onKeyDown={(event) => {
+                      if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+                        event.preventDefault();
+                        if (!taskSkipped) void runFile();
+                      }
+                    }}
+                  />
                 </div>
-              </div>
-              <div className="flow-actions">
-                <button className="btn btn-primary" type="button" onClick={() => void submitOrNext()} disabled={busy || running}>
-                  {running
-                    ? "Rodando..."
-                    : lastOk || taskSkipped
-                      ? step >= tasks.length - 1
-                        ? "Seguir para o mini projeto"
-                        : "Próximo"
-                      : "Rodar e seguir"} <span aria-hidden="true">→</span>
-                </button>
+                <p className="debug-warning" role="status">
+                  {taskSkipped || triesLeft === 0
+                    ? "WARNING: Você só tem direito a 3 runs do terminal. Faltam 0."
+                    : `WARNING: Você só tem direito a 3 runs do terminal, use direito. Faltam ${triesLeft}.`}
+                </p>
+                <div className="debug-runbar">
+                  <span>{task.language}</span>
+                  <button type="button" disabled={busy || running || taskSkipped} onClick={() => void runFile()}>
+                    {running ? "..." : "Rodar"}
+                  </button>
+                  {(lastOk || taskSkipped) && (
+                    <button type="button" className="is-next" disabled={busy || running} onClick={goNext}>
+                      {step >= tasks.length - 1 ? "Seguir para o mini projeto" : "Próximo"}
+                    </button>
+                  )}
+                </div>
+                <div className="debug-term copy-ok">
+                  <p>Testes</p>
+                  <pre>{output || "Aperte Rodar. Cada execução gasta uma das 3 runs."}</pre>
+                </div>
               </div>
             </section>
           </div>
