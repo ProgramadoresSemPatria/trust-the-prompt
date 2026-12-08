@@ -7,7 +7,14 @@ import { API_BASE, PROFILE_EVENT, accessToken, currentUser, loginUrl, logout, sa
 
 const DEFAULT_AVATAR = "/images/brand/avatar-default.svg";
 
-export function AccountBar({ compact = false }: { compact?: boolean }) {
+type AccountBarProps = {
+  compact?: boolean;
+  profile?: Profile | null;
+  avatarUrl?: string;
+};
+
+export function AccountBar({ compact = false, profile, avatarUrl }: AccountBarProps) {
+  const externallyManaged = profile !== undefined;
   const [user, setUser] = useState<Profile | null>(null);
   const [ready, setReady] = useState(false);
   const [avatar, setAvatar] = useState("");
@@ -15,6 +22,7 @@ export function AccountBar({ compact = false }: { compact?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    if (externallyManaged) return;
     let alive = true;
     let objectUrl = "";
     function sync() {
@@ -56,7 +64,7 @@ export function AccountBar({ compact = false }: { compact?: boolean }) {
       window.removeEventListener(PROFILE_EVENT, sync);
       window.removeEventListener("storage", sync);
     };
-  }, []);
+  }, [externallyManaged]);
 
   useEffect(() => {
     if (!open) return;
@@ -74,9 +82,10 @@ export function AccountBar({ compact = false }: { compact?: boolean }) {
     };
   }, [open]);
 
-  if (!ready) return <span className="account-bar" />;
+  if ((!externallyManaged && !ready) || (externallyManaged && !profile)) return <span className="account-bar" />;
 
-  if (!user) {
+  const activeUser = externallyManaged ? profile : user;
+  if (!activeUser) {
     return (
       <a className={compact ? undefined : "entrar"} href={loginUrl()}>
         Entrar
@@ -84,7 +93,7 @@ export function AccountBar({ compact = false }: { compact?: boolean }) {
     );
   }
 
-  const first = user.full_name.trim().split(/\s+/)[0] || user.full_name;
+  const first = activeUser.full_name.trim().split(/\s+/)[0] || activeUser.full_name;
 
   function confirmLogout() {
     setOpen(false);
@@ -98,7 +107,7 @@ export function AccountBar({ compact = false }: { compact?: boolean }) {
 
   return (
     <div className={`account-bar${compact ? " is-compact" : ""}`} ref={box}>
-      <PlanChip plan={user.plan} />
+      <PlanChip plan={activeUser.plan} />
       <button
         type="button"
         className="account-avatar"
@@ -107,7 +116,7 @@ export function AccountBar({ compact = false }: { compact?: boolean }) {
         aria-label={first ? `Conta de ${first}` : "Conta"}
         onClick={() => setOpen((value) => !value)}
       >
-        <img src={avatar || DEFAULT_AVATAR} alt="" />
+        <img src={(externallyManaged ? avatarUrl : avatar) || DEFAULT_AVATAR} alt="" />
       </button>
       {open ? (
         <div className="account-menu" role="menu">
