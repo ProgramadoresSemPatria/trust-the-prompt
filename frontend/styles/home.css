@@ -583,6 +583,7 @@ h3 { margin: 0; font-family: var(--serif); font-weight: 560; letter-spacing: -0.
 }
 
 html:has(.flow) { scroll-snap-type: none !important; }
+html:has(.result-flow) { scroll-snap-type: y mandatory !important; }
 .flow {
   min-height: 100svh;
   padding: 120px 0 88px;
