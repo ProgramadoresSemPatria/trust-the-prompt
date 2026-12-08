@@ -8,3 +8,7 @@ npm run dev
 ```
 
 http://localhost:3000
+
+## Variáveis de ambiente
+
+Configure `NEXT_PUBLIC_TURNSTILE_SITE_KEY` com a chave pública do Cloudflare Turnstile para exibir a verificação no cadastro. A chave secreta deve permanecer exclusivamente no backend. Use o arquivo `.env.example` como referência e mantenha a configuração local em `.env.local`.

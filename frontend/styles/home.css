@@ -718,6 +718,9 @@ html:has(.result-flow) { scroll-snap-type: y mandatory !important; }
   gap: 10px;
   margin-top: 16px;
 }
+.turnstile-wrap { margin-top: 18px; }
+.turnstile-slot { min-height: 65px; }
+.turnstile-hint { margin: 6px 0 0; color: var(--muted); font-size: 12px; }
 .exam-card input[type="checkbox"] { width: 18px; height: 18px; padding: 0; margin-top: 3px; }
 .pick { padding-top: 56px; padding-bottom: 72px; }
 .pick h1 { max-width: 12ch; }
