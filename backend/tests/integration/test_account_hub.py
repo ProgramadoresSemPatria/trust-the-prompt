@@ -101,7 +101,7 @@ def test_one_open_assessment_conflicts(client: TestClient, db_session: Session) 
     assert response.json()["detail"]["quizId"] == "openquiz1234"
 
 
-def test_retake_locked_for_seven_days(client: TestClient, db_session: Session) -> None:
+def test_retake_locked_for_free_plan(client: TestClient, db_session: Session) -> None:
     headers, user = _register(client, "ana-espera@trusttheprompt.dev")
     db_session.add(
         Assessment(

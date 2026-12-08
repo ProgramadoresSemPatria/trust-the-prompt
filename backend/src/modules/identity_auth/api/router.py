@@ -6,6 +6,7 @@ from src.modules.identity_auth.api.dependencies import get_current_user
 from src.modules.identity_auth.api.schemas import (
     AuthResponse,
     ChangePasswordRequest,
+    CheckoutPlanRequest,
     LoginRequest,
     PasswordChangeResponse,
     PublicProfileResponse,
@@ -18,6 +19,7 @@ from src.modules.identity_auth.api.schemas import (
     UpdateProfileRequest,
     UserProfileResponse,
 )
+from src.modules.identity_auth.application.plans import PlanError, cancel_member, catalog_payload, subscribe
 from src.modules.identity_auth.application.login_guard import blocked as login_blocked
 from src.modules.identity_auth.application.login_guard import clear_failures as clear_login_failures
 from src.modules.identity_auth.application.login_guard import note_failure as note_login_failure
@@ -113,6 +115,33 @@ def refresh(payload: RefreshTokenRequest, db: Session = Depends(get_db)) -> Toke
 def logout(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> dict[str, bool]:
     bump_token_version(db, current_user)
     return {"ok": True}
+
+
+@router.get("/plans")
+def get_plans() -> dict:
+    return catalog_payload()
+
+
+@router.post("/me/plan", response_model=UserProfileResponse)
+def checkout_plan(
+    payload: CheckoutPlanRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> UserProfileResponse:
+    try:
+        subscribe(db, current_user, payload.interval, payload.method)
+    except PlanError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    return _me(db, current_user)
+
+
+@router.post("/me/plan/cancel", response_model=UserProfileResponse)
+def cancel_plan(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> UserProfileResponse:
+    cancel_member(db, current_user)
+    return _me(db, current_user)
 
 
 @router.get("/me", response_model=UserProfileResponse)

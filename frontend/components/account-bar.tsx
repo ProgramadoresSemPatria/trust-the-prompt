@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { API_BASE, PROFILE_EVENT, accessToken, currentUser, loginUrl, logout, type Profile } from "@/lib/auth";
+import { PlanChip } from "@/components/plan-chip";
+import { fetchMe } from "@/lib/api";
+import { API_BASE, PROFILE_EVENT, accessToken, currentUser, loginUrl, logout, saveProfile, type Profile } from "@/lib/auth";
 
 const DEFAULT_AVATAR = "/images/brand/avatar-default.svg";
 
@@ -39,6 +41,13 @@ export function AccountBar({ compact = false }: { compact?: boolean }) {
         });
     }
     sync();
+    if (accessToken() && currentUser()?.plan == null) {
+      fetchMe().then((payload) => {
+        if (!alive || payload.error) return;
+        saveProfile(payload);
+        setUser(payload);
+      });
+    }
     window.addEventListener(PROFILE_EVENT, sync);
     window.addEventListener("storage", sync);
     return () => {
@@ -89,6 +98,7 @@ export function AccountBar({ compact = false }: { compact?: boolean }) {
 
   return (
     <div className={`account-bar${compact ? " is-compact" : ""}`} ref={box}>
+      <PlanChip plan={user.plan} />
       <button
         type="button"
         className="account-avatar"
@@ -104,6 +114,9 @@ export function AccountBar({ compact = false }: { compact?: boolean }) {
           <p className="account-menu-name">{first}</p>
           <a href="/conta" role="menuitem" onClick={() => setOpen(false)}>
             Conta
+          </a>
+          <a href="/planos" role="menuitem" onClick={() => setOpen(false)}>
+            Plano
           </a>
           <button type="button" role="menuitem" onClick={confirmLogout}>
             Sair

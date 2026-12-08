@@ -160,6 +160,18 @@ export function fetchMe() {
   return request("/api/v1/me", undefined, "GET");
 }
 
+export function fetchPlans() {
+  return request("/api/v1/plans", undefined, "GET");
+}
+
+export function checkoutPlan(interval: string, method: string) {
+  return request("/api/v1/me/plan", { interval, method });
+}
+
+export function cancelPlan() {
+  return request("/api/v1/me/plan/cancel");
+}
+
 export function updateMe(full_name: string) {
   return request("/api/v1/me", { full_name }, "PATCH");
 }

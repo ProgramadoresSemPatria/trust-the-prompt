@@ -23,7 +23,7 @@ export default function TermosPage() {
         <h2>O que a prova guarda</h2>
         <p>Quiz, códigos do debug, arquivos do laboratório, o chat da IA desta etapa, a defesa e a nota. Isso fica ligado a esta conta para retomar, corrigir e emitir certificado.</p>
         <h2>Limite</h2>
-        <p>Uma prova em andamento por vez. Depois de concluir uma trilha, a mesma trilha espera 7 dias. Desistir não gera certificado e não dispara essa espera.</p>
+        <p>Uma prova em andamento por vez. Depois de concluir uma trilha, a mesma trilha espera 30 dias no Free e 10 dias no Membro. Desistir não gera certificado e não dispara essa espera. A trilha de estudos depois da nota é do plano Membro.</p>
       </div>
     </main>
   );

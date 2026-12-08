@@ -26,7 +26,7 @@ from main import (  # noqa: E402
 )
 from runner import run_code, run_files  # noqa: E402
 
-WAIT_DAYS = 7
+WAIT_DAYS = 30
 
 TRACK_ALIAS = {
     "ai": "ai-engineer",

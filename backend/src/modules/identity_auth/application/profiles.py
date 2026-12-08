@@ -151,6 +151,8 @@ def _consents(user: User) -> list[dict]:
 
 
 def to_me(db: Session, user: User) -> dict:
+    from src.modules.identity_auth.application.plans import plan_view
+
     card = ensure_profile(db, user)
     return {
         "id": user.id,
@@ -163,6 +165,7 @@ def to_me(db: Session, user: User) -> dict:
         "consents": _consents(user),
         "card": card_payload(card),
         "stats": user_stats(db, user.id),
+        **plan_view(user),
     }
 
 

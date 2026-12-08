@@ -7,7 +7,7 @@ import { NoCopy } from "@/components/no-copy";
 import { PhaseGate } from "@/components/phase-gate";
 import { currentAssessment, gradeQuiz as postGrade, progress, saveDraft, startQuiz } from "@/lib/api";
 import { AccountBar } from "@/components/account-bar";
-import { accessToken, loginUrl } from "@/lib/auth";
+import { accessToken, currentUser, loginUrl } from "@/lib/auth";
 import { examPath, loadExam, rememberExam, saveExam } from "@/lib/exam-session";
 
 const TRACKS: Record<string, { label: string; lead: string }> = {
@@ -26,7 +26,7 @@ const TRACKS: Record<string, { label: string; lead: string }> = {
 };
 
 const LANGUAGES = ["Python", "JavaScript", "TypeScript", "Java", "Go", "C#", "Rust", "SQL"];
-const WAIT_DAYS = 7;
+const WAIT_DAYS = 30;
 
 type Question = { id: string; question: string; choices: string[] };
 
@@ -191,7 +191,7 @@ function ProvaScreen() {
         title="Como vão ser as perguntas."
         lead=""
         points={[
-          `Intervalo de ${WAIT_DAYS} dias. Dependendo do plano, a próxima avaliação só começa depois desse prazo.`,
+          `No Free a mesma trilha espera ${currentUser()?.wait_days || WAIT_DAYS} dias. No Membro, 10 dias. A trilha de estudos depois da nota é do Membro.`,
           "Quinze conceitos, uma escolha em cada. A pergunta é da trilha e das linguagens que você marcou.",
           "Não há volta para trocar a resposta depois de enviar. O envio abre a fase de código.",
         ]}

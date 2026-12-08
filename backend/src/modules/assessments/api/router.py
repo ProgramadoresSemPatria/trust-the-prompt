@@ -20,7 +20,6 @@ from src.modules.assessments.api.schemas import (
 from src.modules.assessments.application.certificates import sign_payload, valid_until, verify_signature
 from src.modules.assessments.domain.models import Assessment, Certificate
 from src.modules.assessments.engine import (
-    WAIT_DAYS,
     abandon_exam,
     catalog_slug,
     exam_slug,
@@ -42,6 +41,7 @@ from src.modules.assessments.engine import (
 )
 from src.modules.identity_auth.api.dependencies import get_current_user, require_roles
 from src.modules.identity_auth.application.service import public_name_allowed
+from src.modules.identity_auth.application.plans import has_study_path, wait_days_for
 from src.modules.identity_auth.domain.models import User, UserRole
 from src.modules.tracks_catalog.domain.models import Track
 from src.platform.database.session import get_db
@@ -92,7 +92,7 @@ def _open_row(db: Session, user_id: str) -> Assessment | None:
     )
 
 
-def _retry_at(db: Session, user_id: str, track: str) -> datetime | None:
+def _retry_at(db: Session, user_id: str, track: str, days: int) -> datetime | None:
     aliases = {exam_slug(track), catalog_slug(track), track}
     row = db.scalar(
         select(Assessment)
@@ -106,7 +106,7 @@ def _retry_at(db: Session, user_id: str, track: str) -> datetime | None:
     finished = _aware(row.finished_at if row else None)
     if not finished:
         return None
-    until = finished + timedelta(days=WAIT_DAYS)
+    until = finished + timedelta(days=days)
     if until > datetime.now(timezone.utc):
         return until
     return None
@@ -125,11 +125,12 @@ def list_assessments(user: User = Depends(get_current_user), db: Session = Depen
         }
     locks = {}
     seen = set()
+    days = wait_days_for(user)
     for row in rows:
         if row.status != "completed" or row.track in seen:
             continue
         seen.add(row.track)
-        until = _retry_at(db, user.id, row.track)
+        until = _retry_at(db, user.id, row.track, days)
         if until:
             locks[row.track] = until.isoformat()
     return {
@@ -147,7 +148,9 @@ def list_assessments(user: User = Depends(get_current_user), db: Session = Depen
             for row in rows
         ],
         "locks": locks,
-        "wait_days": WAIT_DAYS,
+        "wait_days": days,
+        "plan": getattr(user, "plan", "free") or "free",
+        "has_study_path": has_study_path(user),
     }
 
 
@@ -164,14 +167,16 @@ def start_assessment(payload: QuizStart, user: User = Depends(get_current_user),
             },
         )
     track = exam_slug(payload.area)
-    until = _retry_at(db, user.id, track)
+    days = wait_days_for(user)
+    until = _retry_at(db, user.id, track, days)
     if until:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail={
-                "error": f"A próxima prova desta trilha libera em {WAIT_DAYS} dias.",
+                "error": f"A próxima prova desta trilha libera em {days} dias no plano {('Membro' if days == 10 else 'Free')}.",
                 "retry_at": until.isoformat(),
                 "track": track,
+                "wait_days": days,
             },
         )
     body = with_user(payload.model_dump(), user.id)

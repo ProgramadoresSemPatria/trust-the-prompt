@@ -16,6 +16,7 @@ import {
   uploadAvatar,
   uploadCv,
 } from "@/lib/api";
+import { PlanChip } from "@/components/plan-chip";
 import { API_BASE, accessToken, currentUser, loginUrl, saveProfile, type Profile } from "@/lib/auth";
 import { examPath, rememberExam } from "@/lib/exam-session";
 
@@ -343,11 +344,15 @@ export default function ContaPage() {
               <h1>{displayName}</h1>
               <p className="lead">{user?.email || "O e-mail de login continua privado."}</p>
               <div className="account-hero-meta">
+                <PlanChip plan={user?.plan} />
                 <span className={`account-chip${published ? " is-on" : ""}`}>{published ? "Público" : "Privado"}</span>
                 {joined ? <span>Entrou em {joined}</span> : null}
                 {user?.card?.slug ? <span>/u/{user.card.slug}</span> : null}
               </div>
               <div className="account-hero-actions">
+                <a className="btn btn-line" href="/planos">
+                  Ver planos
+                </a>
                 {published ? (
                   <a className="btn btn-line" href={`/u/${user?.card?.slug}`}>
                     Ver perfil

@@ -42,6 +42,12 @@ export type Profile = {
   consents?: Consent[];
   card?: ProfileCard | null;
   stats?: ProfileStats | null;
+  plan?: string;
+  plan_label?: string;
+  plan_interval?: string;
+  plan_renews_at?: string | null;
+  wait_days?: number;
+  has_study_path?: boolean;
 };
 
 export const PROFILE_EVENT = "ttp-profile";

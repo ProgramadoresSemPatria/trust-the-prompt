@@ -116,6 +116,22 @@ class UserProfileResponse(BaseModel):
     consents: list[ConsentResponse]
     card: CardResponse | None = None
     stats: StatsResponse | None = None
+    plan: str = "free"
+    plan_label: str = "Free"
+    plan_interval: str = ""
+    plan_renews_at: datetime | None = None
+    wait_days: int = 30
+    has_study_path: bool = False
+
+
+class CheckoutPlanRequest(BaseModel):
+    interval: str = Field(min_length=4, max_length=8)
+    method: str = Field(min_length=3, max_length=16)
+
+    @field_validator("interval", "method")
+    @classmethod
+    def strip_choice(cls, value: str) -> str:
+        return value.strip().lower()
 
 
 class RankingEntry(BaseModel):

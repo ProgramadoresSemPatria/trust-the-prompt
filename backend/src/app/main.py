@@ -16,9 +16,31 @@ from src.platform.database.base import Base
 from src.platform.database.session import SessionLocal, engine
 
 
+def _ensure_plan_columns() -> None:
+    from sqlalchemy import inspect, text
+
+    inspector = inspect(engine)
+    if "users" not in inspector.get_table_names():
+        return
+    columns = {item["name"] for item in inspector.get_columns("users")}
+    statements = []
+    if "plan" not in columns:
+        statements.append("ALTER TABLE users ADD COLUMN plan VARCHAR(32) NOT NULL DEFAULT 'free'")
+    if "plan_interval" not in columns:
+        statements.append("ALTER TABLE users ADD COLUMN plan_interval VARCHAR(16) NOT NULL DEFAULT ''")
+    if "plan_renews_at" not in columns:
+        statements.append("ALTER TABLE users ADD COLUMN plan_renews_at DATETIME")
+    if not statements:
+        return
+    with engine.begin() as connection:
+        for statement in statements:
+            connection.execute(text(statement))
+
+
 def init_database() -> None:
     """Cria tabelas (em desenvolvimento) e garante o seed das 3 trilhas profissionais."""
     Base.metadata.create_all(bind=engine)
+    _ensure_plan_columns()
     with SessionLocal() as db:
         seed_tracks_catalog(db)
 

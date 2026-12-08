@@ -36,6 +36,9 @@ class User(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     status: Mapped[str] = mapped_column(String(32), default=UserStatus.ACTIVE.value, nullable=False)
     token_version: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     anonymized_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    plan: Mapped[str] = mapped_column(String(32), default="free", server_default="free", nullable=False)
+    plan_interval: Mapped[str] = mapped_column(String(16), default="", server_default="", nullable=False)
+    plan_renews_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     consents: Mapped[list["UserConsent"]] = relationship(
         back_populates="user",
@@ -45,6 +48,10 @@ class User(Base, UUIDPrimaryKeyMixin, TimestampMixin):
         back_populates="user",
         cascade="all, delete-orphan",
         uselist=False,
+    )
+    subscriptions: Mapped[list["Subscription"]] = relationship(
+        back_populates="user",
+        cascade="all, delete-orphan",
     )
 
 
@@ -91,3 +98,22 @@ class Profile(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     cv_path: Mapped[str] = mapped_column(String(255), default="", nullable=False)
 
     user: Mapped[User] = relationship(back_populates="profile")
+
+
+class Subscription(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+    __tablename__ = "subscriptions"
+
+    user_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    plan: Mapped[str] = mapped_column(String(32), nullable=False)
+    interval: Mapped[str] = mapped_column(String(16), nullable=False)
+    method: Mapped[str] = mapped_column(String(32), nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="active", nullable=False)
+    amount_cents: Mapped[int] = mapped_column(Integer, nullable=False)
+    renews_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    user: Mapped[User] = relationship(back_populates="subscriptions")

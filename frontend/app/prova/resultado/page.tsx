@@ -2,8 +2,8 @@
 
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
-import { issueCertificate, loadScore, progress } from "@/lib/api";
-import { accessToken, loginUrl } from "@/lib/auth";
+import { fetchMe, issueCertificate, loadScore, progress } from "@/lib/api";
+import { accessToken, currentUser, loginUrl, saveProfile } from "@/lib/auth";
 import { examPath, rememberExam } from "@/lib/exam-session";
 
 type Area = { name: string; score: number };
@@ -223,9 +223,10 @@ function Resultado() {
   const quizId = useSearchParams().get("quiz") || "";
   const [score, setScore] = useState<Score | null>(null);
   const [status, setStatus] = useState("");
-  const [panel, setPanel] = useState<"cert" | "path" | "">("");
+  const [panel, setPanel] = useState<"cert" | "path" | "locked" | "">("");
   const [making, setMaking] = useState(false);
   const [certId, setCertId] = useState("");
+  const [hasPath, setHasPath] = useState(Boolean(currentUser()?.has_study_path));
 
   useEffect(() => {
     if (!accessToken()) {
@@ -233,6 +234,11 @@ function Resultado() {
       return;
     }
     if (!quizId) return;
+    fetchMe().then((payload) => {
+      if (payload.error) return;
+      saveProfile(payload);
+      setHasPath(Boolean(payload.has_study_path));
+    });
     progress(quizId).then((state) => {
       if (state?.token) rememberExam(quizId, state.token, state.area);
       if (state?.phase && state.phase !== "score" && state.phase !== "done") {
@@ -415,7 +421,7 @@ function Resultado() {
                 >
                   Gerar verificação / certificado
                 </button>
-                <button className="btn btn-line" type="button" onClick={() => setPanel("path")}>
+                <button className="btn btn-line" type="button" onClick={() => setPanel(hasPath ? "path" : "locked")}>
                   Gerar trilha de estudos
                 </button>
                 <a className="btn btn-line" href="/home">Voltar</a>
@@ -427,7 +433,17 @@ function Resultado() {
             {panel && (
               <div className="result-panel" role="dialog" onClick={() => setPanel("")}>
                 <div className={panel === "cert" ? "cert" : "path-card"} onClick={(event) => event.stopPropagation()}>
-                  {panel === "cert" ? (
+                  {panel === "locked" ? (
+                    <>
+                      <p className="kicker">Plano Membro</p>
+                      <h2>A trilha de estudos entra no Membro.</h2>
+                      <p>No Free você vê a nota, os pontos fortes e o certificado. A ordem do que estudar depois da prova é do plano de R$ 30 por mês.</p>
+                      <div className="flow-actions">
+                        <a className="btn btn-primary" href="/planos">Ver planos</a>
+                        <button className="btn btn-line" type="button" onClick={() => setPanel("")}>Fechar</button>
+                      </div>
+                    </>
+                  ) : panel === "cert" ? (
                     <>
                       <p className="kicker">Trust the Prompt</p>
                       <p className="cert-level">{score.level}</p>
