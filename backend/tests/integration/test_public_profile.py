@@ -194,6 +194,23 @@ def test_files_only_when_public(client: TestClient, tmp_path: Path, monkeypatch)
     assert public_cv.content.startswith(b"%PDF")
 
 
+def test_delete_avatar_and_cv(client: TestClient, tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(profiles_mod, "UPLOADS", tmp_path)
+    headers, _user = _register(client, "ana-apaga@trusttheprompt.dev")
+    assert client.post("/api/v1/me/avatar", files={"file": ("foto.png", PNG, "image/png")}, headers=headers).status_code == 200
+    assert client.post("/api/v1/me/cv", files={"file": ("cv.pdf", PDF, "application/pdf")}, headers=headers).status_code == 200
+
+    gone_photo = client.delete("/api/v1/me/avatar", headers=headers)
+    assert gone_photo.status_code == 200
+    assert gone_photo.json()["card"]["has_avatar"] is False
+    assert client.get("/api/v1/me/avatar", headers=headers).status_code == 404
+
+    gone_cv = client.delete("/api/v1/me/cv", headers=headers)
+    assert gone_cv.status_code == 200
+    assert gone_cv.json()["card"]["has_cv"] is False
+    assert client.get("/api/v1/me/cv", headers=headers).status_code == 404
+
+
 def test_public_name_follows_certificate_consent(client: TestClient) -> None:
     headers, user = _register(client, "ana-anon@trusttheprompt.dev")
     slug = "ana-anonima"

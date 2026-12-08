@@ -22,6 +22,7 @@ from src.modules.identity_auth.application.profiles import (
     AVATAR_TYPES,
     MAX_AVATAR,
     MAX_CV,
+    drop_named,
     ensure_profile,
     load_public_profile,
     public_view,
@@ -207,6 +208,37 @@ def post_cv(
     db.refresh(card)
     current_user.profile = card
     return _me(db, current_user)
+
+
+def _clear_upload(db: Session, current_user: User, field: str) -> UserProfileResponse:
+    card = ensure_profile(db, current_user)
+    if field == "avatar":
+        drop_named(card.avatar_path)
+        card.avatar_path = ""
+    else:
+        drop_named(card.cv_path)
+        card.cv_path = ""
+    db.add(card)
+    db.commit()
+    db.refresh(card)
+    current_user.profile = card
+    return _me(db, current_user)
+
+
+@router.delete("/me/avatar", response_model=UserProfileResponse)
+def delete_avatar(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> UserProfileResponse:
+    return _clear_upload(db, current_user, "avatar")
+
+
+@router.delete("/me/cv", response_model=UserProfileResponse)
+def delete_cv(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> UserProfileResponse:
+    return _clear_upload(db, current_user, "cv")
 
 
 def _suffix(relative: str) -> str:

@@ -191,6 +191,12 @@ def user_dir(user_id: str) -> Path:
     return folder
 
 
+def drop_named(relative: str) -> None:
+    path = stored_file(relative)
+    if path:
+        path.unlink(missing_ok=True)
+
+
 def stored_file(relative: str) -> Path | None:
     if not relative:
         return None

@@ -230,6 +230,14 @@ export function uploadCv(file: File) {
   return sendFile("/api/v1/me/cv", file);
 }
 
+export function deleteAvatar() {
+  return request("/api/v1/me/avatar", undefined, "DELETE");
+}
+
+export function deleteCv() {
+  return request("/api/v1/me/cv", undefined, "DELETE");
+}
+
 export function publicAvatarUrl(slug: string) {
   return `${API_BASE}/api/v1/u/${encodeURIComponent(slug)}/avatar`;
 }

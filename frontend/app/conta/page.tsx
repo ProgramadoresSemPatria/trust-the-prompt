@@ -12,6 +12,8 @@ import {
   updateConsents,
   updateMe,
   updatePassword,
+  deleteAvatar,
+  deleteCv,
   uploadAvatar,
   uploadCv,
 } from "@/lib/api";
@@ -205,6 +207,20 @@ export default function ContaPage() {
     setStatus("Foto atualizada.");
   }
 
+  async function removeAvatar() {
+    setBusy("avatar");
+    setStatus("");
+    const payload = await deleteAvatar();
+    setBusy("");
+    if (payload.error) {
+      setStatus(payload.error);
+      return;
+    }
+    applyUser(payload);
+    setAvatarPreview("");
+    setStatus("Foto removida.");
+  }
+
   async function onCv(event: React.ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     event.target.value = "";
@@ -219,6 +235,20 @@ export default function ContaPage() {
     }
     applyUser(payload);
     setStatus("Currículo enviado.");
+  }
+
+  async function removeCv() {
+    setBusy("cv");
+    setStatus("");
+    const payload = await deleteCv();
+    setBusy("");
+    if (payload.error) {
+      setStatus(payload.error);
+      return;
+    }
+    applyUser(payload);
+    setHasCv(false);
+    setStatus("Currículo removido.");
   }
 
   async function downloadCv() {
@@ -368,6 +398,11 @@ export default function ContaPage() {
               {busy === "avatar" ? "Enviando" : "Enviar foto"}
               <input type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(event) => void onAvatar(event)} disabled={busy === "avatar"} />
             </label>
+            {avatarPreview ? (
+              <button className="btn btn-line" type="button" onClick={() => void removeAvatar()} disabled={busy === "avatar"}>
+                Remover foto
+              </button>
+            ) : null}
           </div>
           <label>
             O que faz
@@ -403,9 +438,14 @@ export default function ContaPage() {
               <input type="file" accept="application/pdf" hidden onChange={(event) => void onCv(event)} disabled={busy === "cv"} />
             </label>
             {hasCv && (
-              <button className="btn btn-line" type="button" onClick={() => void downloadCv()}>
-                Baixar PDF
-              </button>
+              <>
+                <button className="btn btn-line" type="button" onClick={() => void downloadCv()}>
+                  Baixar PDF
+                </button>
+                <button className="btn btn-line" type="button" onClick={() => void removeCv()} disabled={busy === "cv"}>
+                  Remover PDF
+                </button>
+              </>
             )}
           </div>
           <div className="flow-actions">
