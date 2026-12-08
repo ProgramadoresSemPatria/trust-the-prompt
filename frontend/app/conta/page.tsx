@@ -63,8 +63,8 @@ export default function ContaPage() {
 
             <section className="account-v2-section account-v2-profile-section" id="perfil-extraido">
               <div className="account-v2-heading">
-                <div><p className="account-v2-kicker">01 / Perfil extraído</p><h2>O que entendemos.</h2></div>
-                <p>Uma leitura concisa dos dados profissionais que você escolheu compartilhar.</p>
+                <div><p className="account-v2-kicker">01 / Perfil público</p><h2>Seu perfil público.</h2></div>
+                <p>Escolha o que aparece para quem abrir o seu link.</p>
               </div>
               <PublicProfileForm
                 draft={account.draft.card}

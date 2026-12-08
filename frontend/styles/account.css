@@ -41,6 +41,24 @@
 .account-v2-eyebrow { color: var(--muted-ink); }
 .account-v2-profile-section .account-v2-heading { margin-bottom: 0; }
 
+.account-public-profile-form > .account-switch { margin-top: 14px; }
+.account-public-field-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 18px;
+  margin-top: 18px;
+}
+.account-public-field-grid > label,
+.account-public-contact > label { min-width: 0; margin: 0; }
+.account-public-contact { display: grid; align-content: start; gap: 8px; min-width: 0; }
+.account-public-contact > .account-switch { margin: 0; }
+.account-public-github,
+.account-public-linkedin { grid-row: 2; }
+.account-public-headline { grid-column: 1 / -1; }
+.account-public-headline textarea { min-height: 76px; field-sizing: content; }
+.account-public-profile-form input:focus-visible,
+.account-public-profile-form textarea:focus-visible { outline: 2px solid var(--lanterna); outline-offset: 2px; }
+
 .account-edit-panel {
   display: grid;
   gap: 20px;
@@ -179,6 +197,10 @@
   .account-v2-certificate-layout { grid-template-columns: 1fr; }
   .account-v2-heading { align-items: start; gap: 12px; }
   .account-edit-panel-grid { grid-template-columns: 1fr; }
+  .account-public-field-grid { grid-template-columns: 1fr; gap: 12px; }
+  .account-public-github,
+  .account-public-linkedin,
+  .account-public-headline { grid-column: 1; grid-row: auto; }
   .account-v2-heading h2 { font-size: clamp(32px, 10vw, 44px); }
   .account-v2-competencies { padding: 14px; }
   .account-v2-insights { padding: 12px; }

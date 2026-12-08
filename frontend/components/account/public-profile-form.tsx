@@ -27,7 +27,7 @@ export function PublicProfileForm({
   onCvRemove: () => Promise<void>;
 }) {
   return (
-    <form className="exam-card" onSubmit={(event) => { event.preventDefault(); void onSave(); }}>
+    <form className="exam-card account-public-profile-form" onSubmit={(event) => { event.preventDefault(); void onSave(); }}>
       <p className="exam-card-kicker">Presença</p>
       <h2>Como você aparece.</h2>
       <p>Quem abre o link vê só o que você publicar. O login nunca entra nessa página.</p>
@@ -36,31 +36,35 @@ export function PublicProfileForm({
         <i aria-hidden="true" />
         Perfil público
       </label>
-      <label>
-        Endereço
-        <input value={draft.slug} onChange={(event) => onDraftChange("slug", event.target.value.toLowerCase())} required minLength={3} maxLength={40} />
-      </label>
-      <label>
-        O que faz
-        <textarea value={draft.headline} onChange={(event) => onDraftChange("headline", event.target.value)} maxLength={400} rows={4} />
-      </label>
-      <label>
-        GitHub
-        <input value={draft.github} onChange={(event) => onDraftChange("github", event.target.value)} placeholder="usuario ou URL" />
-      </label>
-      <label>
-        LinkedIn
-        <input value={draft.linkedin} onChange={(event) => onDraftChange("linkedin", event.target.value)} placeholder="https://www.linkedin.com/in/..." />
-      </label>
-      <label>
-        Contato público
-        <input type="email" value={draft.contact_email} onChange={(event) => onDraftChange("contact_email", event.target.value)} placeholder="opcional, separado do login" />
-      </label>
-      <label className="account-switch">
-        <input type="checkbox" checked={draft.show_contact} onChange={(event) => onDraftChange("show_contact", event.target.checked)} />
-        <i aria-hidden="true" />
-        Mostrar o contato na página
-      </label>
+      <div className="account-public-field-grid">
+        <label className="account-public-address">
+          Endereço
+          <input value={draft.slug} onChange={(event) => onDraftChange("slug", event.target.value.toLowerCase())} required minLength={3} maxLength={40} />
+        </label>
+        <div className="account-public-contact">
+          <label>
+            Contato público
+            <input type="email" value={draft.contact_email} onChange={(event) => onDraftChange("contact_email", event.target.value)} placeholder="opcional, separado do login" />
+          </label>
+          <label className="account-switch">
+            <input type="checkbox" checked={draft.show_contact} onChange={(event) => onDraftChange("show_contact", event.target.checked)} />
+            <i aria-hidden="true" />
+            Mostrar o contato na página
+          </label>
+        </div>
+        <label className="account-public-github">
+          GitHub
+          <input value={draft.github} onChange={(event) => onDraftChange("github", event.target.value)} placeholder="usuario ou URL" />
+        </label>
+        <label className="account-public-linkedin">
+          LinkedIn
+          <input value={draft.linkedin} onChange={(event) => onDraftChange("linkedin", event.target.value)} placeholder="https://www.linkedin.com/in/..." />
+        </label>
+        <label className="account-public-headline">
+          O que faz
+          <textarea value={draft.headline} onChange={(event) => onDraftChange("headline", event.target.value)} maxLength={400} rows={3} />
+        </label>
+      </div>
       <AccountFiles
         hasCv={hasCv}
         uploadBusy={cvUploadBusy}
