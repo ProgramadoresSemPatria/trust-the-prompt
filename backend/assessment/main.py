@@ -476,7 +476,8 @@ def _build_debug(meta: dict, languages: list[str]) -> tuple[list, int]:
     listed = "\n".join(f"{index + 1}. {language}" for index, language in enumerate(plan))
     stamp = uuid4().hex[:8]
     data, tokens = gemini(
-        f"Tentativa {stamp}. {_used_prompts(str(meta.get('userId') or ''), 'debug')} Uma única resposta com os 5 códigos para depurar. "
+        f"Tentativa {stamp}. {_used_prompts(str(meta.get('userId') or ''), 'debug')} "
+        "Uma única resposta com os 5 códigos para depurar. "
         f"A stack é {meta.get('label') or meta.get('area') or 'a trilha'}. "
         f"As linguagens da pessoa são: {', '.join(languages)}. "
         "Cada item da lista abaixo é a linguagem daquele código, nesta ordem. "
@@ -489,13 +490,14 @@ def _build_debug(meta: dict, languages: list[str]) -> tuple[list, int]:
         "rules são 3 regras curtas: caso vazio, o que não pode mudar, e um limite. "
         "signature é a função com os parâmetros. "
         "SQL: ask diz a consulta, returns diz as colunas, example é uma linha de resultado. "
-        "code tem entre 25 e 40 linhas. "
+        "code tem entre 18 e 32 linhas, com quebras escritas como \\n dentro da string JSON. "
+        "Não use cerca de código. Não escreva nada fora do JSON. "
         'Devolva JSON {"tasks":[{"id":"1","language":"python","filename":"arquivo.py",'
         '"signature":"def nome(arg: tipo) -> tipo","ask":"o que faz","returns":"o que volta",'
         '"example":"[1, 2] → [1, 3]","rules":["regra","regra","regra"],"code":"código"}]}.\n'
         f"Ordem:\n{listed}",
         attempts=1,
-        temperature=0.9,
+        temperature=0.4,
     )
     tasks = []
     for index, item in enumerate((data.get("tasks") or [])[:5]):
@@ -569,7 +571,7 @@ def run_fixes(body: dict) -> dict:
 def run_project(body: dict) -> dict:
     quiz_id = str(body.get("quizId") or "")
     sessions = load_sessions()
-    if quiz_id + ":fixes" not in sessions:
+    if quiz_id + ":debug" not in sessions:
         return {"error": "Termine o debug antes do mini projeto"}
     meta = sessions.get(quiz_id + ":meta") or {}
     area = str(meta.get("area") or "")
@@ -598,7 +600,8 @@ def run_project(body: dict) -> dict:
     spec = AREAS[area]
     languages = ", ".join(meta.get("languages") or []) or "a que a pessoa escolher"
     data, _tokens = gemini(
-        f"Tentativa {uuid4().hex[:8]}. {_used_prompts(str(meta.get('userId') or ''), 'lab')} Você abre a fase 3 da avaliação de {spec['label']}, no formato de um laboratório: "
+        f"Tentativa {uuid4().hex[:8]}. {_used_prompts(str(meta.get('userId') or ''), 'lab')} "
+        f"Você abre a fase 3 da avaliação de {spec['label']}, no formato de um laboratório: "
         "a pessoa monta as peças, como numa prova prática em que cada bloco precisa existir e se ligar no outro. "
         f"Linguagens permitidas: {languages}. "
         "Não entregue código. O pedido tem de ser fechado: cada peça diz o arquivo, a função e as variáveis, com esses nomes exatos. "
