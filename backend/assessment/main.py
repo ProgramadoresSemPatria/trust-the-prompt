@@ -1087,6 +1087,188 @@ def run_project_save(body: dict) -> dict:
     return {"saved": True, "defense": questions, "tokens": brief.get("tokens"), "tokenLimit": HELPER_TOKEN_LIMIT}
 
 
+def _level(score: int) -> str:
+    if score <= 10:
+        return "Iniciante"
+    if score <= 55:
+        return "Júnior"
+    if score <= 85:
+        return "Pleno"
+    if score <= 95:
+        return "Sênior"
+    return "Tech lead"
+
+
+def _clamp(value) -> int:
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        return 0
+    return max(0, min(100, number))
+
+
+def _fold(text: str) -> str:
+    return "".join(ch for ch in str(text or "").lower() if ch.isalnum() or ch.isspace())
+
+
+def _pick_score(name: str, found: dict) -> int | None:
+    key = _fold(name)
+    if key in found:
+        return found[key]
+    for item_name, score in found.items():
+        if key in item_name or item_name in key:
+            return score
+    return None
+
+
+def _evaluate(sessions: dict, quiz_id: str, picks: list, log: list) -> dict:
+    meta = sessions.get(quiz_id + ":meta") or {}
+    brief = sessions.get(quiz_id + ":project-brief") or {}
+    chat = "\n".join(
+        f"{item.get('role')}: {item.get('text')}" for item in (brief.get("chat") or []) if isinstance(item, dict)
+    )[:4000]
+    terminal = "\n".join(str(line) for line in (log or []))[:2000]
+    defense = "\n".join(
+        f"{item.get('id')}: {item.get('text') or item.get('option')}" for item in picks if isinstance(item, dict)
+    )[:3000]
+    dossier = _defense_dossier(sessions, quiz_id, brief.get("files") or [])
+    state = sessions.get(quiz_id + ":state") or {}
+    quiz_correct = int(state.get("correct") or 0)
+    quiz_total = int(state.get("total") or 15) or 15
+    files = brief.get("files") or []
+    code_chars = sum(len(str(item.get("code") or "")) for item in files if isinstance(item, dict))
+    chat_turns = len(brief.get("chat") or [])
+    log_lines = len([line for line in (log or []) if str(line).strip()])
+    defense_chars = sum(len(str(item.get("text") or item.get("option") or "")) for item in picks if isinstance(item, dict))
+    themes = (
+        "Arquitetura",
+        "Uso de IA",
+        "Conhecimento geral",
+        "Modelagem de dados",
+        "API e contrato",
+        "Tratamento de erro",
+        "Testes",
+        "Código e legibilidade",
+        "Depuração",
+        "Terminal e execução",
+        "Segurança",
+        "Performance",
+        "Comunicação técnica",
+    )
+    data, _tokens = gemini(
+        "Você é o avaliador da prova. Leia o dossiê e dê uma nota justa de 0 a 100 em cada tema. "
+        "Use o que existe: quiz, debug, laboratório, terminal, chat da IA e defesa. "
+        "Uma parte vazia não zera as outras. "
+        f"Quiz: {quiz_correct} de {quiz_total} acertos. Isso pesa em Conhecimento geral. "
+        f"Laboratório: {code_chars} caracteres de código. "
+        f"Chat da IA: {chat_turns} turnos. "
+        f"Terminal: {log_lines} linhas. "
+        f"Defesa: {defense_chars} caracteres de resposta. "
+        "Se a defesa argumenta de verdade, Comunicação técnica sobe. "
+        "Se o quiz teve acertos, Conhecimento geral sobe proporcionalmente. "
+        "Se o debug teve código entregue, Depuração sobe. "
+        "Só dê 0 no tema quando não houver evidência nenhuma daquele tema. "
+        "Não dê 100 por ter participado. "
+        "Temas: " + ", ".join(themes) + ". "
+        "Devolva 6 a 8 strengths e 8 a 10 weaknesses, específicos. "
+        "message: 2 a 4 frases emocionantes, sem conselho técnico. "
+        'JSON {"areas":[{"name":"Arquitetura","score":0}],"strengths":["..."],"weaknesses":["..."],"next":"...","message":"..."}. '
+        "O name de cada área tem que ser exatamente um dos 13 temas.\n\n"
+        f"Trilha: {meta.get('label') or meta.get('area')}\n"
+        f"Chat com a IA:\n{chat or '(sem chat)'}\n\nTerminal:\n{terminal or '(sem comando)'}\n\nDefesa:\n{defense}\n\n{dossier}",
+        attempts=1,
+        temperature=0.2,
+    )
+    found = {}
+    for item in data.get("areas") or []:
+        if isinstance(item, dict):
+            found[_fold(item.get("name"))] = _clamp(item.get("score"))
+    areas = []
+    for name in themes:
+        score = _pick_score(name, found)
+        if score is None and name == "Conhecimento geral":
+            score = round(100 * quiz_correct / quiz_total) if quiz_total else 0
+        areas.append({"name": name, "score": 0 if score is None else score})
+    strengths = [str(item).strip() for item in (data.get("strengths") or []) if str(item).strip()]
+    if not strengths:
+        strengths = [
+            "Você não desistiu. Levou a prova até o fim.",
+            "Ficou na cadeira quando o pedido mudou.",
+            "Respondeu a defesa em vez de abandonar.",
+            "Abriu cada fase até o resultado.",
+            "Persistência: isso já é um ponto.",
+            "Presença: você estava aqui o tempo inteiro.",
+        ]
+    weaknesses = [str(item).strip() for item in (data.get("weaknesses") or []) if str(item).strip()]
+    if not weaknesses:
+        weaknesses = [
+            f"{item['name']} ficou em {item['score']}: o material entregue não sustenta esse tema."
+            for item in areas
+            if item["score"] <= 10
+        ][:10]
+    suggestion = str(data.get("next") or "").strip() or "Refaça um fluxo pequeno de ponta a ponta: contrato, validação, erro e um teste."
+    average = round(sum(item["score"] for item in areas) / len(areas))
+    message = str(data.get("message") or "").strip()
+    if not message or any(word in message.lower() for word in ("praticar", "estudar", "exercício", "exercicio", "fundamento")):
+        if average <= 10:
+            message = "Você sentou e terminou. Pouca gente faz isso. O começo dói, mas você não saiu. Isso já é coragem."
+        elif average <= 55:
+            message = "Tem alguém do outro lado da tela que não largou. Isso vale. O resto se constrói em cima de quem ficou."
+        elif average <= 85:
+            message = "Você já tem chão. Não trata isso como teto. O que veio até aqui prova que dá para ir mais longe."
+        elif average <= 95:
+            message = "Olha o que você fez. Isso não é sorte. É trabalho. Segura esse orgulho e continua."
+        else:
+            message = "Isso é raro. Você puxou o nível e ainda chegou inteiro. Parabéns. O time precisa de gente assim."
+    return {
+        "areas": areas,
+        "average": average,
+        "level": _level(average),
+        "strengths": strengths[:8],
+        "weaknesses": weaknesses[:10],
+        "next": suggestion,
+        "message": message,
+    }
+
+
+def run_score(body: dict) -> dict:
+    quiz_id = str(body.get("quizId") or "")
+    sessions = load_sessions()
+    stored = sessions.get(quiz_id + ":score")
+    if isinstance(stored, dict) and stored.get("areas") and not body.get("generate"):
+        return stored
+    if not body.get("generate"):
+        return {"error": "A nota ainda não foi fechada."}
+    picks = sessions.get(quiz_id + ":defense") or []
+    if not picks:
+        return {"error": "A defesa ainda não foi enviada."}
+    try:
+        score = _evaluate(sessions, quiz_id, picks, sessions.get(quiz_id + ":log") or [])
+    except RuntimeError as error:
+        return {"error": str(error)}
+    sessions[quiz_id + ":score"] = score
+    save_sessions(sessions)
+    drop_attempt(quiz_id)
+    meta = sessions.get(quiz_id + ":meta") or {}
+    state = sessions.get(quiz_id + ":state") or {}
+    remember_user(
+        str(body.get("userId") or meta.get("userId") or ""),
+        quiz_id,
+        {
+            "area": meta.get("area"),
+            "label": meta.get("label"),
+            "status": "concluido",
+            "languages": state.get("languages", []),
+            "quiz": {"correct": state.get("correct"), "total": state.get("total")},
+            "fixes": sessions.get(quiz_id + ":fixes") or [],
+            "project": sessions.get(quiz_id + ":project") or {},
+            "defense": picks,
+            "score": score,
+        },
+    )
+    return score
+
+
 def run_defense(body: dict) -> dict:
     quiz_id = str(body.get("quizId") or "")
     sessions = load_sessions()
@@ -1104,25 +1286,11 @@ def run_defense(body: dict) -> dict:
         }
         save_sessions(sessions)
     if quiz_id:
+        sessions[quiz_id + ":defense"] = picks
+        sessions[quiz_id + ":log"] = body.get("log") or []
+        save_sessions(sessions)
         sync_attempt(sessions, quiz_id, str(body.get("userId") or ""))
         save_defense(quiz_id, picks)
-        drop_attempt(quiz_id)
-    meta = sessions.get(quiz_id + ":meta") or {}
-    state = sessions.get(quiz_id + ":state") or {}
-    remember_user(
-        str(body.get("userId") or meta.get("userId") or ""),
-        quiz_id,
-        {
-            "area": meta.get("area"),
-            "label": meta.get("label"),
-            "status": "concluido",
-            "languages": state.get("languages", []),
-            "quiz": {"correct": state.get("correct"), "total": state.get("total")},
-            "fixes": sessions.get(quiz_id + ":fixes") or [],
-            "project": sessions.get(quiz_id + ":project") or {},
-            "defense": picks,
-        },
-    )
     return {"saved": True}
 
 
