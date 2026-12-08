@@ -123,6 +123,7 @@ class RankingEntry(BaseModel):
     name: str
     headline: str = ""
     has_avatar: bool = False
+    initials: str = "?"
     highest: float
     average: float | None = None
     completed: int = 0
@@ -130,6 +131,10 @@ class RankingEntry(BaseModel):
 
 
 class RankingResponse(BaseModel):
+    track: str = "fullstack"
+    ranked: int = 0
+    completed: int = 0
+    pending: int = 0
     entries: list[RankingEntry] = Field(default_factory=list)
 
 

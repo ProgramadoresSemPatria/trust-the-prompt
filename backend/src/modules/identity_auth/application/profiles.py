@@ -166,6 +166,14 @@ def to_me(db: Session, user: User) -> dict:
     }
 
 
+RANK_TRACKS = {
+    "fullstack": "fullstack",
+    "ai": "ai-engineer",
+    "ai-engineer": "ai-engineer",
+    "data": "data",
+}
+
+
 def _band(score: float) -> str:
     if score <= 10:
         return "Iniciante"
@@ -178,9 +186,27 @@ def _band(score: float) -> str:
     return "Tech lead"
 
 
-def list_public_ranking(db: Session, limit: int = 50) -> list[dict]:
+def _initials(name: str) -> str:
+    parts = [part for part in str(name or "").split() if part]
+    if not parts:
+        return "?"
+    if len(parts) == 1:
+        return parts[0][:1].upper()
+    return f"{parts[0][0]}{parts[-1][0]}".upper()
+
+
+def list_public_ranking(db: Session, track: str = "fullstack", limit: int = 100) -> dict:
+    from src.modules.assessments.engine import catalog_slug, exam_slug
     from src.modules.identity_auth.application.service import public_name_allowed
 
+    canonical = RANK_TRACKS.get((track or "fullstack").strip().lower(), "fullstack")
+    aliases = {canonical, exam_slug(canonical), catalog_slug(canonical)}
+    cap = max(1, min(int(limit or 100), 100))
+    scored = (
+        Assessment.status == "completed",
+        Assessment.final_score.is_not(None),
+        Assessment.track.in_(aliases),
+    )
     totals = (
         select(
             Assessment.user_id.label("user_id"),
@@ -188,9 +214,25 @@ def list_public_ranking(db: Session, limit: int = 50) -> list[dict]:
             func.avg(Assessment.final_score).label("average"),
             func.count(Assessment.id).label("completed"),
         )
-        .where(Assessment.status == "completed", Assessment.final_score.is_not(None))
+        .where(*scored)
         .group_by(Assessment.user_id)
         .subquery()
+    )
+    ranked = db.scalar(
+        select(func.count())
+        .select_from(totals)
+        .join(Profile, Profile.user_id == totals.c.user_id)
+        .join(User, User.id == Profile.user_id)
+        .where(Profile.is_public.is_(True), User.status == UserStatus.ACTIVE.value)
+    ) or 0
+    completed = db.scalar(select(func.count()).select_from(Assessment).where(*scored)) or 0
+    pending = (
+        db.scalar(
+            select(func.count())
+            .select_from(Assessment)
+            .where(Assessment.status == "in_progress", Assessment.track.in_(aliases))
+        )
+        or 0
     )
     rows = db.execute(
         select(Profile, totals.c.highest, totals.c.average, totals.c.completed)
@@ -199,27 +241,35 @@ def list_public_ranking(db: Session, limit: int = 50) -> list[dict]:
         .where(Profile.is_public.is_(True), User.status == UserStatus.ACTIVE.value)
         .options(selectinload(Profile.user).selectinload(User.consents))
         .order_by(totals.c.highest.desc(), totals.c.completed.desc())
-        .limit(max(1, min(int(limit), 100)))
+        .limit(cap)
     ).all()
     entries = []
-    for card, highest, average, completed in rows:
+    for card, highest, average, completed_n in rows:
         user = card.user
         if not user:
             continue
         score = float(highest or 0)
+        name = user.full_name if public_name_allowed(user) else "Candidato"
         entries.append(
             {
                 "slug": card.slug,
-                "name": user.full_name if public_name_allowed(user) else "Candidato",
+                "name": name,
                 "headline": card.headline or "",
                 "has_avatar": bool(card.avatar_path),
+                "initials": _initials(name),
                 "highest": round(score),
                 "average": round(float(average)) if average is not None else None,
-                "completed": int(completed or 0),
+                "completed": int(completed_n or 0),
                 "level": _band(score),
             }
         )
-    return entries
+    return {
+        "track": canonical,
+        "ranked": int(ranked),
+        "completed": int(completed),
+        "pending": int(pending),
+        "entries": entries,
+    }
 
 
 def load_public_profile(db: Session, slug: str) -> tuple[User, Profile] | None:

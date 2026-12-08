@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, status
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
@@ -258,8 +258,11 @@ def get_my_cv(current_user: User = Depends(get_current_user), db: Session = Depe
 
 
 @router.get("/ranking", response_model=RankingResponse)
-def get_ranking(db: Session = Depends(get_db)) -> RankingResponse:
-    return RankingResponse.model_validate({"entries": list_public_ranking(db)})
+def get_ranking(
+    db: Session = Depends(get_db),
+    track: str = Query(default="fullstack"),
+) -> RankingResponse:
+    return RankingResponse.model_validate(list_public_ranking(db, track=track))
 
 
 @router.get("/u/{slug}", response_model=PublicProfileResponse)

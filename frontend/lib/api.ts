@@ -196,8 +196,9 @@ export function fetchPublicProfile(slug: string) {
   return request(`/api/v1/u/${encodeURIComponent(slug)}`, undefined, "GET");
 }
 
-export function fetchRanking() {
-  return request("/api/v1/ranking", undefined, "GET");
+export function fetchRanking(track = "fullstack") {
+  const slug = encodeURIComponent(track || "fullstack");
+  return request(`/api/v1/ranking?track=${slug}`, undefined, "GET");
 }
 
 async function sendFile(path: string, file: File, retried = false): Promise<any> {

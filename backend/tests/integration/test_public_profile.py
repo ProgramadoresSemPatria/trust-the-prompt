@@ -352,16 +352,41 @@ def test_ranking_lists_public_completed_only(client: TestClient, db_session: Ses
                 final_score=99,
                 level="Tech lead",
             ),
+            Assessment(
+                user_id=first["id"],
+                quiz_id="rankquizanaopen",
+                track="fullstack",
+                status="in_progress",
+                exam_token="secret",
+            ),
         ]
     )
     db_session.commit()
-    ranking = client.get("/api/v1/ranking")
-    assert ranking.status_code == 200
-    entries = ranking.json()["entries"]
-    slugs = [item["slug"] for item in entries]
-    assert second["card"]["slug"] in slugs
+
+    fullstack = client.get("/api/v1/ranking")
+    assert fullstack.status_code == 200
+    body = fullstack.json()
+    assert body["track"] == "fullstack"
+    assert body["ranked"] == 1
+    assert body["completed"] == 1
+    assert body["pending"] == 1
+    slugs = [item["slug"] for item in body["entries"]]
     assert first["card"]["slug"] in slugs
+    assert second["card"]["slug"] not in slugs
     assert hidden["card"]["slug"] not in slugs
+    assert body["entries"][0]["highest"] == 40
+    assert body["entries"][0]["name"] == "Ana Rank"
+    assert body["entries"][0]["initials"] == "AR"
+
+    data = client.get("/api/v1/ranking?track=data")
+    assert data.status_code == 200
+    entries = data.json()["entries"]
+    assert data.json()["track"] == "data"
+    assert data.json()["ranked"] == 1
     assert entries[0]["slug"] == second["card"]["slug"]
     assert entries[0]["highest"] == 88
     assert entries[0]["name"] == "Bruno Rank"
+
+    ai = client.get("/api/v1/ranking?track=ai")
+    assert ai.status_code == 200
+    assert hidden["card"]["slug"] not in [item["slug"] for item in ai.json()["entries"]]
