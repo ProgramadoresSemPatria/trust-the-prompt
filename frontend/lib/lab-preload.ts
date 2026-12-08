@@ -9,7 +9,14 @@ export function preloadLab(quizId: string): Promise<any> {
     body: JSON.stringify({ quizId }),
   })
     .then((response) => response.json())
-    .catch(() => ({ error: "Não foi possível abrir o laboratório." }));
+    .then((payload) => {
+      if (payload?.error) pending.delete(quizId);
+      return payload;
+    })
+    .catch(() => {
+      pending.delete(quizId);
+      return { error: "Não foi possível abrir o laboratório." };
+    });
   pending.set(quizId, request);
   return request;
 }
