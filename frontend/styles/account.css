@@ -41,17 +41,16 @@
 .account-v2-eyebrow { color: var(--muted-ink); }
 .account-v2-profile-section .account-v2-heading { margin-bottom: 0; }
 
-.account-public-profile-form > .account-switch { margin-top: 14px; }
+.account-public-toggles { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 32px; margin-top: 14px; }
+.account-public-toggles .account-switch { margin: 0; }
 .account-public-field-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
   gap: 14px 18px;
   margin-top: 18px;
 }
-.account-public-field-grid > label,
-.account-public-contact > label { min-width: 0; margin: 0; }
-.account-public-contact { display: grid; align-content: start; gap: 8px; min-width: 0; }
-.account-public-contact > .account-switch { margin: 0; }
+.account-public-field-grid > label { min-width: 0; margin: 0; }
 .account-public-github,
 .account-public-linkedin { grid-row: 2; }
 .account-public-headline { grid-column: 1 / -1; }
