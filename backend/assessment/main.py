@@ -25,7 +25,11 @@ app.add_middleware(
 )
 
 SESSIONS = Path(__file__).resolve().parents[1] / "var" / "sessions.json"
-MODEL = "gemini-3.1-flash-lite"
+MODELS = (
+    "grok-4",
+    "grok-3",
+)
+MODEL = MODELS[0]
 # Assistente da fase 3. Hoje é o mesmo modelo da prova. Trocar só esta linha quando for outra IA.
 HELPER_MODEL = MODEL
 HELPER_TOKEN_LIMIT = 5_000
@@ -44,69 +48,157 @@ def save_sessions(data: dict) -> None:
 
 def _api_key() -> str:
     import os
-    if os.environ.get("GEMINI_API_KEY"):
-        return os.environ["GEMINI_API_KEY"]
+    if os.environ.get("GROK_API_KEY"):
+        return os.environ["GROK_API_KEY"]
     env = Path(__file__).resolve().parents[2] / ".env"
-    for line in env.read_text(encoding="utf-8").splitlines():
-        if line.startswith("GEMINI_API_KEY="):
-            return line.split("=", 1)[1].strip().strip('"').strip("'")
-    raise RuntimeError("GEMINI_API_KEY ausente")
+    if env.exists():
+        for line in env.read_text(encoding="utf-8").splitlines():
+            name, _, value = line.partition("=")
+            if name.strip() == "GROK_API_KEY" and value.strip():
+                return value.strip().strip('"').strip("'")
+    raise RuntimeError("GROK_API_KEY ausente")
+
+
+def _messages(contents: list) -> list[dict[str, str]]:
+    messages: list[dict[str, str]] = []
+    for item in contents:
+        role = "assistant" if item.get("role") == "model" else "user"
+        text = "".join(part.get("text", "") for part in item.get("parts") or [])
+        if not text.strip():
+            continue
+        if messages and messages[-1]["role"] == role:
+            messages[-1]["content"] += "\n" + text
+        else:
+            messages.append({"role": role, "content": text})
+    if not messages or messages[0]["role"] != "user":
+        messages.insert(0, {"role": "user", "content": "Continue."})
+    return messages
+
+
+def _model_chain(model: str) -> list[str]:
+    ordered = [model, *[item for item in MODELS if item != model]]
+    return ordered
 
 
 def _generate(model: str, contents: list, *, json_mode: bool, system: str = "", max_tokens: int = 2048, attempts: int = 1, temperature: float = 0.4) -> tuple[str, int]:
-
-    payload = {
-        "contents": contents,
-        "generationConfig": {"temperature": temperature, "maxOutputTokens": max_tokens},
-    }
-    if system:
-        payload["systemInstruction"] = {"parts": [{"text": system}]}
+    instruction = system
     if json_mode:
-        payload["generationConfig"]["responseMimeType"] = "application/json"
-    body = json.dumps(payload).encode()
-    last_error = "Gemini sem resposta"
-    service_tries = 0
-    attempt = 0
-    while attempt < max(1, attempts):
+        instruction = (instruction + "\n" if instruction else "") + "Responda apenas com um JSON válido, sem texto fora do objeto."
+    messages = _messages(contents)
+    if instruction:
+        messages.insert(0, {"role": "system", "content": instruction})
+    payload = {
+        "max_tokens": max_tokens,
+        "temperature": temperature,
+        "messages": messages,
+    }
+    if json_mode:
+        payload["response_format"] = {"type": "json_object"}
+    last_error = "Modelo sem resposta"
+    for candidate in _model_chain(model):
+        payload["model"] = candidate
         request = urllib.request.Request(
-            f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-            data=body,
-            headers={"Content-Type": "application/json", "x-goog-api-key": _api_key()},
+            "https://api.x.ai/v1/chat/completions",
+            data=json.dumps(payload).encode(),
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {_api_key()}",
+            },
             method="POST",
         )
         try:
             with urllib.request.urlopen(request, timeout=90) as response:
                 data = json.load(response)
-            parts = data["candidates"][0]["content"]["parts"]
-            text = "".join(part.get("text", "") for part in parts if not part.get("thought"))
-            tokens = data.get("usageMetadata", {}).get("totalTokenCount", 0)
+            text = str(data["choices"][0]["message"].get("content") or "").strip()
+            usage = data.get("usage") or {}
+            tokens = int(usage.get("total_tokens") or 0)
             return text, tokens
         except urllib.error.HTTPError as error:
             detail = error.read().decode("utf-8", errors="replace")
-            last_error = f"Gemini HTTP {error.code}: {detail[:2000]}"
-            if error.code == 503 and service_tries < 2:
-                service_tries += 1
-                time.sleep(3 * service_tries)
+            last_error = f"Modelo HTTP {error.code}: {detail[:2000]}"
+            if error.code in (429, 503, 529):
                 continue
             raise RuntimeError(last_error) from error
         except (KeyError, IndexError) as error:
             raise RuntimeError(f"Resposta do modelo ilegível: {error}") from error
+        except TimeoutError:
+            last_error = f"Modelo HTTP 503: timeout em {candidate}"
+            continue
     raise RuntimeError(last_error)
 
 
+def _repair_json(text: str) -> str:
+    out: list[str] = []
+    in_string = False
+    escaped = False
+    for char in text:
+        if in_string:
+            if escaped:
+                escaped = False
+                out.append(char)
+                continue
+            if char == "\\":
+                escaped = True
+                out.append(char)
+                continue
+            if char == '"':
+                in_string = False
+                out.append(char)
+                continue
+            if char == "\n":
+                out.append("\\n")
+                continue
+            if char == "\r":
+                continue
+            if char == "\t":
+                out.append("\\t")
+                continue
+            out.append(char)
+            continue
+        if char == '"':
+            in_string = True
+        out.append(char)
+    return "".join(out)
+
+
+def _loads(text: str) -> dict:
+    cleaned = text.strip()
+    if cleaned.startswith("```"):
+        cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned)
+        cleaned = re.sub(r"\s*```$", "", cleaned)
+    start = next((index for index in (cleaned.find("{"), cleaned.find("[")) if index >= 0), -1)
+    blob = cleaned[start:] if start >= 0 else cleaned
+    last_error: json.JSONDecodeError | None = None
+    for candidate in (blob, _repair_json(blob)):
+        try:
+            data, _end = json.JSONDecoder().raw_decode(candidate)
+        except json.JSONDecodeError as error:
+            last_error = error
+            continue
+        if isinstance(data, dict):
+            return data
+        raise json.JSONDecodeError("objeto esperado", candidate, 0)
+    if last_error:
+        raise last_error
+    raise json.JSONDecodeError("objeto esperado", cleaned, 0)
+
+
 def gemini(prompt: str, attempts: int = 1, temperature: float = 0.4) -> tuple[dict, int]:
-    text, tokens = _generate(
-        MODEL,
-        [{"parts": [{"text": prompt}]}],
-        json_mode=True,
-        max_tokens=16384,
-        attempts=attempts,
-        temperature=temperature,
-    )
-    try:
-        return json.loads(text), tokens
-    except json.JSONDecodeError as error:
-        raise RuntimeError(f"Resposta do modelo ilegível: {error}") from error
+    last_error = "Resposta do modelo ilegível"
+    for _try in range(2):
+        text, tokens = _generate(
+            MODEL,
+            [{"parts": [{"text": prompt}]}],
+            json_mode=True,
+            max_tokens=16384,
+            attempts=attempts,
+            temperature=temperature,
+        )
+        try:
+            return _loads(text), tokens
+        except json.JSONDecodeError as error:
+            last_error = f"Resposta do modelo ilegível: {error}"
+    raise RuntimeError(last_error)
 
 
 class GradeIn(BaseModel):
