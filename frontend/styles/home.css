@@ -649,13 +649,16 @@ html:has(.result-flow) { scroll-snap-type: y mandatory !important; }
 .account-attempts, .account-locks { list-style: none; padding: 0; margin: 16px 0 0; display: grid; gap: 12px; }
 .account-attempts li {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px 16px;
   align-items: center;
   border: 1px solid var(--line);
   border-radius: 14px;
   padding: 14px 16px;
 }
+.account-attempts li > div { min-width: 0; flex: 1 1 180px; }
+.account-attempts li .btn { flex: 0 0 auto; }
 .account-attempts p { margin: 4px 0 0; color: var(--muted); font-size: 14px; }
 .account-locks { color: var(--muted); }
 .account-avatar-row {
