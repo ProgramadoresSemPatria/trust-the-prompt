@@ -46,6 +46,29 @@ function fallbackMessage(average: number) {
   return "Isso é raro. Você puxou o nível e ainda chegou inteiro. Parabéns. O time precisa de gente assim.";
 }
 
+const PT_STRENGTHS = [
+  "Você não desistiu. Levou a prova até o fim.",
+  "Ficou na cadeira quando o pedido mudou.",
+  "Respondeu a defesa em vez de abandonar.",
+  "Abriu cada fase até o resultado.",
+  "Persistência: isso já é um ponto.",
+  "Presença: você estava aqui o tempo inteiro.",
+  "Entregou código nas fases de debug e laboratório.",
+  "Completou as perguntas da defesa.",
+];
+
+function looksEnglish(text: string) {
+  const hits = ((text || "").match(/\b(your|you|the|this|that|with|from|only|shows|delivered|handled|raised|compared|executed|argued|completed|zero|evidence|terminal|limited|defense|security|handling|persistence|shines|through|every|section|effort|commitment|keep|fire|burning|bright|cleaner|comprehension|debug|empty|source|refusal|after|plan|change|missing|quantity|outputs|examples|multiple|tasks|functional|chat|turns|reducing|opportunities|iterative|improvement|just|lines|execution|repetitive|without|deeper|technical|justification|characters|showing|minimal|scope|implemented|despite|added|late|rather|than|initial|design|real|focus|expanding|coverage|across|all|themes|future|attempts)\b/gi) || []).length;
+  const portuguese = /[ãõáéíóúçÃÕÁÉÍÓÚÇ]|você|não|para |com |que |uma |isso|ficou|prova|desist/i.test(text || "");
+  return hits >= 5 || (hits >= 2 && !portuguese);
+}
+
+function inPortuguese(items: string[] | undefined, fallback: string[]) {
+  const kept = (items || []).filter((item) => item && !looksEnglish(item));
+  if (kept.length >= 4) return kept;
+  return [...kept, ...fallback].slice(0, 8);
+}
+
 const SHORT: Record<string, string> = {
   Arquitetura: "Arq",
   "Uso de IA": "IA",
@@ -240,10 +263,23 @@ function Resultado() {
   }
 
   const note = score
-    ? (score.message && !/(praticar|estudar|exercíc|exercic|fundamento)/i.test(score.message)
+    ? (score.message && !looksEnglish(score.message) && !/(praticar|estudar|exercíc|exercic|fundamento)/i.test(score.message)
       ? score.message
       : fallbackMessage(score.average))
     : "";
+  const strengths = score ? inPortuguese(score.strengths, PT_STRENGTHS) : [];
+  const weaknesses = score
+    ? inPortuguese(
+        score.weaknesses,
+        [...score.areas]
+          .sort((a, b) => a.score - b.score)
+          .slice(0, 8)
+          .map((area) => `${area.name} ficou em ${area.score}: o material entregue não sustenta esse tema.`),
+      )
+    : [];
+  const nextLine = score && score.next && !looksEnglish(score.next)
+    ? score.next
+    : "Refaça um fluxo pequeno de ponta a ponta: contrato, validação, erro e um teste.";
 
   return (
     <main className="result-flow">
@@ -348,7 +384,7 @@ function Resultado() {
               <div className="reading">
                 <div className="reading-side">
                   <h2>Pontos fortes</h2>
-                  {(score.strengths || []).map((item) => <p className="bubble" key={item}>{item}</p>)}
+                  {strengths.map((item) => <p className="bubble" key={item}>{item}</p>)}
                 </div>
                 <div className="reading-mid">
                   <h2>O que pesou</h2>
@@ -360,11 +396,11 @@ function Resultado() {
                       </li>
                     ))}
                   </ol>
-                  {score.next && <p className="reading-next">{score.next}</p>}
+                  {nextLine && <p className="reading-next">{nextLine}</p>}
                 </div>
                 <div className="reading-side">
                   <h2>Pontos fracos</h2>
-                  {(score.weaknesses || []).map((item) => <p className="bubble" key={item}>{item}</p>)}
+                  {weaknesses.map((item) => <p className="bubble" key={item}>{item}</p>)}
                 </div>
               </div>
               <div className="reading-actions">
@@ -423,7 +459,7 @@ function Resultado() {
                           </li>
                         ))}
                       </ol>
-                      {score.next && <p>{score.next}</p>}
+                      {nextLine && <p>{nextLine}</p>}
                       <div className="flow-actions">
                         <button className="btn btn-primary" type="button" onClick={() => setPanel("")}>Voltar</button>
                         <button className="btn btn-line" type="button" onClick={() => setPanel("")}>Fechar</button>
