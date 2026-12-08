@@ -1,7 +1,12 @@
+from datetime import datetime, timedelta, timezone
+
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
 
 from src.modules.assessments.application.certificates import sign_payload, verify_signature
+from src.modules.assessments.domain.models import Assessment, Certificate
 from src.modules.assessments.engine import catalog_slug, exam_slug
+from src.modules.identity_auth.domain.models import User
 from main import _expect_of
 
 
@@ -42,3 +47,64 @@ def test_certificate_signature_roundtrip() -> None:
     digest, signature = sign_payload(payload)
     assert verify_signature(payload, digest, signature)
     assert not verify_signature({"score": 11, "name": "Ana"}, digest, signature)
+
+
+def _create_certificate(db_session: Session, *, email: str, quiz_id: str, valid_until: datetime) -> Certificate:
+    user = User(full_name="Ana Cert", email=email, password_hash="x")
+    db_session.add(user)
+    db_session.flush()
+    attempt = Assessment(
+        user_id=user.id,
+        quiz_id=quiz_id,
+        track="fullstack",
+        status="completed",
+        exam_token="secret",
+        finished_at=datetime.now(timezone.utc) - timedelta(days=1),
+        final_score=85,
+        level="Pleno",
+    )
+    db_session.add(attempt)
+    db_session.flush()
+    payload = {"name": "Ana Cert", "score": 85, "track": "fullstack", "valid_until": valid_until.isoformat()}
+    digest, signature = sign_payload(payload)
+    cert = Certificate(
+        assessment_id=attempt.id,
+        payload=payload,
+        payload_hash=digest,
+        signature=signature,
+        valid_until=valid_until,
+    )
+    db_session.add(cert)
+    db_session.commit()
+    return cert
+
+
+def test_verify_expired_certificate_returns_invalid(client: TestClient, db_session: Session) -> None:
+    cert = _create_certificate(
+        db_session,
+        email="ana-vencido@trusttheprompt.dev",
+        quiz_id="expiredcert001",
+        valid_until=datetime.now(timezone.utc) - timedelta(days=1),
+    )
+    response = client.get(f"/api/v1/verify/{cert.id}")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["valid"] is False
+    assert body["expired"] is True
+    assert body["signature_ok"] is True
+    assert body["payload"]["name"] == "Ana Cert"
+
+
+def test_verify_active_certificate_returns_valid(client: TestClient, db_session: Session) -> None:
+    cert = _create_certificate(
+        db_session,
+        email="ana-ativo@trusttheprompt.dev",
+        quiz_id="activecert0001",
+        valid_until=datetime.now(timezone.utc) + timedelta(days=30),
+    )
+    response = client.get(f"/api/v1/verify/{cert.id}")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["valid"] is True
+    assert body["expired"] is False
+    assert body["signature_ok"] is True

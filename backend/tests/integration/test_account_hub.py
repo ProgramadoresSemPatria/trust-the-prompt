@@ -126,6 +126,33 @@ def test_retake_locked_for_seven_days(client: TestClient, db_session: Session) -
     assert "retry_at" in response.json()["detail"]
 
 
+def test_abandoned_assessment_also_locks_retake_for_seven_days(client: TestClient, db_session: Session) -> None:
+    headers, user = _register(client, "ana-abandono-lock@trusttheprompt.dev")
+    db_session.add(
+        Assessment(
+            user_id=user["id"],
+            quiz_id="abandonedquiz1",
+            track="fullstack",
+            status="abandoned",
+            exam_token="secret",
+            finished_at=datetime.now(timezone.utc) - timedelta(hours=2),
+        )
+    )
+    db_session.commit()
+
+    listed = client.get("/api/v1/assessments", headers=headers)
+    assert listed.status_code == 200
+    assert "fullstack" in listed.json()["locks"]
+
+    blocked = client.post(
+        "/api/v1/assessments",
+        json={"area": "fullstack", "languages": ["Python"]},
+        headers=headers,
+    )
+    assert blocked.status_code == 409
+    assert "retry_at" in blocked.json()["detail"]
+
+
 def test_certificate_omits_name_without_consent(client: TestClient, db_session: Session) -> None:
     headers, user = _register(client, "ana-cert@trusttheprompt.dev", allow_name=True)
     db_session.add(
