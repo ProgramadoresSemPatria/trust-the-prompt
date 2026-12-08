@@ -77,20 +77,31 @@ function PublicScreen() {
 
   useEffect(() => {
     if (!slug) return;
+    const previous = document.title;
+    let alive = true;
     fetchPublicProfile(slug)
       .then((payload) => {
+        if (!alive) return;
         if (payload.error) {
           setCard(null);
           setStatus(payload.error.includes("Não foi possível") ? payload.error : "Este perfil não está público.");
+          document.title = "Perfil · Trust the Prompt";
           return;
         }
         setCard(payload);
         setStatus("");
+        document.title = `${payload.name} · Trust the Prompt`;
       })
       .catch(() => {
+        if (!alive) return;
         setCard(null);
         setStatus("Não foi possível abrir o perfil.");
+        document.title = "Perfil · Trust the Prompt";
       });
+    return () => {
+      alive = false;
+      document.title = previous;
+    };
   }, [slug]);
 
   return (
