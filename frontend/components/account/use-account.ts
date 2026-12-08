@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   abandonAssessment,
+  currentAssessment,
   deleteAvatar,
   deleteCv,
   fetchMe,
@@ -14,6 +15,7 @@ import {
   updatePassword,
   uploadAvatar,
   uploadCv,
+  verifyCertificate,
 } from "@/lib/api";
 import { accessToken, currentUser, loginUrl, saveProfile, saveSession, type Profile } from "@/lib/auth";
 import { examPath, rememberExam } from "@/lib/exam-session";
@@ -41,6 +43,27 @@ type AssessmentsPayload = {
   locks?: Record<string, string>;
 };
 
+export type VerifiedCertificate = {
+  id: string;
+  valid: boolean;
+  valid_until?: string | null;
+  payload: {
+    quiz_id?: string;
+    track?: string;
+    name?: string;
+    level?: string | null;
+    score?: number | null;
+    areas?: { name: string; score: number }[];
+    issued_at?: string;
+    valid_until?: string | null;
+  } | null;
+};
+
+export type CurrentAssessment = {
+  quizId?: string | null;
+  phase?: string;
+};
+
 type InitialLoad = {
   profile: Profile | null;
   accountError: string;
@@ -49,6 +72,10 @@ type InitialLoad = {
   historyError: string;
   avatarBlob: Blob | null;
   avatarError: string;
+  currentAssessment: CurrentAssessment | null;
+  currentAssessmentError: string;
+  certificate: VerifiedCertificate | null;
+  certificateError: string;
 };
 
 function draftFromProfile(profile: Profile): AccountDraft {
@@ -84,6 +111,10 @@ export function useAccount() {
   const avatarUrlRef = useRef("");
   const [attempts, setAttempts] = useState<AccountAttempt[]>([]);
   const [locks, setLocks] = useState<Record<string, string>>({});
+  const [activeAssessment, setActiveAssessment] = useState<CurrentAssessment | null>(null);
+  const [activeAssessmentError, setActiveAssessmentError] = useState("");
+  const [certificate, setCertificate] = useState<VerifiedCertificate | null>(null);
+  const [certificateError, setCertificateError] = useState("");
   const [loading, setLoading] = useState(true);
   const [accountError, setAccountError] = useState("");
   const [historyError, setHistoryError] = useState("");
@@ -145,8 +176,16 @@ export function useAccount() {
         let historyError = "";
         let avatarBlob: Blob | null = null;
         let avatarError = "";
+        let activeAssessment: CurrentAssessment | null = null;
+        let activeAssessmentError = "";
+        let certificate: VerifiedCertificate | null = null;
+        let certificateError = "";
 
-        const [profileResult, historyResult] = await Promise.allSettled([fetchMe(), listAssessments()]);
+        const [profileResult, historyResult, currentResult] = await Promise.allSettled([
+          fetchMe(),
+          listAssessments(),
+          currentAssessment(),
+        ]);
         if (profileResult.status === "fulfilled") {
           const error = payloadError(profileResult.value);
           if (error) accountError = error;
@@ -167,6 +206,37 @@ export function useAccount() {
           historyError = errorMessage(historyResult.reason, "Não foi possível carregar o histórico de provas.");
         }
 
+        if (currentResult.status === "fulfilled") {
+          const error = payloadError(currentResult.value);
+          if (error) activeAssessmentError = error;
+          else {
+            const result = currentResult.value as CurrentAssessment;
+            if (result.quizId) activeAssessment = result;
+          }
+        } else {
+          activeAssessmentError = errorMessage(currentResult.reason, "Não foi possível verificar a avaliação em andamento.");
+        }
+        if (!activeAssessment) {
+          const historyActive = attempts.find((item) => item.status === "in_progress");
+          if (historyActive) activeAssessment = { quizId: historyActive.quiz_id, phase: "quiz" };
+        }
+
+        const certificateId = attempts.find((item) => item.status === "completed" && item.certificate_id)?.certificate_id;
+        if (certificateId) {
+          try {
+            const result = await verifyCertificate(certificateId);
+            const error = payloadError(result);
+            if (error) certificateError = error;
+            else {
+              const verified = result as Omit<VerifiedCertificate, "id">;
+              if (verified.valid && verified.payload) certificate = { ...verified, id: certificateId };
+              else certificateError = "Não foi possível confirmar a validade do certificado.";
+            }
+          } catch (error) {
+            certificateError = errorMessage(error, "Não foi possível carregar o certificado.");
+          }
+        }
+
         if (profile?.card?.has_avatar) {
           try {
             const file = await readPrivateFile("/api/v1/me/avatar");
@@ -176,7 +246,19 @@ export function useAccount() {
             avatarError = errorMessage(error, "Não foi possível carregar a foto da conta.");
           }
         }
-        return { profile, accountError, attempts, locks, historyError, avatarBlob, avatarError };
+        return {
+          profile,
+          accountError,
+          attempts,
+          locks,
+          historyError,
+          avatarBlob,
+          avatarError,
+          currentAssessment: activeAssessment,
+          currentAssessmentError: activeAssessmentError,
+          certificate,
+          certificateError,
+        };
       })();
     }
 
@@ -188,6 +270,10 @@ export function useAccount() {
         setAttempts(result.attempts);
         setLocks(result.locks);
         setHistoryError(result.historyError);
+        setActiveAssessment(result.currentAssessment);
+        setActiveAssessmentError(result.currentAssessmentError);
+        setCertificate(result.certificate);
+        setCertificateError(result.certificateError);
         if (result.avatarBlob) setAvatarSource(URL.createObjectURL(result.avatarBlob));
         if (result.avatarError) setStatus(result.avatarError);
       })
@@ -321,6 +407,19 @@ export function useAccount() {
     if (result) setStatus(result.copied ? "Link copiado." : url);
   }, [draft?.card.slug, runAction, user]);
 
+  const copyCertificateLink = useCallback(async (certificateId: string) => {
+    const url = `${window.location.origin}/verificar/${certificateId}`;
+    const result = await runAction("link", async () => {
+      try {
+        await navigator.clipboard.writeText(url);
+        return { copied: true };
+      } catch {
+        return { copied: false };
+      }
+    }, "Não foi possível copiar o link do certificado.");
+    if (result) setStatus(result.copied ? "Link de verificação copiado." : url);
+  }, [runAction]);
+
   const abandonAttempt = useCallback(async (attempt: AccountAttempt) => {
     if (!window.confirm("Desistir desta prova? Você pode começar outra trilha. O que já foi feito nesta tentativa não vira certificado.")) return;
     const payload = await runAction("abandon", () => abandonAssessment(attempt.quiz_id), "Não foi possível encerrar a prova.");
@@ -328,6 +427,7 @@ export function useAccount() {
     setAttempts((current) => current.map((item) => item.quiz_id === attempt.quiz_id
       ? { ...item, status: "abandoned", finished_at: new Date().toISOString() }
       : item));
+    setActiveAssessment(null);
     setStatus("Prova encerrada. Você já pode começar outra.");
     await refreshHistory();
   }, [refreshHistory, runAction]);
@@ -356,6 +456,10 @@ export function useAccount() {
     avatarUrl,
     attempts,
     locks,
+    activeAssessment,
+    activeAssessmentError,
+    certificate,
+    certificateError,
     loading,
     accountError,
     historyError,
@@ -373,6 +477,7 @@ export function useAccount() {
     removeCv,
     downloadCv,
     copyLink,
+    copyCertificateLink,
     abandonAttempt,
     resumeAttempt,
     retryHistory,
