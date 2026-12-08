@@ -1,316 +1,15 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import { AccountBar } from "@/components/account-bar";
-import { PasswordField } from "@/components/password-field";
-import {
-  abandonAssessment,
-  fetchMe,
-  listAssessments,
-  progress,
-  updateCard,
-  updateMe,
-  updatePassword,
-  deleteAvatar,
-  deleteCv,
-  uploadAvatar,
-  uploadCv,
-} from "@/lib/api";
-import { PlanChip } from "@/components/plan-chip";
-import { API_BASE, accessToken, currentUser, loginUrl, saveProfile, type Profile } from "@/lib/auth";
-import { examPath, rememberExam } from "@/lib/exam-session";
-
-const TRACK_LABEL: Record<string, string> = {
-  fullstack: "Full Stack",
-  data: "Data Engineer",
-  ai: "AI Engineer",
-  "ai-engineer": "AI Engineer",
-};
-
-const DEFAULT_AVATAR = "/images/brand/avatar-default.svg";
-
-type Attempt = {
-  quiz_id: string;
-  track: string;
-  status: string;
-  started_at?: string;
-  finished_at?: string | null;
-  final_score?: number | null;
-  level?: string | null;
-  certificate_id?: string | null;
-};
-
-function formatWhen(value?: string | null) {
-  if (!value) return "";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleDateString("pt-BR");
-}
-
-function scoreLabel(value?: number | null) {
-  if (value == null) return "—";
-  return String(Math.round(value));
-}
+import { AccountDetailsForm } from "@/components/account/account-details-form";
+import { AccountHero } from "@/components/account/account-hero";
+import { AssessmentHistory } from "@/components/account/assessment-history";
+import { PasswordForm } from "@/components/account/password-form";
+import { PublicProfileForm } from "@/components/account/public-profile-form";
+import { useAccount } from "@/components/account/use-account";
 
 export default function ContaPage() {
-  const [user, setUser] = useState<Profile | null>(null);
-  const [name, setName] = useState("");
-  const [currentPassword, setCurrentPassword] = useState("");
-  const [newPassword, setNewPassword] = useState("");
-  const [headline, setHeadline] = useState("");
-  const [github, setGithub] = useState("");
-  const [linkedin, setLinkedin] = useState("");
-  const [contactEmail, setContactEmail] = useState("");
-  const [slug, setSlug] = useState("");
-  const [isPublic, setIsPublic] = useState(false);
-  const [showContact, setShowContact] = useState(false);
-  const [avatarPreview, setAvatarPreview] = useState("");
-  const [hasCv, setHasCv] = useState(false);
-  const [attempts, setAttempts] = useState<Attempt[]>([]);
-  const [locks, setLocks] = useState<Record<string, string>>({});
-  const [status, setStatus] = useState("");
-  const [busy, setBusy] = useState("");
-
-  function applyUser(payload: Profile) {
-    saveProfile(payload);
-    setUser(payload);
-    setName(payload.full_name);
-    setHeadline(payload.card?.headline || "");
-    setGithub(payload.card?.github || "");
-    setLinkedin(payload.card?.linkedin || "");
-    setContactEmail(payload.card?.contact_email || "");
-    setSlug(payload.card?.slug || "");
-    setIsPublic(Boolean(payload.card?.is_public));
-    setShowContact(Boolean(payload.card?.show_contact));
-    setHasCv(Boolean(payload.card?.has_cv));
-  }
-
-  useEffect(() => {
-    if (!accessToken()) {
-      window.location.href = loginUrl("/conta");
-      return;
-    }
-    const stored = currentUser();
-    if (stored) applyUser(stored);
-    fetchMe().then((payload) => {
-      if (payload.error) {
-        setStatus(payload.error);
-        return;
-      }
-      applyUser(payload);
-      if (payload.card?.has_avatar) {
-        fetch(`${API_BASE}/api/v1/me/avatar`, {
-          headers: { Authorization: `Bearer ${accessToken()}` },
-        })
-          .then((response) => (response.ok ? response.blob() : null))
-          .then((blob) => {
-            if (blob) setAvatarPreview(URL.createObjectURL(blob));
-          });
-      }
-    });
-    listAssessments().then((payload) => {
-      if (payload.error) return;
-      setAttempts(payload.attempts || []);
-      setLocks(payload.locks || {});
-    });
-  }, []);
-
-  async function saveName(event: React.FormEvent) {
-    event.preventDefault();
-    setBusy("name");
-    setStatus("");
-    const payload = await updateMe(name);
-    setBusy("");
-    if (payload.error) {
-      setStatus(payload.error);
-      return;
-    }
-    applyUser(payload);
-    setStatus("Nome atualizado.");
-  }
-
-  async function savePassword(event: React.FormEvent) {
-    event.preventDefault();
-    setBusy("password");
-    setStatus("");
-    const payload = await updatePassword(currentPassword, newPassword);
-    setBusy("");
-    if (payload.error) {
-      setStatus(payload.error);
-      return;
-    }
-    setCurrentPassword("");
-    setNewPassword("");
-    setStatus("Senha atualizada.");
-  }
-
-  async function savePublicCard(event: React.FormEvent) {
-    event.preventDefault();
-    setBusy("card");
-    setStatus("");
-    const payload = await updateCard({
-      headline,
-      github,
-      linkedin,
-      contact_email: contactEmail,
-      slug,
-      is_public: isPublic,
-      show_contact: showContact,
-    });
-    setBusy("");
-    if (payload.error) {
-      setStatus(payload.error);
-      return;
-    }
-    applyUser(payload);
-    setStatus(payload.card?.is_public ? "Perfil público atualizado." : "Cartão salvo. O perfil continua privado.");
-  }
-
-  async function onAvatar(event: React.ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    event.target.value = "";
-    if (!file) return;
-    if (file.size > 2 * 1024 * 1024) {
-      setStatus("A foto pode ter no máximo 2 MB.");
-      return;
-    }
-    setBusy("avatar");
-    setStatus("");
-    const payload = await uploadAvatar(file);
-    setBusy("");
-    if (payload.error) {
-      setStatus(payload.error);
-      return;
-    }
-    applyUser(payload);
-    setAvatarPreview((current) => {
-      if (current) URL.revokeObjectURL(current);
-      return URL.createObjectURL(file);
-    });
-    setStatus("Foto atualizada.");
-  }
-
-  async function removeAvatar() {
-    setBusy("avatar");
-    setStatus("");
-    const payload = await deleteAvatar();
-    setBusy("");
-    if (payload.error) {
-      setStatus(payload.error);
-      return;
-    }
-    applyUser(payload);
-    setAvatarPreview((current) => {
-      if (current) URL.revokeObjectURL(current);
-      return "";
-    });
-    setStatus("Foto removida.");
-  }
-
-  async function onCv(event: React.ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    event.target.value = "";
-    if (!file) return;
-    if (file.size > 5 * 1024 * 1024) {
-      setStatus("O PDF pode ter no máximo 5 MB.");
-      return;
-    }
-    setBusy("cv");
-    setStatus("");
-    const payload = await uploadCv(file);
-    setBusy("");
-    if (payload.error) {
-      setStatus(payload.error);
-      return;
-    }
-    applyUser(payload);
-    setStatus("Currículo enviado.");
-  }
-
-  async function removeCv() {
-    setBusy("cv");
-    setStatus("");
-    const payload = await deleteCv();
-    setBusy("");
-    if (payload.error) {
-      setStatus(payload.error);
-      return;
-    }
-    applyUser(payload);
-    setHasCv(false);
-    setStatus("Currículo removido.");
-  }
-
-  async function downloadCv() {
-    const response = await fetch(`${API_BASE}/api/v1/me/cv`, {
-      headers: { Authorization: `Bearer ${accessToken()}` },
-    });
-    if (!response.ok) {
-      setStatus("Currículo não encontrado.");
-      return;
-    }
-    const blob = await response.blob();
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "curriculo.pdf";
-    link.click();
-    URL.revokeObjectURL(url);
-  }
-
-  async function copyLink() {
-    const saved = user?.card?.slug || "";
-    if (!saved || !user?.card?.is_public) {
-      setStatus("Publique o perfil e salve antes de copiar o link.");
-      return;
-    }
-    if (slug !== saved) {
-      setStatus("Salve o endereço novo antes de copiar o link.");
-      return;
-    }
-    const url = `${window.location.origin}/u/${saved}`;
-    try {
-      await navigator.clipboard.writeText(url);
-      setStatus("Link copiado.");
-    } catch {
-      setStatus(url);
-    }
-  }
-
-  async function giveUp(attempt: Attempt) {
-    if (!window.confirm("Desistir desta prova? Você pode começar outra trilha. O que já foi feito nesta tentativa não vira certificado.")) {
-      return;
-    }
-    setBusy("abandon");
-    setStatus("");
-    const payload = await abandonAssessment(attempt.quiz_id);
-    setBusy("");
-    if (payload.error) {
-      setStatus(payload.error);
-      return;
-    }
-    const listed = await listAssessments();
-    if (!listed.error) {
-      setAttempts(listed.attempts || []);
-      setLocks(listed.locks || {});
-    }
-    setStatus("Prova encerrada. Você já pode começar outra.");
-  }
-
-  async function resume(attempt: Attempt) {
-    const state = await progress(attempt.quiz_id);
-    if (state.error) {
-      setStatus(state.error);
-      return;
-    }
-    rememberExam(attempt.quiz_id, state.token, attempt.track);
-    window.location.href = examPath(state.phase || "quiz", attempt.quiz_id, attempt.track);
-  }
-
-  const joined = formatWhen(user?.joined_at || user?.created_at);
-  const stats = user?.stats;
-  const published = Boolean(user?.card?.is_public && user.card.slug);
-  const displayName = name.trim() || user?.full_name || "Sua conta";
+  const account = useAccount();
 
   return (
     <main className="flow exam">
@@ -320,219 +19,67 @@ export default function ContaPage() {
             <img src="/images/brand/lantern.svg" alt="" width={22} height={22} />
             Trust the Prompt
           </a>
-          <AccountBar compact />
+          <AccountBar compact profile={account.user} avatarUrl={account.avatarUrl} />
         </div>
       </header>
       <div className="wrap account-page">
-        {status ? <p className="account-toast" role="status">{status}</p> : null}
+        {account.loading ? <p className="account-toast" role="status">Carregando sua conta…</p> : null}
+        {account.accountError ? <p className="account-toast" role="alert">{account.accountError}</p> : null}
+        {account.status ? <p className="account-toast" role="status">{account.status}</p> : null}
 
-        <section className="account-hero">
-          <div className="account-hero-top">
-            <div className="account-photo-edit">
-              {avatarPreview ? (
-                <img className="account-photo" src={avatarPreview} alt="" />
-              ) : (
-                <img className="account-photo" src={DEFAULT_AVATAR} alt="" />
-              )}
-              <label>
-                {busy === "avatar" ? "..." : avatarPreview ? "Trocar" : "Foto"}
-                <input type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(event) => void onAvatar(event)} disabled={busy === "avatar"} />
-              </label>
-            </div>
-            <div className="account-hero-copy">
-              <p className="kicker">Conta</p>
-              <h1>{displayName}</h1>
-              <p className="lead">{user?.email || "O e-mail de login continua privado."}</p>
-              <div className="account-hero-meta">
-                <PlanChip plan={user?.plan} />
-                <span className={`account-chip${published ? " is-on" : ""}`}>{published ? "Público" : "Privado"}</span>
-                {joined ? <span>Entrou em {joined}</span> : null}
-                {user?.card?.slug ? <span>/u/{user.card.slug}</span> : null}
-              </div>
-              <div className="account-hero-actions">
-                <a className="btn btn-line" href="/planos">
-                  Ver planos
-                </a>
-                {published ? (
-                  <a className="btn btn-line" href={`/u/${user?.card?.slug}`}>
-                    Ver perfil
-                  </a>
-                ) : null}
-                <button className="btn btn-line" type="button" onClick={() => void copyLink()}>
-                  Copiar link
-                </button>
-                {avatarPreview ? (
-                  <button className="btn btn-line" type="button" onClick={() => void removeAvatar()} disabled={busy === "avatar"}>
-                    Remover foto
-                  </button>
-                ) : null}
+        {account.user && account.draft ? (
+          <>
+            <AccountHero
+              user={account.user}
+              displayName={account.draft.fullName.trim() || account.user.full_name || "Sua conta"}
+              avatarUrl={account.avatarUrl}
+              avatarBusy={Boolean(account.busy.avatar)}
+              onAvatarUpload={account.saveAvatar}
+              onAvatarRemove={account.removeAvatar}
+              onCopyLink={account.copyLink}
+            />
+
+            <div className="account-split">
+              <PublicProfileForm
+                draft={account.draft.card}
+                hasCv={Boolean(account.user.card?.has_cv)}
+                cardBusy={Boolean(account.busy.card)}
+                cvUploadBusy={Boolean(account.busy.cv)}
+                cvDownloadBusy={Boolean(account.busy.cvDownload)}
+                onDraftChange={account.updateCardDraft}
+                onSave={account.savePublicProfile}
+                onCvUpload={account.saveCv}
+                onCvDownload={account.downloadCv}
+                onCvRemove={account.removeCv}
+              />
+              <div className="account-stack">
+                <AccountDetailsForm
+                  name={account.draft.fullName}
+                  email={account.user.email || ""}
+                  busy={Boolean(account.busy.name)}
+                  onNameChange={account.setFullName}
+                  onSave={account.saveName}
+                />
+                <PasswordForm busy={Boolean(account.busy.password)} onSave={account.savePassword} />
               </div>
             </div>
-          </div>
-          <ul className="account-hero-stats">
-            <li>
-              <strong>{stats?.completed ?? 0}</strong>
-              <span>Provas</span>
-            </li>
-            <li>
-              <strong>{scoreLabel(stats?.average)}</strong>
-              <span>Média</span>
-            </li>
-            <li>
-              <strong>{scoreLabel(stats?.highest)}</strong>
-              <span>Maior nota</span>
-            </li>
-            <li>
-              <strong>{scoreLabel(stats?.lowest)}</strong>
-              <span>Menor nota</span>
-            </li>
-          </ul>
-        </section>
 
-        <div className="account-split">
-          <form className="exam-card" onSubmit={savePublicCard}>
-            <p className="exam-card-kicker">Presença</p>
-            <h2>Como você aparece.</h2>
-            <p>Quem abre o link vê só o que você publicar. O login nunca entra nessa página.</p>
-            <label className="account-switch">
-              <input type="checkbox" checked={isPublic} onChange={(event) => setIsPublic(event.target.checked)} />
-              <i aria-hidden="true" />
-              Perfil público
-            </label>
-            <label>
-              Endereço
-              <input value={slug} onChange={(event) => setSlug(event.target.value.toLowerCase())} required minLength={3} maxLength={40} />
-            </label>
-            <label>
-              O que faz
-              <textarea value={headline} onChange={(event) => setHeadline(event.target.value)} maxLength={400} rows={4} />
-            </label>
-            <label>
-              GitHub
-              <input value={github} onChange={(event) => setGithub(event.target.value)} placeholder="usuario ou URL" />
-            </label>
-            <label>
-              LinkedIn
-              <input value={linkedin} onChange={(event) => setLinkedin(event.target.value)} placeholder="https://www.linkedin.com/in/..." />
-            </label>
-            <label>
-              Contato público
-              <input type="email" value={contactEmail} onChange={(event) => setContactEmail(event.target.value)} placeholder="opcional, separado do login" />
-            </label>
-            <label className="account-switch">
-              <input type="checkbox" checked={showContact} onChange={(event) => setShowContact(event.target.checked)} />
-              <i aria-hidden="true" />
-              Mostrar o contato na página
-            </label>
-            <div className="account-file-row">
-              <label className="btn btn-line">
-                {busy === "cv" ? "Enviando" : hasCv ? "Trocar currículo" : "Enviar currículo PDF"}
-                <input type="file" accept="application/pdf" hidden onChange={(event) => void onCv(event)} disabled={busy === "cv"} />
-              </label>
-              {hasCv ? (
-                <>
-                  <button className="btn btn-line" type="button" onClick={() => void downloadCv()}>
-                    Baixar PDF
-                  </button>
-                  <button className="btn btn-line" type="button" onClick={() => void removeCv()} disabled={busy === "cv"}>
-                    Remover PDF
-                  </button>
-                </>
-              ) : null}
-            </div>
-            <p className="quiz-note">Foto até 2 MB. Currículo em PDF até 5 MB.</p>
-            <div className="flow-actions">
-              <button className="btn btn-primary" type="submit" disabled={busy === "card"}>
-                {busy === "card" ? "Salvando" : "Salvar perfil"}
-              </button>
-            </div>
-          </form>
+            <AssessmentHistory
+              attempts={account.attempts}
+              locks={account.locks}
+              error={account.historyError}
+              historyBusy={Boolean(account.busy.history)}
+              abandonBusy={Boolean(account.busy.abandon)}
+              onRetry={account.retryHistory}
+              onResume={account.resumeAttempt}
+              onAbandon={account.abandonAttempt}
+            />
+          </>
+        ) : null}
 
-          <div className="account-stack">
-            <form className="exam-card" onSubmit={saveName}>
-              <p className="exam-card-kicker">Dados</p>
-              <h2>Conta</h2>
-              <label>
-                Nome
-                <input value={name} onChange={(event) => setName(event.target.value)} required minLength={2} />
-              </label>
-              <label>
-                E-mail de login
-                <input value={user?.email || ""} readOnly />
-              </label>
-              <div className="flow-actions">
-                <button className="btn btn-primary" type="submit" disabled={busy === "name"}>
-                  {busy === "name" ? "Salvando" : "Salvar nome"}
-                </button>
-              </div>
-            </form>
-
-            <form className="exam-card" onSubmit={savePassword}>
-              <p className="exam-card-kicker">Acesso</p>
-              <h2>Senha</h2>
-              <PasswordField label="Senha atual" value={currentPassword} onChange={setCurrentPassword} required minLength={1} />
-              <PasswordField label="Senha nova" value={newPassword} onChange={setNewPassword} required minLength={8} />
-              <div className="flow-actions">
-                <button className="btn btn-primary" type="submit" disabled={busy === "password"}>
-                  {busy === "password" ? "Salvando" : "Atualizar senha"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-
-        <section className="exam-card exam-card-wide">
-          <p className="exam-card-kicker">Histórico</p>
-          <h2>Provas desta conta</h2>
-          {Object.keys(locks).length > 0 && (
-            <ul className="account-locks">
-              {Object.entries(locks).map(([track, when]) => (
-                <li key={track}>
-                  {TRACK_LABEL[track] || track}: próxima prova em {formatWhen(when)}
-                </li>
-              ))}
-            </ul>
-          )}
-          {!attempts.length && <p>Nenhuma tentativa ainda.</p>}
-          {attempts.length > 0 && (
-            <ul className="account-attempts">
-              {attempts.map((attempt) => (
-                <li key={attempt.quiz_id}>
-                  <div>
-                    <strong>{TRACK_LABEL[attempt.track] || attempt.track}</strong>
-                    <p>
-                      {attempt.status === "in_progress" ? "Em andamento" : attempt.status === "abandoned" ? "Desistiu" : attempt.level || "Concluída"}
-                      {attempt.final_score != null ? ` · ${attempt.final_score}` : ""}
-                      {attempt.finished_at ? ` · ${formatWhen(attempt.finished_at)}` : ""}
-                    </p>
-                  </div>
-                  <div className="flow-actions">
-                    {attempt.status === "in_progress" ? (
-                      <>
-                        <button className="btn btn-primary" type="button" onClick={() => void resume(attempt)}>
-                          Retomar
-                        </button>
-                        <button className="btn btn-line" type="button" onClick={() => void giveUp(attempt)} disabled={busy === "abandon"}>
-                          {busy === "abandon" ? "Encerrando" : "Desistir"}
-                        </button>
-                      </>
-                    ) : null}
-                    {attempt.status === "completed" ? (
-                      <a className="btn btn-line" href={`/prova/resultado?quiz=${attempt.quiz_id}`}>
-                        Resultado
-                      </a>
-                    ) : null}
-                    {attempt.certificate_id ? (
-                      <a className="btn btn-line" href={`/verificar/${attempt.certificate_id}`}>
-                        Certificado
-                      </a>
-                    ) : null}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
+        {!account.loading && !account.user && !account.accountError ? (
+          <p className="account-toast" role="alert">Não foi possível carregar os dados da conta.</p>
+        ) : null}
 
         <p className="account-legal">
           <a href="/termos">Termos</a> · <a href="/privacidade">Privacidade</a> · <a href="/ia">Uso de IA</a>
