@@ -2,6 +2,9 @@
 
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
+import { issueCertificate, loadScore, progress } from "@/lib/api";
+import { accessToken, loginUrl } from "@/lib/auth";
+import { examPath, rememberExam } from "@/lib/exam-session";
 
 type Area = { name: string; score: number };
 type Score = { areas: Area[]; average: number; level: string; strengths?: string[]; weaknesses?: string[]; next?: string; message?: string };
@@ -199,32 +202,32 @@ function Resultado() {
   const [status, setStatus] = useState("");
   const [panel, setPanel] = useState<"cert" | "path" | "">("");
   const [making, setMaking] = useState(false);
+  const [certId, setCertId] = useState("");
 
   useEffect(() => {
+    if (!accessToken()) {
+      window.location.href = loginUrl(`/prova/resultado?quiz=${quizId}`);
+      return;
+    }
     if (!quizId) return;
-    fetch("/api/score", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ quizId }),
-    })
-      .then((response) => response.json())
-      .then((payload) => {
-        if (payload.areas) setScore(payload);
-      })
-      .catch(() => undefined);
+    progress(quizId).then((state) => {
+      if (state?.token) rememberExam(quizId, state.token, state.area);
+      if (state?.phase && state.phase !== "score" && state.phase !== "done") {
+        window.location.replace(examPath(state.phase, quizId, state.area));
+        return;
+      }
+      return loadScore({ quizId });
+    }).then((payload) => {
+      if (payload?.areas) setScore(payload);
+    }).catch(() => undefined);
   }, [quizId]);
 
   async function generate() {
     setMaking(true);
     setStatus("");
     try {
-      const response = await fetch("/api/score", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ quizId, generate: true }),
-      });
-      const payload = await response.json();
-      if (!response.ok || payload.error || !payload.areas) {
+      const payload = await loadScore({ quizId, generate: true });
+      if (payload.error || !payload.areas) {
         setStatus(payload.error || "Não foi possível fechar a nota.");
         return;
       }
@@ -282,13 +285,13 @@ function Resultado() {
                 <p className="kicker">Resultado</p>
                 <p className="result-level">{score.level}</p>
                 <h1>{score.average}</h1>
-                <p className="lead">Sua nota em cada tema, ao lado da média de quem faz essa prova.</p>
+                <p className="lead">Sua nota em cada tema, ao lado da escala de referência.</p>
                 <table className="result-table">
                   <thead>
                     <tr>
                       <th>Tema</th>
                       <th>Você</th>
-                      <th>Média</th>
+                      <th>Escala</th>
                       <th>Diferença</th>
                     </tr>
                   </thead>
@@ -312,7 +315,7 @@ function Resultado() {
                 <figure className="chart-card">
                   <figcaption>
                     <span><i className="swatch you" /> Você</span>
-                    <span><i className="swatch avg" /> Média</span>
+                    <span><i className="swatch avg" /> Escala</span>
                   </figcaption>
                   <BarChart areas={score.areas} />
                 </figure>
@@ -338,7 +341,7 @@ function Resultado() {
                 <ul className="reading-stats">
                   <li><b>{score.level}</b><span>Faixa</span></li>
                   <li><b>{score.average}</b><span>Média geral</span></li>
-                  <li><b>{score.areas.filter((area) => area.score >= (MARKET[area.name] ?? 55)).length}/{score.areas.length}</b><span>Temas na média ou acima</span></li>
+                  <li><b>{score.areas.filter((area) => area.score >= (MARKET[area.name] ?? 55)).length}/{score.areas.length}</b><span>Temas na escala ou acima</span></li>
                   <li><b>{[...score.areas].sort((a, b) => a.score - b.score)[0]?.name}</b><span>Tema mais baixo</span></li>
                 </ul>
               </header>
@@ -365,7 +368,15 @@ function Resultado() {
                 </div>
               </div>
               <div className="reading-actions">
-                <button className="btn btn-primary" type="button" onClick={() => setPanel("cert")}>
+                <button
+                  className="btn btn-primary"
+                  type="button"
+                  onClick={async () => {
+                    setPanel("cert");
+                    const issued = await issueCertificate(quizId);
+                    if (issued?.id) setCertId(issued.id);
+                  }}
+                >
                   Gerar verificação / certificado
                 </button>
                 <button className="btn btn-line" type="button" onClick={() => setPanel("path")}>
@@ -387,6 +398,11 @@ function Resultado() {
                       <h2>{score.average}</h2>
                       <p>Verificação desta prova. A faixa saiu da média dos treze temas, em {new Date().toLocaleDateString("pt-BR")}.</p>
                       <p>{score.areas.filter((area) => area.score >= 55).length} temas em 55 ou mais. Tema mais baixo: {[...score.areas].sort((a, b) => a.score - b.score)[0]?.name}.</p>
+                      {certId && (
+                        <p>
+                          Conferir em público: <a href={`/verificar/${certId}`}>/verificar/{certId}</a>
+                        </p>
+                      )}
                       <div className="flow-actions">
                         <button className="btn btn-primary" type="button" onClick={() => window.print()}>Imprimir</button>
                         <button className="btn btn-line" type="button" onClick={() => setPanel("")}>Fechar</button>
