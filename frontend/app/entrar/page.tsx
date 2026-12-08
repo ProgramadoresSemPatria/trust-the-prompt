@@ -2,6 +2,7 @@
 
 import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { PasswordField } from "@/components/password-field";
 import { API_BASE, accessAlive, safeNext, saveSession } from "@/lib/auth";
 
 function statusFromDetail(detail: unknown): string {
@@ -102,16 +103,10 @@ function EnterForm() {
             E-mail
             <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} required />
           </label>
-          <label>
-            Senha
-            <input type="password" value={password} onChange={(event) => setPassword(event.target.value)} required minLength={8} />
-          </label>
+          <PasswordField label="Senha" value={password} onChange={setPassword} required minLength={8} />
           {mode === "register" && (
             <>
-              <label>
-                Confirmar senha
-                <input type="password" value={confirm} onChange={(event) => setConfirm(event.target.value)} required minLength={8} />
-              </label>
+              <PasswordField label="Confirmar senha" value={confirm} onChange={setConfirm} required minLength={8} />
               <p className="quiz-note">Ao criar a conta você aceita termos, LGPD e o uso de IA na correção.</p>
               <label className="choice">
                 <input type="checkbox" checked={allowName} onChange={(event) => setAllowName(event.target.checked)} />

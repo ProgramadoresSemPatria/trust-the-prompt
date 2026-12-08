@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { AccountBar } from "@/components/account-bar";
+import { PasswordField } from "@/components/password-field";
 import {
   abandonAssessment,
   fetchMe,
@@ -333,14 +334,8 @@ export default function ContaPage() {
         <form className="exam-card" onSubmit={savePassword}>
           <p className="exam-card-kicker">Acesso</p>
           <h2>Trocar senha</h2>
-          <label>
-            Senha atual
-            <input type="password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} required minLength={1} />
-          </label>
-          <label>
-            Senha nova
-            <input type="password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} required minLength={8} />
-          </label>
+          <PasswordField label="Senha atual" value={currentPassword} onChange={setCurrentPassword} required minLength={1} />
+          <PasswordField label="Senha nova" value={newPassword} onChange={setNewPassword} required minLength={8} />
           <div className="flow-actions">
             <button className="btn btn-primary" type="submit" disabled={busy === "password"}>
               {busy === "password" ? "Salvando" : "Atualizar senha"}

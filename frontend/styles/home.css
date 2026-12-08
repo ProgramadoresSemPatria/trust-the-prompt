@@ -810,6 +810,18 @@ html:has(.result-flow) { scroll-snap-type: y mandatory !important; }
 .exam-card > p { margin: 0; color: var(--muted); max-width: 48ch; }
 .exam-card label { display: grid; gap: 6px; margin-top: 14px; color: var(--muted); font-size: 13px; }
 .exam-card input { border: 1px solid var(--line); background: #0c110f; color: var(--pergaminho); border-radius: 12px; padding: 10px 12px; font: inherit; }
+.password-field-row { display: flex; gap: 8px; align-items: center; }
+.password-field-row input { flex: 1; min-width: 0; }
+.password-field-row button {
+  flex-shrink: 0;
+  border: 0;
+  background: transparent;
+  color: var(--lanterna);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  padding: 0 4px;
+}
 .exam-count { margin: 18px 0 0; color: var(--muted); }
 .exam-count strong { color: var(--pergaminho); font-weight: 560; }
 .btn-line { background: transparent; color: var(--pergaminho); border: 1px solid var(--line); }
