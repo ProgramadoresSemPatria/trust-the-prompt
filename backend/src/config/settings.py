@@ -39,6 +39,15 @@ class Settings(BaseSettings):
     captcha_verify_url: str = "https://challenges.cloudflare.com/turnstile/v0/siteverify"
     captcha_timeout_seconds: float = 5.0
 
+    smtp_enabled: bool = False
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from_email: str = ""
+    smtp_use_tls: bool = True
+    smtp_timeout_seconds: float = 10.0
+
     @field_validator("database_url", mode="before")
     @classmethod
     def normalize_database_url(cls, value: str) -> str:
@@ -61,6 +70,13 @@ class Settings(BaseSettings):
     def require_captcha_secret_when_enabled(self):
         if self.captcha_enabled and not self.captcha_secret_key.strip():
             raise ValueError("CAPTCHA_SECRET_KEY precisa ser definido quando CAPTCHA_ENABLED=true.")
+        return self
+
+    @model_validator(mode="after")
+    def require_smtp_config_when_enabled(self):
+        if self.smtp_enabled:
+            if not self.smtp_host.strip() or not self.smtp_from_email.strip():
+                raise ValueError("SMTP_HOST e SMTP_FROM_EMAIL precisam ser definidos quando SMTP_ENABLED=true.")
         return self
 
 

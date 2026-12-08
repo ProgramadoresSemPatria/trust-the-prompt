@@ -11,6 +11,7 @@ from src.modules.assessments.api.schemas import (
     DraftBody,
     ExamRef,
     FixesBody,
+    NotificationDispatchResponse,
     QuizGrade,
     QuizStart,
     SaveBody,
@@ -18,6 +19,7 @@ from src.modules.assessments.api.schemas import (
     TerminalBody,
 )
 from src.modules.assessments.application.certificates import sign_payload, valid_until, verify_signature
+from src.modules.assessments.application.notifications import dispatch_expiration_emails
 from src.modules.assessments.domain.models import Assessment, Certificate
 from src.modules.assessments.engine import (
     WAIT_DAYS,
@@ -48,6 +50,7 @@ from src.platform.database.session import get_db
 
 router = APIRouter(prefix="/assessments", tags=["Prova"])
 verify_router = APIRouter(tags=["Certificado"])
+notifications_router = APIRouter(tags=["Notificações"])
 
 
 def _ok(payload: dict):
@@ -415,3 +418,11 @@ def verify_certificate(certificate_id: str, db: Session = Depends(get_db)):
         "payload_hash": cert.payload_hash,
         "valid_until": expires_at,
     }
+
+
+@notifications_router.post("/notifications/dispatch", response_model=NotificationDispatchResponse)
+def dispatch_notifications(
+    _admin: User = Depends(require_roles(UserRole.ADMIN)),
+    db: Session = Depends(get_db),
+) -> NotificationDispatchResponse:
+    return NotificationDispatchResponse(emails_sent=dispatch_expiration_emails(db))

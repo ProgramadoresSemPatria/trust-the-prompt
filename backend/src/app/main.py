@@ -4,8 +4,8 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from src.config.settings import get_settings
+from src.modules.assessments.api.router import notifications_router, verify_router
 from src.modules.assessments.api.router import router as assessments_router
-from src.modules.assessments.api.router import verify_router
 from src.modules.assessments.domain import models as _assessments_models  # noqa: F401
 from src.modules.identity_auth.api.router import router as identity_router
 from src.modules.identity_auth.domain import models as _auth_models  # noqa: F401
@@ -62,6 +62,7 @@ def create_app(run_init_db: bool = True) -> FastAPI:
     app.include_router(tracks_router, prefix=settings.api_v1_prefix)
     app.include_router(assessments_router, prefix=settings.api_v1_prefix)
     app.include_router(verify_router, prefix=settings.api_v1_prefix)
+    app.include_router(notifications_router, prefix=settings.api_v1_prefix)
     return app
 
 
