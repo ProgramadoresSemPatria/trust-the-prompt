@@ -103,6 +103,7 @@ function RankingScreen() {
           </a>
           <div className="exam-bar-meta">
             <a href="/home">Início</a>
+            <a href="/trilha">Trilhas</a>
             <AccountBar compact />
           </div>
         </div>
