@@ -23,6 +23,7 @@ export function PhaseGate({
   error,
   loadingText,
   onAgree,
+  onRetry,
 }: {
   step: string;
   kicker: string;
@@ -34,6 +35,7 @@ export function PhaseGate({
   error?: string;
   loadingText: string;
   onAgree: () => void;
+  onRetry?: () => void;
 }) {
   const [tip, setTip] = useState(0);
   const loading = accepted && pending && !error;
@@ -104,6 +106,13 @@ export function PhaseGate({
             <p className="kicker">{kicker}</p>
             <h1>{error ? "Não deu para abrir." : "Preparando a prova."}</h1>
             <p>{error || loadingText}</p>
+            {error ? (
+              <div className="flow-actions">
+                <button className="btn btn-primary" type="button" onClick={onRetry || (() => window.location.reload())}>
+                  Tentar de novo
+                </button>
+              </div>
+            ) : null}
           </div>
         </section>
       )}
