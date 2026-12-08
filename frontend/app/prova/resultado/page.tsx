@@ -1,35 +1,433 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
 
-const STEPS = [
-  "Processando resultados",
-  "Avaliando seus resultados",
-  "Calculando resultados",
-  "Juntando as fases",
-  "Fechando a prova",
+type Area = { name: string; score: number };
+type Score = { areas: Area[]; average: number; level: string; strengths?: string[]; weaknesses?: string[]; next?: string; message?: string };
+
+const MARKET: Record<string, number> = {
+  Arquitetura: 54,
+  "Uso de IA": 58,
+  "Conhecimento geral": 56,
+  "Modelagem de dados": 52,
+  "API e contrato": 57,
+  "Tratamento de erro": 51,
+  Testes: 50,
+  "Código e legibilidade": 59,
+  Depuração: 55,
+  "Terminal e execução": 53,
+  Segurança: 50,
+  Performance: 52,
+  "Comunicação técnica": 56,
+};
+
+const LEVELS = [
+  { name: "Iniciante", color: "#c4b48a", base: 8 },
+  { name: "Júnior", color: "#3ddc6a", base: 34 },
+  { name: "Pleno", color: "#7eb6ff", base: 70 },
+  { name: "Sênior", color: "#f0a36b", base: 90 },
+  { name: "Tech lead", color: "#F2E9D0", base: 97 },
 ];
 
-export default function ResultadoPage() {
-  const [index, setIndex] = useState(0);
+function levelAt(base: number, index: number) {
+  const wave = [0, -6, 4, -3, 7, -5, 2, 6, -4, 3, -2, 5, 1];
+  return Math.max(0, Math.min(100, base + wave[index % wave.length]));
+}
+
+function fallbackMessage(average: number) {
+  if (average <= 10) return "Você sentou e terminou. Pouca gente faz isso. O começo dói, mas você não saiu. Isso já é coragem.";
+  if (average <= 55) return "Tem alguém do outro lado da tela que não largou. Isso vale. O resto se constrói em cima de quem ficou.";
+  if (average <= 85) return "Você já tem chão. Não trata isso como teto. O que veio até aqui prova que dá para ir mais longe.";
+  if (average <= 95) return "Olha o que você fez. Isso não é sorte. É trabalho. Segura esse orgulho e continua.";
+  return "Isso é raro. Você puxou o nível e ainda chegou inteiro. Parabéns. O time precisa de gente assim.";
+}
+
+const SHORT: Record<string, string> = {
+  Arquitetura: "Arq",
+  "Uso de IA": "IA",
+  "Conhecimento geral": "Ger",
+  "Modelagem de dados": "Dad",
+  "API e contrato": "API",
+  "Tratamento de erro": "Err",
+  Testes: "Tes",
+  "Código e legibilidade": "Cód",
+  Depuração: "Dbg",
+  "Terminal e execução": "Ter",
+  Segurança: "Seg",
+  Performance: "Prf",
+  "Comunicação técnica": "Com",
+};
+
+function BarChart({ areas }: { areas: Area[] }) {
+  const [picked, setPicked] = useState<number | null>(null);
+  const width = 560;
+  const height = 268;
+  const left = 32;
+  const top = 18;
+  const bottom = 28;
+  const plotW = width - left - 12;
+  const plotH = height - top - bottom;
+  const group = plotW / areas.length;
+  const y = (value: number) => top + plotH - (value / 100) * plotH;
+  const active = picked === null ? null : areas[picked];
+  const market = active ? MARKET[active.name] ?? 55 : 0;
+  return (
+    <div className="chart-live">
+      <svg viewBox={`0 0 ${width} ${height}`} role="img">
+        {[0, 25, 50, 75, 100].map((mark) => (
+          <g key={mark}>
+            <line x1={left} x2={width - 8} y1={y(mark)} y2={y(mark)} stroke="rgba(242,233,208,0.1)" />
+            <text x={4} y={y(mark) + 4} fill="#8d8678" fontSize="10">{mark}</text>
+          </g>
+        ))}
+        {areas.map((area, index) => {
+          const avg = MARKET[area.name] ?? 55;
+          const x = left + index * group;
+          const bar = Math.max(group * 0.28, 6);
+          const youH = Math.max((area.score / 100) * plotH, 3);
+          const avgH = Math.max((avg / 100) * plotH, 3);
+          const on = picked === index;
+          return (
+            <g
+              key={area.name}
+              className={on ? "is-on" : picked === null ? "" : "is-dim"}
+              onClick={() => setPicked(picked === index ? null : index)}
+            >
+              <rect x={x} y={top} width={group} height={plotH} fill={on ? "rgba(242,233,208,0.08)" : "transparent"} rx="6" />
+              <rect x={x + group * 0.18} y={top + plotH - youH} width={bar} height={youH} fill="#3ddc6a" rx="4" />
+              <rect x={x + group * 0.52} y={top + plotH - avgH} width={bar} height={avgH} fill="#7eb6ff" rx="4" />
+              <text x={x + group * 0.5} y={height - 8} fill={on ? "#F2E9D0" : "#8d8678"} fontSize="10" textAnchor="middle">
+                {SHORT[area.name] || area.name.slice(0, 3)}
+              </text>
+            </g>
+          );
+        })}
+      </svg>
+      <p className="chart-tip">
+        {active
+          ? <><strong>{active.name}</strong>Você {active.score} · média {market} · {active.score - market >= 0 ? `+${active.score - market}` : active.score - market}</>
+          : <>Clique numa barra para ver o nome completo do tema.</>}
+      </p>
+    </div>
+  );
+}
+
+function LevelLines({ areas, you, level }: { areas: Area[]; you: number; level: string }) {
+  const [focus, setFocus] = useState(level);
+  const [hover, setHover] = useState<number | null>(null);
+  const width = 560;
+  const height = 300;
+  const left = 36;
+  const right = 86;
+  const top = 44;
+  const bottom = 18;
+  const plotW = width - left - right;
+  const plotH = height - top - bottom;
+  const step = areas.length > 1 ? plotW / (areas.length - 1) : plotW;
+  const y = (value: number) => top + plotH - (value / 100) * plotH;
+  const bands = [
+    { name: "Iniciante", from: 0, to: 10, color: "rgba(196,180,138,0.18)" },
+    { name: "Júnior", from: 10, to: 55, color: "rgba(61,220,106,0.12)" },
+    { name: "Pleno", from: 55, to: 85, color: "rgba(126,182,255,0.12)" },
+    { name: "Sênior", from: 85, to: 95, color: "rgba(240,163,107,0.16)" },
+    { name: "Tech lead", from: 95, to: 100, color: "rgba(242,233,208,0.12)" },
+  ];
+  const chosen = LEVELS.find((item) => item.name === focus) || LEVELS[1];
+  const theme = hover === null ? null : areas[hover];
+  const youLine = areas.map((area, index) => `${left + index * step},${y(area.score)}`).join(" ");
+  const jobLine = areas.map((_, index) => `${left + index * step},${y(levelAt(chosen.base, index))}`).join(" ");
+  return (
+    <div className="chart-live">
+      <div className="level-picks">
+        {LEVELS.map((item) => (
+          <button
+            key={item.name}
+            type="button"
+            className={focus === item.name ? "is-on" : ""}
+            style={{ ["--tone" as string]: item.color }}
+            onClick={() => setFocus(item.name)}
+          >
+            {item.name}
+          </button>
+        ))}
+      </div>
+      <svg viewBox={`0 0 ${width} ${height}`} role="img">
+        {bands.map((band) => (
+          <g key={band.name}>
+            <rect x={left} y={y(band.to)} width={plotW} height={Math.max(y(band.from) - y(band.to), 1)} fill={band.color} opacity={band.name === focus ? 1 : 0.35} />
+            <text x={width - 8} y={y((band.from + band.to) / 2) + 3} fill="#8d8678" fontSize="9" textAnchor="end">{band.name}</text>
+          </g>
+        ))}
+        <polyline points={jobLine} fill="none" stroke={chosen.color} strokeWidth="2.4" strokeDasharray="5 4" />
+        <polyline points={youLine} fill="none" stroke="#3ddc6a" strokeWidth="3.4" />
+        {areas.map((area, index) => {
+          const px = left + index * step;
+          const py = y(area.score);
+          const up = area.score <= 70;
+          const labelY = up ? py - (18 + (index % 2) * 14) : py + (20 + (index % 2) * 14);
+          const tipY = up ? py - 6 : py + 6;
+          return (
+            <g key={area.name} onMouseEnter={() => setHover(index)} onMouseLeave={() => setHover(null)}>
+              <line x1={px} y1={tipY} x2={px} y2={labelY + (up ? 4 : -4)} stroke="rgba(242,233,208,0.45)" />
+              <polygon
+                points={up ? `${px},${tipY} ${px - 3},${tipY - 5} ${px + 3},${tipY - 5}` : `${px},${tipY} ${px - 3},${tipY + 5} ${px + 3},${tipY + 5}`}
+                fill="rgba(242,233,208,0.7)"
+              />
+              <circle cx={px} cy={py} r={hover === index ? 6 : 3.5} fill="#3ddc6a" stroke="#0c110f" strokeWidth="1" />
+              <text x={px} y={labelY} fill={hover === index ? "#F2E9D0" : "#8d8678"} fontSize="9" textAnchor="middle">
+                {SHORT[area.name] || area.name.slice(0, 3)}
+              </text>
+              <circle cx={px} cy={py} r="12" fill="transparent" />
+            </g>
+          );
+        })}
+        <line x1={left} x2={left + plotW} y1={y(you)} y2={y(you)} stroke="#3ddc6a" strokeDasharray="3 5" opacity="0.35" />
+      </svg>
+      <p className="chart-tip">
+        {theme
+          ? <><strong>{theme.name}</strong>Você {theme.score} · {focus} {levelAt(chosen.base, hover || 0)}</>
+          : <>Verde sólido: você. Linha tracejada: {focus}. As faixas no fundo são os cargos.</>}
+      </p>
+    </div>
+  );
+}
+
+function Resultado() {
+  const quizId = useSearchParams().get("quiz") || "";
+  const [score, setScore] = useState<Score | null>(null);
+  const [status, setStatus] = useState("");
+  const [panel, setPanel] = useState<"cert" | "path" | "">("");
+  const [making, setMaking] = useState(false);
 
   useEffect(() => {
-    const timer = window.setInterval(() => setIndex((current) => (current + 1) % STEPS.length), 1600);
-    return () => window.clearInterval(timer);
-  }, []);
+    if (!quizId) return;
+    fetch("/api/score", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ quizId }),
+    })
+      .then((response) => response.json())
+      .then((payload) => {
+        if (payload.areas) setScore(payload);
+      })
+      .catch(() => undefined);
+  }, [quizId]);
+
+  async function generate() {
+    setMaking(true);
+    setStatus("");
+    try {
+      const response = await fetch("/api/score", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ quizId, generate: true }),
+      });
+      const payload = await response.json();
+      if (!response.ok || payload.error || !payload.areas) {
+        setStatus(payload.error || "Não foi possível fechar a nota.");
+        return;
+      }
+      setScore(payload);
+    } catch {
+      setStatus("Não foi possível fechar a nota.");
+    } finally {
+      setMaking(false);
+    }
+  }
+
+  const note = score
+    ? (score.message && !/(praticar|estudar|exercíc|exercic|fundamento)/i.test(score.message)
+      ? score.message
+      : fallbackMessage(score.average))
+    : "";
 
   return (
-    <main className="flow lab-page">
-      <div className="wrap">
-        <p className="kicker">Avaliação</p>
-        <h1>{STEPS[index]}.</h1>
-        <p className="lead">A nota ainda não sai. Esta tela só mostra o processamento.</p>
-        <div className="flow-actions">
-          <a className="btn btn-primary" href="/home">
-            Voltar <span aria-hidden="true">→</span>
-          </a>
-        </div>
-      </div>
+    <main className="result-flow">
+      {!score && (
+        <section className="result-slide">
+          <div className="wrap wait-loading">
+            {making && <span className="spinner" aria-hidden="true" />}
+            <p className="kicker">Resultado</p>
+            <h1>{making ? "Fechando as notas." : "A defesa já está no dossiê."}</h1>
+            <p>
+              {making
+                ? "O avaliador está lendo quiz, debug, laboratório, terminal, chat e defesa."
+                : "A próxima tela junta tudo o que você fez e dá a nota de cada tema. Só gera quando você pedir."}
+            </p>
+            {!making && (
+              <ul className="debug-wait">
+                <li>Quiz: o que você marcou e o que acertou.</li>
+                <li>Debug: o código que você corrigiu.</li>
+                <li>Laboratório, terminal e o chat da IA.</li>
+                <li>A defesa que você escreveu agora.</li>
+              </ul>
+            )}
+            {status && <p className="status">{status}</p>}
+            {!making && (
+              <div className="flow-actions">
+                <button className="btn btn-primary" type="button" onClick={generate} disabled={!quizId}>
+                  Gerar resultados <span aria-hidden="true">→</span>
+                </button>
+              </div>
+            )}
+          </div>
+        </section>
+      )}
+      {score && (
+        <>
+          <section className="result-slide">
+            <div className="wrap result-hero">
+              <div>
+                <p className="kicker">Resultado</p>
+                <p className="result-level">{score.level}</p>
+                <h1>{score.average}</h1>
+                <p className="lead">Sua nota em cada tema, ao lado da média de quem faz essa prova.</p>
+                <table className="result-table">
+                  <thead>
+                    <tr>
+                      <th>Tema</th>
+                      <th>Você</th>
+                      <th>Média</th>
+                      <th>Diferença</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {score.areas.map((area) => {
+                      const market = MARKET[area.name] ?? 55;
+                      const gap = area.score - market;
+                      return (
+                        <tr key={area.name}>
+                          <td>{area.name}</td>
+                          <td>{area.score}</td>
+                          <td>{market}</td>
+                          <td className={gap >= 0 ? "is-up" : "is-down"}>{gap > 0 ? `+${gap}` : gap}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              <div className="result-graphs">
+                <figure className="chart-card">
+                  <figcaption>
+                    <span><i className="swatch you" /> Você</span>
+                    <span><i className="swatch avg" /> Média</span>
+                  </figcaption>
+                  <BarChart areas={score.areas} />
+                </figure>
+                <figure className="chart-card">
+                  <figcaption>
+                    <span><i className="swatch you" /> Você</span>
+                    <span>Clique num cargo para comparar</span>
+                  </figcaption>
+                  <LevelLines areas={score.areas} you={score.average} level={score.level} />
+                </figure>
+              </div>
+            </div>
+            <a className="discover" href="#leitura">
+              Descubra mais
+              <span aria-hidden="true">↓</span>
+            </a>
+          </section>
+          <section className="result-slide is-roomy" id="leitura">
+            <div className="wrap reading-page">
+              <header className="reading-head">
+                <p className="kicker">Leitura da prova</p>
+                <p className="reading-note">{note}</p>
+                <ul className="reading-stats">
+                  <li><b>{score.level}</b><span>Faixa</span></li>
+                  <li><b>{score.average}</b><span>Média geral</span></li>
+                  <li><b>{score.areas.filter((area) => area.score >= (MARKET[area.name] ?? 55)).length}/{score.areas.length}</b><span>Temas na média ou acima</span></li>
+                  <li><b>{[...score.areas].sort((a, b) => a.score - b.score)[0]?.name}</b><span>Tema mais baixo</span></li>
+                </ul>
+              </header>
+              <div className="reading">
+                <div className="reading-side">
+                  <h2>Pontos fortes</h2>
+                  {(score.strengths || []).map((item) => <p className="bubble" key={item}>{item}</p>)}
+                </div>
+                <div className="reading-mid">
+                  <h2>O que pesou</h2>
+                  <ol>
+                    {[...score.areas].sort((a, b) => a.score - b.score).slice(0, 5).map((area) => (
+                      <li key={area.name}>
+                        <span>{area.name}</span>
+                        <b>{area.score}</b>
+                      </li>
+                    ))}
+                  </ol>
+                  {score.next && <p className="reading-next">{score.next}</p>}
+                </div>
+                <div className="reading-side">
+                  <h2>Pontos fracos</h2>
+                  {(score.weaknesses || []).map((item) => <p className="bubble" key={item}>{item}</p>)}
+                </div>
+              </div>
+              <div className="reading-actions">
+                <button className="btn btn-primary" type="button" onClick={() => setPanel("cert")}>
+                  Gerar verificação / certificado
+                </button>
+                <button className="btn btn-line" type="button" onClick={() => setPanel("path")}>
+                  Gerar trilha de estudos
+                </button>
+                <a className="btn btn-line" href="/home">Voltar</a>
+              </div>
+              <p className="result-scale">
+                Aviso de faixa. Até 10, iniciante. Até 55, júnior. Até 85, pleno. Até 95, sênior. Acima disso, tech lead.
+              </p>
+            </div>
+            {panel && (
+              <div className="result-panel" role="dialog" onClick={() => setPanel("")}>
+                <div className={panel === "cert" ? "cert" : "path-card"} onClick={(event) => event.stopPropagation()}>
+                  {panel === "cert" ? (
+                    <>
+                      <p className="kicker">Trust the Prompt</p>
+                      <p className="cert-level">{score.level}</p>
+                      <h2>{score.average}</h2>
+                      <p>Verificação desta prova. A faixa saiu da média dos treze temas, em {new Date().toLocaleDateString("pt-BR")}.</p>
+                      <p>{score.areas.filter((area) => area.score >= 55).length} temas em 55 ou mais. Tema mais baixo: {[...score.areas].sort((a, b) => a.score - b.score)[0]?.name}.</p>
+                      <div className="flow-actions">
+                        <button className="btn btn-primary" type="button" onClick={() => window.print()}>Imprimir</button>
+                        <button className="btn btn-line" type="button" onClick={() => setPanel("")}>Fechar</button>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <p className="kicker">Trilha de estudos</p>
+                      <h2>O próximo passo, na ordem do que mais faltou.</h2>
+                      <ol className="path-list">
+                        {[...score.areas].sort((a, b) => a.score - b.score).slice(0, 6).map((area, index) => (
+                          <li key={area.name}>
+                            <span>{String(index + 1).padStart(2, "0")}</span>
+                            <div>
+                              <strong>{area.name}</strong>
+                              <p>Nota {area.score}. Suba esse tema antes de avançar no resto.</p>
+                            </div>
+                          </li>
+                        ))}
+                      </ol>
+                      {score.next && <p>{score.next}</p>}
+                      <div className="flow-actions">
+                        <button className="btn btn-primary" type="button" onClick={() => setPanel("")}>Voltar</button>
+                        <button className="btn btn-line" type="button" onClick={() => setPanel("")}>Fechar</button>
+                      </div>
+                    </>
+                  )}
+                </div>
+              </div>
+            )}
+          </section>
+        </>
+      )}
     </main>
+  );
+}
+
+export default function ResultadoPage() {
+  return (
+    <Suspense fallback={<main className="result-flow" />}>
+      <Resultado />
+    </Suspense>
   );
 }
