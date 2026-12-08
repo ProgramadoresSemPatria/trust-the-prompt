@@ -118,6 +118,21 @@ class UserProfileResponse(BaseModel):
     stats: StatsResponse | None = None
 
 
+class RankingEntry(BaseModel):
+    slug: str
+    name: str
+    headline: str = ""
+    has_avatar: bool = False
+    highest: float
+    average: float | None = None
+    completed: int = 0
+    level: str | None = None
+
+
+class RankingResponse(BaseModel):
+    entries: list[RankingEntry] = Field(default_factory=list)
+
+
 class PublicProfileResponse(BaseModel):
     slug: str
     name: str

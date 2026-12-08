@@ -9,6 +9,7 @@ from src.modules.identity_auth.api.schemas import (
     LoginRequest,
     PasswordChangeResponse,
     PublicProfileResponse,
+    RankingResponse,
     RefreshTokenRequest,
     RegisterRequest,
     TokenResponse,
@@ -27,6 +28,7 @@ from src.modules.identity_auth.application.profiles import (
     ProfileDomainError,
     clear_upload,
     ensure_profile,
+    list_public_ranking,
     load_public_profile,
     public_view,
     save_avatar,
@@ -253,6 +255,11 @@ def get_my_avatar(current_user: User = Depends(get_current_user), db: Session = 
 def get_my_cv(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> FileResponse:
     card = current_user.profile or ensure_profile(db, current_user)
     return _file_response(card.cv_path, "application/pdf", "curriculo.pdf")
+
+
+@router.get("/ranking", response_model=RankingResponse)
+def get_ranking(db: Session = Depends(get_db)) -> RankingResponse:
+    return RankingResponse.model_validate({"entries": list_public_ranking(db)})
 
 
 @router.get("/u/{slug}", response_model=PublicProfileResponse)

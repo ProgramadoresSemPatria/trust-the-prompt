@@ -298,3 +298,70 @@ def test_github_rejects_foreign_host(client: TestClient) -> None:
         headers=headers,
     )
     assert bad.status_code == 422
+
+
+def _publish(client: TestClient, headers: dict, user: dict, headline: str = "Dev") -> None:
+    response = client.patch(
+        "/api/v1/me/card",
+        json={
+            "headline": headline,
+            "github": "",
+            "linkedin": "",
+            "contact_email": "",
+            "slug": user["card"]["slug"],
+            "is_public": True,
+            "show_contact": False,
+        },
+        headers=headers,
+    )
+    assert response.status_code == 200
+
+
+def test_ranking_lists_public_completed_only(client: TestClient, db_session: Session) -> None:
+    first_headers, first = _register(client, "ana-rank@trusttheprompt.dev", "Ana Rank")
+    second_headers, second = _register(client, "bruno-rank@trusttheprompt.dev", "Bruno Rank")
+    hidden_headers, hidden = _register(client, "carla-rank@trusttheprompt.dev", "Carla Rank")
+    _publish(client, first_headers, first, "Pessoa de produto")
+    _publish(client, second_headers, second, "Backend")
+    db_session.add_all(
+        [
+            Assessment(
+                user_id=first["id"],
+                quiz_id="rankquizana001",
+                track="fullstack",
+                status="completed",
+                exam_token="secret",
+                final_score=40,
+                level="Júnior",
+            ),
+            Assessment(
+                user_id=second["id"],
+                quiz_id="rankquizbruno01",
+                track="data",
+                status="completed",
+                exam_token="secret",
+                final_score=88,
+                level="Sênior",
+            ),
+            Assessment(
+                user_id=hidden["id"],
+                quiz_id="rankquizcarla01",
+                track="ai",
+                status="completed",
+                exam_token="secret",
+                final_score=99,
+                level="Tech lead",
+            ),
+        ]
+    )
+    db_session.commit()
+    ranking = client.get("/api/v1/ranking")
+    assert ranking.status_code == 200
+    entries = ranking.json()["entries"]
+    slugs = [item["slug"] for item in entries]
+    assert second["card"]["slug"] in slugs
+    assert first["card"]["slug"] in slugs
+    assert hidden["card"]["slug"] not in slugs
+    assert entries[0]["slug"] == second["card"]["slug"]
+    assert entries[0]["highest"] == 88
+    assert entries[0]["name"] == "Bruno Rank"

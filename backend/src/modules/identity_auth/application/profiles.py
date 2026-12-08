@@ -7,7 +7,7 @@ import unicodedata
 from pathlib import Path
 from typing import Literal
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
@@ -164,6 +164,62 @@ def to_me(db: Session, user: User) -> dict:
         "card": card_payload(card),
         "stats": user_stats(db, user.id),
     }
+
+
+def _band(score: float) -> str:
+    if score <= 10:
+        return "Iniciante"
+    if score <= 55:
+        return "Júnior"
+    if score <= 85:
+        return "Pleno"
+    if score <= 95:
+        return "Sênior"
+    return "Tech lead"
+
+
+def list_public_ranking(db: Session, limit: int = 50) -> list[dict]:
+    from src.modules.identity_auth.application.service import public_name_allowed
+
+    totals = (
+        select(
+            Assessment.user_id.label("user_id"),
+            func.max(Assessment.final_score).label("highest"),
+            func.avg(Assessment.final_score).label("average"),
+            func.count(Assessment.id).label("completed"),
+        )
+        .where(Assessment.status == "completed", Assessment.final_score.is_not(None))
+        .group_by(Assessment.user_id)
+        .subquery()
+    )
+    rows = db.execute(
+        select(Profile, totals.c.highest, totals.c.average, totals.c.completed)
+        .join(User, User.id == Profile.user_id)
+        .join(totals, totals.c.user_id == User.id)
+        .where(Profile.is_public.is_(True), User.status == UserStatus.ACTIVE.value)
+        .options(selectinload(Profile.user).selectinload(User.consents))
+        .order_by(totals.c.highest.desc(), totals.c.completed.desc())
+        .limit(max(1, min(int(limit), 100)))
+    ).all()
+    entries = []
+    for card, highest, average, completed in rows:
+        user = card.user
+        if not user:
+            continue
+        score = float(highest or 0)
+        entries.append(
+            {
+                "slug": card.slug,
+                "name": user.full_name if public_name_allowed(user) else "Candidato",
+                "headline": card.headline or "",
+                "has_avatar": bool(card.avatar_path),
+                "highest": round(score),
+                "average": round(float(average)) if average is not None else None,
+                "completed": int(completed or 0),
+                "level": _band(score),
+            }
+        )
+    return entries
 
 
 def load_public_profile(db: Session, slug: str) -> tuple[User, Profile] | None:
