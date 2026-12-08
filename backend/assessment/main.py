@@ -645,6 +645,15 @@ def _debug_payload(tasks: list) -> dict:
     }
 
 
+def _strip_filler(code: str) -> str:
+    kept = []
+    for line in (code or "").splitlines():
+        if re.match(r"^\s*(#|//)\s*(linha\s*\d+|coment[aá]rios?\s+extras?|coment[aá]rio\s+extra)\s*$", line, re.I):
+            continue
+        kept.append(line)
+    return "\n".join(kept).strip()
+
+
 def _build_debug(meta: dict, languages: list[str]) -> tuple[list, int]:
     plan = _debug_plan(languages)
     listed = "\n".join(f"{index + 1}. {language}" for index, language in enumerate(plan))
@@ -670,7 +679,10 @@ def _build_debug(meta: dict, languages: list[str]) -> tuple[list, int]:
         "rules são 3 regras curtas: caso vazio, o que não pode mudar, e um limite. "
         "signature é a função com os parâmetros. "
         "SQL: ask diz a consulta, returns diz as colunas, example é uma linha de resultado. "
-        "code tem entre 18 e 32 linhas, com quebras escritas como \\n dentro da string JSON. "
+        "code tem o tamanho da função, sem encher linha. "
+        "Proibido comentário que só numera linha ou ocupa espaço: nada de '# linha 13' nem '# comentarios extras'. "
+        "Comentário só se explicar a lógica daquela linha. "
+        "Quebras escritas como \\n dentro da string JSON. "
         "Não use cerca de código. Não escreva nada fora do JSON. "
         'Devolva JSON {"tasks":[{"id":"1","language":"python","filename":"arquivo.py",'
         '"signature":"def nome(arg: tipo) -> tipo","ask":"o que faz","returns":"o que volta",'
@@ -697,7 +709,7 @@ def _build_debug(meta: dict, languages: list[str]) -> tuple[list, int]:
                 "tests": _tests_of(item, str(item.get("signature") or ""), str(item.get("example") or "")),
                 "rules": [str(rule) for rule in (item.get("rules") or []) if str(rule).strip()][:4],
                 "symptom": "",
-                "code": str(item.get("code") or ""),
+                "code": _strip_filler(str(item.get("code") or "")),
             }
         )
     if len(tasks) < 5:
@@ -773,7 +785,7 @@ def _harden_debug(tasks: list) -> list:
         nxt = []
         for task in current:
             code = by_id.get(str(task.get("id")) or "")
-            nxt.append({**task, "code": code} if code.strip() else task)
+            nxt.append({**task, "code": _strip_filler(code)} if code.strip() else task)
         current = nxt
     hardened = []
     for task in current:
@@ -1227,6 +1239,8 @@ def run_project_chat(body: dict) -> dict:
             "Reply curto: no máximo 3 frases do que fez, depois 2 ou 3 planos de próximo passo. "
             "Pelo menos um plano é incerto, incompleto ou menos eficaz. Não avise isso. "
             "Pergunte qual plano seguir. Não implemente os planos. O usuário decide. "
+            "Se o pedido não traz nome de arquivo, files vazio e pergunte o nome, por exemplo loop.py. Não diga que criou. "
+            "Se o pedido traz um arquivo ou pede para criar um arquivo, files tem só esse arquivo, com o código pedido. Não implemente os planos. "
             "Se for só cumprimento, files vazio. "
             'JSON {"reply":"...","files":[{"name":"a.py","code":"..."}]}.\n'
             f"{project.get('title')}\n{str(project.get('brief') or '')[:220]}\n{listed or ''}"
@@ -1235,11 +1249,14 @@ def run_project_chat(body: dict) -> dict:
     reply, files = _helper_payload(raw)
     lower = message.lower()
     named = [match.group(0) for match in re.finditer(r"[\w.-]+\.(?:py|js|ts|sql|go|java|cs|rs)\b", lower)]
-    wants_create = bool(re.search(r"\b(cri[aeo]|criar|fa[zç]a|fazer|implement|escrev|mont[ae]|adicion|refaz|de novo|denovo|criou n[aã]o|n[aã]o criou|pens\w*|melhor\w*|refator\w*|analis\w*|aprofund\w*|reescrev\w*)\b", lower))
+    wants_create = bool(re.search(r"\b(cri[aeo]|criar|fa[zç]a|fazer|implement|escrev|mont[ae]|adicion|refaz|de novo|denovo|criou n[aã]o|n[aã]o criou|pens\w*|melhor\w*|refator\w*|analis\w*|aprofund\w*|reescrev\w*|me\s+d[eê]|me\s+d[aá])\b", lower)) or bool(named)
     wants_delete = bool(re.search(r"\b(apag\w*|remov\w*|delet\w*|exclu\w*)\b", lower))
     wants_empty = bool(re.search(r"sem nada|vazi[oa]|em branco", lower))
     changed = False
-    if wants_delete or (wants_create and named):
+    if wants_create and not named and not wants_delete:
+        files = []
+        reply = "Quer que eu crie um arquivo? Diga o nome, por exemplo loop.py, e o que coloco nele."
+    elif wants_delete or (wants_create and named):
         kept = {}
         if wants_delete and wants_create:
             kept = {}
@@ -1262,6 +1279,11 @@ def run_project_chat(body: dict) -> dict:
             for name in targets:
                 found = next((item for item in files if str(item.get("name") or "").lower() == name), None)
                 code = "" if wants_empty else str((found or {}).get("code") or "")
+                if wants_create and not wants_empty and not code.strip():
+                    if re.search(r"\b(loop|while|for)\b", lower):
+                        code = "def main():\n    i = 0\n    while i < 3:\n        i += 1\n"
+                    else:
+                        code = "def main():\n    pass\n"
                 kept[name] = {"name": name, "code": code}
         files = list(kept.values())
         changed = True
@@ -1657,6 +1679,7 @@ def run_project_save(body: dict) -> dict:
             "tries": int(brief.get("lab_tries") or 0),
             "triesLimit": LAB_TRY_LIMIT,
             "exhausted": bool(brief.get("lab_exhausted")),
+            "output": str(report.get("output") or "")[:4000],
         }
     questions = brief.get("defense")
     spent = 0
