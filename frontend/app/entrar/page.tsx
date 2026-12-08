@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { PasswordField } from "@/components/password-field";
+import { TurnstileWidget } from "@/components/turnstile-widget";
 import { API_BASE, accessAlive, safeNext, saveSession } from "@/lib/auth";
 
 function statusFromDetail(detail: unknown): string {
@@ -30,6 +31,8 @@ function EnterForm() {
   const [acceptTerms, setAcceptTerms] = useState(false);
   const [acceptPrivacy, setAcceptPrivacy] = useState(false);
   const [acceptAi, setAcceptAi] = useState(false);
+  const [captchaToken, setCaptchaToken] = useState("");
+  const [captchaResetKey, setCaptchaResetKey] = useState(0);
 
   useEffect(() => {
     if (accessAlive()) router.replace(next);
@@ -43,6 +46,10 @@ function EnterForm() {
     }
     if (mode === "register" && (!acceptTerms || !acceptPrivacy || !acceptAi)) {
       setStatus("Aceite termos, LGPD e o uso de IA para criar a conta.");
+      return;
+    }
+    if (mode === "register" && (!captchaToken || captchaToken.length > 2048)) {
+      setStatus("Conclua a verificação de segurança para criar sua conta.");
       return;
     }
     setBusy(true);
@@ -61,6 +68,7 @@ function EnterForm() {
               accept_privacy_lgpd: acceptPrivacy,
               accept_ai_processing: acceptAi,
               allow_public_certificate_name: allowName,
+              captcha_token: captchaToken,
             };
       const response = await fetch(`${API_BASE}${path}`, {
         method: "POST",
@@ -69,7 +77,13 @@ function EnterForm() {
       });
       const payload = await response.json();
       if (!response.ok) {
-        setStatus(statusFromDetail(payload.detail));
+        if (mode === "register" && response.status === 400) {
+          setStatus("Não foi possível validar o CAPTCHA. Tente novamente.");
+        } else if (mode === "register" && response.status === 503) {
+          setStatus("Serviço temporariamente indisponível. Tente novamente em instantes.");
+        } else {
+          setStatus(statusFromDetail(payload.detail));
+        }
         return;
       }
       saveSession(payload.tokens, payload.user);
@@ -77,6 +91,10 @@ function EnterForm() {
     } catch {
       setStatus("A API não respondeu. Suba o backend na porta 8000.");
     } finally {
+      if (mode === "register") {
+        setCaptchaToken("");
+        setCaptchaResetKey((key) => key + 1);
+      }
       setBusy(false);
     }
   }
@@ -140,11 +158,16 @@ function EnterForm() {
                 <input type="checkbox" checked={allowName} onChange={(event) => setAllowName(event.target.checked)} />
                 Mostrar meu nome no certificado
               </label>
+              <TurnstileWidget
+                siteKey={process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || ""}
+                resetKey={captchaResetKey}
+                onToken={setCaptchaToken}
+              />
             </>
           )}
           <p className="status">{status}</p>
           <div className="flow-actions">
-            <button className="btn btn-primary" type="submit" disabled={busy}>
+            <button className="btn btn-primary" type="submit" disabled={busy || (mode === "register" && !captchaToken)}>
               {busy ? "Enviando" : mode === "login" ? "Entrar" : "Criar conta"}
             </button>
             <button
