@@ -1,10 +1,41 @@
 """Executa o código do debug num diretório temporário, com limite de tempo."""
 
+import os
 import re
 import shutil
 import subprocess
 import tempfile
 from pathlib import Path
+
+
+def _run_flags() -> dict:
+    if os.name == "nt":
+        return {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)}
+    return {}
+
+
+def _safe_env(workdir: str) -> dict[str, str]:
+    keep = ("SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "PATH", "HOME", "USERPROFILE", "LANG")
+    env = {key: os.environ[key] for key in keep if os.environ.get(key)}
+    env.update(
+        {
+            "TMP": workdir,
+            "TEMP": workdir,
+            "TMPDIR": workdir,
+            "PYTHONIOENCODING": "utf-8",
+            "PYTHONDONTWRITEBYTECODE": "1",
+            "PYTHONNOUSERSITE": "1",
+            "GOFLAGS": "-mod=readonly",
+            "GOTOOLCHAIN": "local",
+            "DOTNET_CLI_TELEMETRY_OPTOUT": "1",
+            "DOTNET_SKIP_FIRST_TIME_EXPERIENCE": "1",
+            "HTTP_PROXY": "http://127.0.0.1:9",
+            "HTTPS_PROXY": "http://127.0.0.1:9",
+            "NO_PROXY": "",
+            "PIP_DISABLE_PIP_VERSION_CHECK": "1",
+        }
+    )
+    return env
 
 
 def run_snippet(language: str, code: str) -> dict:
@@ -23,6 +54,8 @@ def run_snippet(language: str, code: str) -> dict:
                 text=True,
                 timeout=5,
                 shell=False,
+                env=_safe_env(str(root)),
+                **_run_flags(),
             )
         except subprocess.TimeoutExpired:
             return {"ok": False, "output": "Tempo esgotado. O código passou de 5 segundos."}
@@ -62,6 +95,8 @@ def _command(kind: str, source: str, root: Path) -> list[str] | None:
             capture_output=True,
             text=True,
             timeout=8,
+            env=_safe_env(str(root)),
+            **_run_flags(),
         )
         if compiled.returncode != 0:
             raise _CompileError((compiled.stdout + compiled.stderr).strip() or "Falha ao compilar.")
@@ -92,6 +127,8 @@ def _command(kind: str, source: str, root: Path) -> list[str] | None:
             capture_output=True,
             text=True,
             timeout=15,
+            env=_safe_env(str(root)),
+            **_run_flags(),
         )
         if compiled.returncode != 0:
             raise _CompileError((compiled.stdout + compiled.stderr).strip() or "Falha ao compilar.")
@@ -128,7 +165,16 @@ def run_files(body: dict) -> dict:
         if isinstance(command, str):
             return {"ok": False, "output": command}
         try:
-            result = subprocess.run(command, cwd=root, capture_output=True, text=True, timeout=8, shell=False)
+            result = subprocess.run(
+                command,
+                cwd=root,
+                capture_output=True,
+                text=True,
+                timeout=8,
+                shell=False,
+                env=_safe_env(str(root)),
+                **_run_flags(),
+            )
         except subprocess.TimeoutExpired:
             return {"ok": False, "output": "Tempo esgotado. Passou de 8 segundos."}
         text = (result.stdout + (("\n" + result.stderr) if result.stderr else "")).strip()

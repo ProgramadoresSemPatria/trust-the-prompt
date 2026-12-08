@@ -4,8 +4,9 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { NoCopy } from "@/components/no-copy";
 import { PhaseGate } from "@/components/phase-gate";
-import { preloadLab } from "@/lib/lab-preload";
-import { userId } from "@/lib/user-id";
+import { chatProject, preloadLab, progress, runTerminal, saveDefense, saveDraft, saveProject } from "@/lib/api";
+import { accessToken, loginUrl } from "@/lib/auth";
+import { examPath, rememberExam } from "@/lib/exam-session";
 
 const WAITING = ["Pensando...", "Raciocinando...", "Projetando...", "Escrevendo os arquivos...", "Revisando a sugestão..."];
 
@@ -59,13 +60,25 @@ function ProjectScreen() {
   }, [asking]);
 
   useEffect(() => {
+    if (!accessToken()) {
+      window.location.href = loginUrl(`/prova/projeto?quiz=${quizId}`);
+      return;
+    }
     if (!quizId) {
       setStatus("O debug ainda não foi enviado.");
       return;
     }
     let cancel = false;
-    preloadLab(quizId).then((payload) => {
-        if (cancel) return;
+    progress(quizId).then((state) => {
+        if (cancel) return null;
+        if (state?.token) rememberExam(quizId, state.token, state.area);
+        if (state?.phase && state.phase !== "lab" && state.phase !== "defense") {
+          router.replace(examPath(state.phase, quizId, state.area));
+          return null;
+        }
+        return preloadLab(quizId);
+      }).then((payload) => {
+        if (cancel || !payload) return;
         if (payload.error) {
           setStatus(payload.error);
           return;
@@ -90,6 +103,14 @@ function ProjectScreen() {
     };
   }, [quizId]);
 
+  useEffect(() => {
+    if (!quizId || !files.length) return;
+    const timer = window.setTimeout(() => {
+      void saveDraft("lab", { files });
+    }, 800);
+    return () => window.clearTimeout(timer);
+  }, [files, quizId]);
+
   async function ask() {
     const message = draft.trim();
     if (!message || asking || tokens >= tokenLimit) return;
@@ -98,14 +119,9 @@ function ProjectScreen() {
     setDraft("");
     setChat((current) => [...current, { role: "user", text: message }]);
     try {
-      const response = await fetch("/api/project/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ quizId, message, files }),
-      });
-      const payload = await response.json();
+      const payload = await chatProject({ quizId, message, files });
       if (typeof payload.tokens === "number") setTokens(payload.tokens);
-      if (!response.ok || payload.error) {
+      if (payload.error) {
         const notice = payload.error || "A IA não respondeu.";
         setStatus(notice);
         if (String(notice).toLowerCase().includes("limite atingido")) {
@@ -146,12 +162,7 @@ function ProjectScreen() {
     setLog((current) => [...current, `$ ${line}`]);
     setCommand("");
     try {
-      const response = await fetch("/api/project/run", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ files, command: line }),
-      });
-      const payload = await response.json();
+      const payload = await runTerminal({ quizId, files, command: line });
       setLog((current) => [...current, payload.output || payload.error || "(sem saída)"]);
     } catch {
       setLog((current) => [...current, "Não foi possível rodar."]);
@@ -162,14 +173,9 @@ function ProjectScreen() {
 
   function loadDefense() {
     if (defense.length || defenseLoad.current) return defenseLoad.current || Promise.resolve();
-    const request = fetch("/api/project/save", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ quizId, userId: userId(), files, final: true }),
-    })
-      .then((response) => response.json().then((payload) => ({ ok: response.ok, payload })))
-      .then(({ ok, payload }) => {
-        if (!ok || payload.error) {
+    const request = saveProject({ quizId, files, final: true })
+      .then((payload) => {
+        if (payload.error) {
           defenseLoad.current = null;
           setStatus(payload.error || "Não foi possível montar a defesa.");
           return;
@@ -196,13 +202,12 @@ function ProjectScreen() {
   async function deliver() {
     setBusy(true);
     try {
-      const response = await fetch("/api/project/save", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ quizId, userId: userId(), files, final: Boolean(change) && change !== "O plano mudou." }),
+      const payload = await saveProject({
+        quizId,
+        files,
+        final: Boolean(change) && change !== "O plano mudou.",
       });
-      const payload = await response.json();
-      if (!response.ok || payload.error) {
+      if (payload.error) {
         setStatus(payload.error || "Não foi possível registrar.");
         return;
       }
@@ -211,13 +216,13 @@ function ProjectScreen() {
         setStatus(payload.change ? "" : "O plano novo não chegou.");
         return;
       }
-      if (Array.isArray(payload.defense)) {
+      if (Array.isArray(payload.defense) && payload.defense.length) {
         setDefense(payload.defense);
         setDefenseStep(0);
         setStatus("");
         return;
       }
-      router.replace("/home");
+      setStatus("A defesa não veio. Tente de novo; o laboratório continua aqui.");
     } catch {
       setStatus("Não foi possível registrar.");
     } finally {
@@ -239,22 +244,16 @@ function ProjectScreen() {
     }
     setBusy(true);
     try {
-      const response = await fetch("/api/project/defense", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          quizId,
-          userId: userId(),
-          picks: defense.map((item) => ({
-            id: item.id,
-            option: item.kind === "text" ? "" : picks[item.id],
-            text: item.kind === "text" ? picks[item.id] : "",
-          })),
-          log,
-        }),
+      const payload = await saveDefense({
+        quizId,
+        picks: defense.map((item) => ({
+          id: item.id,
+          option: item.kind === "text" ? "" : picks[item.id],
+          text: item.kind === "text" ? picks[item.id] : "",
+        })),
+        log,
       });
-      const payload = await response.json();
-      if (!response.ok || payload.error) {
+      if (payload.error) {
         setStatus(payload.error || "Não foi possível registrar a defesa.");
         return;
       }
@@ -280,7 +279,7 @@ function ProjectScreen() {
           "O quiz entra: o que você marcou e por que, sobretudo onde errou.",
           "O debug entra: o que você mudou no código e o que deixou passar.",
           "O laboratório entra: o arquivo que você escreveu e a mudança de plano.",
-          "A resposta é escrita. Não tem alternativa para marcar.",
+          "A resposta é escrita. Se a pergunta trouxer alternativa, marque. Se não, escreva.",
         ]}
         accepted={defenseAccepted}
         pending={!defense.length}

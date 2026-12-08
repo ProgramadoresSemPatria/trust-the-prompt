@@ -5,7 +5,10 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { NoCopy } from "@/components/no-copy";
 import { PhaseGate } from "@/components/phase-gate";
-import { userId } from "@/lib/user-id";
+import { currentAssessment, gradeQuiz as postGrade, progress, saveDraft, startQuiz } from "@/lib/api";
+import { AccountBar } from "@/components/account-bar";
+import { accessToken, loginUrl } from "@/lib/auth";
+import { examPath, loadExam, rememberExam, saveExam } from "@/lib/exam-session";
 
 const TRACKS: Record<string, { label: string; lead: string }> = {
   fullstack: {
@@ -22,7 +25,6 @@ const TRACKS: Record<string, { label: string; lead: string }> = {
   },
 };
 
-const API = "/api";
 const LANGUAGES = ["Python", "JavaScript", "TypeScript", "Java", "Go", "C#", "Rust", "SQL"];
 const WAIT_DAYS = 7;
 
@@ -46,23 +48,42 @@ function ProvaScreen() {
   const asking = useRef(false);
 
   useEffect(() => {
-    sessionStorage.removeItem("ttp-done");
-    sessionStorage.removeItem("ttp-quiz");
-    sessionStorage.removeItem("ttp-area");
-    sessionStorage.removeItem("ttp-step");
-    sessionStorage.removeItem("ttp-debug-done");
-    setLanguages([]);
-    setQuizId("");
-    setQuestions([]);
-    setAnswers({});
-    setSent(false);
-    setGate(false);
-    setAccepted(false);
-    const onShow = (event: PageTransitionEvent) => {
-      if (event.persisted) window.location.reload();
+    if (!accessToken()) {
+      window.location.href = loginUrl(`/prova?trilha=${area}`);
+      return;
+    }
+    const stored = loadExam();
+    const resume = (payload: { quizId?: string; token?: string; area?: string; phase?: string; questions?: Question[]; answers?: Record<string, string>; languages?: string[]; error?: string }) => {
+      if (payload?.error || !payload.quizId || !payload.questions?.length) return;
+      rememberExam(payload.quizId, payload.token, payload.area || area);
+      if (payload.phase && payload.phase !== "quiz") {
+        router.replace(examPath(payload.phase, payload.quizId, payload.area || area));
+        return;
+      }
+      setQuizId(payload.quizId);
+      setQuestions(payload.questions);
+      setAnswers(payload.answers || {});
+      setLanguages(payload.languages || languages);
+      setAccepted(true);
+      setGate(false);
     };
-    window.addEventListener("pageshow", onShow);
-    return () => window.removeEventListener("pageshow", onShow);
+    if (stored?.quizId && stored.area === area) {
+      progress(stored.quizId).then(resume);
+      return;
+    }
+    currentAssessment().then((payload) => {
+      if (payload?.quizId && payload.area === area) {
+        resume(payload);
+        return;
+      }
+      setLanguages([]);
+      setQuizId("");
+      setQuestions([]);
+      setAnswers({});
+      setSent(false);
+      setGate(false);
+      setAccepted(false);
+    });
   }, [area]);
 
   useEffect(() => {
@@ -97,17 +118,26 @@ function ProvaScreen() {
     asking.current = true;
     setSent(false);
     try {
-      const response = await fetch(`${API}/quiz`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ area, userId: userId(), languages }),
-      });
-      const payload = await response.json();
-      if (!response.ok || payload.error) {
-        setStatus(payload.error || "Não foi possível gerar o quiz.");
+      const payload = await startQuiz(area, languages);
+      if (payload.quizId && payload.error) {
+        rememberExam(payload.quizId, payload.token, payload.track || area);
+        const state = await progress(payload.quizId);
         asking.current = false;
+        if (!state.error) {
+          router.replace(examPath(state.phase || "quiz", payload.quizId, payload.track || area));
+          return;
+        }
+        setStatus(payload.error);
+        setGate(false);
         return;
       }
+      if (payload.error) {
+        setStatus(payload.error || "Não foi possível gerar o quiz.");
+        asking.current = false;
+        setGate(false);
+        return;
+      }
+      saveExam({ quizId: payload.quizId, token: payload.token, area });
       setQuizId(payload.quizId);
       setQuestions(payload.questions);
       setAnswers({});
@@ -122,15 +152,6 @@ function ProvaScreen() {
     setAccepted(true);
   }
 
-  useEffect(() => {
-    if (!quizId) return;
-    fetch("/api/debug", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ quizId }),
-    }).catch(() => undefined);
-  }, [quizId]);
-
   async function gradeQuiz() {
     const missing = questions.filter((question) => !answers[question.id]).length;
     if (missing) {
@@ -140,19 +161,13 @@ function ProvaScreen() {
     setBusy(true);
     setStatus("Enviando.");
     try {
-      const response = await fetch(`${API}/quiz/grade`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          quizId,
-          languages,
-          userId: userId(),
-          answers: questions.map((question) => ({ id: question.id, choice: answers[question.id] ?? "" })),
-        }),
+      const payload = await postGrade({
+        quizId,
+        languages,
+        answers: questions.map((question) => ({ id: question.id, choice: answers[question.id] ?? "" })),
       });
-      const payload = await response.json();
       if (payload.error) {
-        setStatus(payload.error);
+        setStatus(payload.error || "Não foi possível registrar.");
         return;
       }
       setSent(true);
@@ -204,7 +219,10 @@ function ProvaScreen() {
             <img src="/images/brand/lantern.svg" alt="" width={22} height={22} />
             Trust the Prompt
           </a>
-          <p>{onQuiz ? "Passo 2 de 4 · Conceitos" : "Passo 1 de 4 · Linguagens"}</p>
+          <div className="exam-bar-meta">
+            <p>{onQuiz ? "Passo 2 de 4 · Conceitos" : "Passo 1 de 4 · Linguagens"}</p>
+            <AccountBar compact />
+          </div>
         </div>
       </header>
 
@@ -295,7 +313,13 @@ function ProvaScreen() {
                     key={`${questions[quizIndex].id}-${choiceIndex}`}
                     type="button"
                     className={picked ? "quiz-opt is-on" : "quiz-opt"}
-                    onClick={() => setAnswers((current) => ({ ...current, [questions[quizIndex].id]: String(choiceIndex) }))}
+                    onClick={() => {
+                      const next = { ...answers, [questions[quizIndex].id]: String(choiceIndex) };
+                      setAnswers(next);
+                      void saveDraft("quiz", {
+                        answers: questions.map((question) => ({ id: question.id, choice: next[question.id] ?? "" })),
+                      });
+                    }}
                   >
                     <span>{String.fromCharCode(65 + choiceIndex)}</span>
                     <strong>{label}</strong>

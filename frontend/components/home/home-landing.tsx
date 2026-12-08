@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { AccountBar } from "@/components/account-bar";
 import { faqs, slides, tracks } from "./content";
 
 export function HomeLanding() {
@@ -84,9 +85,7 @@ export function HomeLanding() {
           </nav>
 
           <div className="actions">
-            <a className="entrar" href="#comecar">
-              Entrar
-            </a>
+            <AccountBar />
             <a className="btn btn-primary" href="/avaliacao">
               Começar avaliação
             </a>
@@ -112,9 +111,9 @@ export function HomeLanding() {
         <a href="#como" onClick={closeMenu}>
           Como funciona
         </a>
-        <a href="#comecar" onClick={closeMenu}>
-          Entrar
-        </a>
+        <div onClick={closeMenu}>
+          <AccountBar compact />
+        </div>
         <a className="btn btn-primary" href="/avaliacao" onClick={closeMenu}>
           Começar avaliação
         </a>

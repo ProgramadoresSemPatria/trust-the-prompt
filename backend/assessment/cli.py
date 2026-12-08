@@ -1,10 +1,23 @@
-"""Entrada usada pelo Next. Um processo só abre o Qdrant e devolve JSON."""
+"""Ferramenta local da prova. A interface chama a FastAPI, não este arquivo."""
 
 import json
 import re
 import sys
 
-from main import run_debug, run_defense, run_fixes, run_grade, run_project, run_project_chat, run_project_save, run_quiz, run_score
+from main import (
+    run_debug,
+    run_debug_check,
+    run_defense,
+    run_draft,
+    run_fixes,
+    run_grade,
+    run_progress,
+    run_project,
+    run_project_chat,
+    run_project_save,
+    run_quiz,
+    run_score,
+)
 from runner import run_code, run_files
 
 
@@ -63,6 +76,12 @@ def main() -> None:
             payload = run_grade(json.loads(sys.stdin.read() or "{}"))
         elif command == "debug":
             payload = run_debug(json.loads(sys.stdin.read() or "{}"))
+        elif command == "debug-check":
+            payload = run_debug_check(json.loads(sys.stdin.read() or "{}"))
+        elif command == "progress":
+            payload = run_progress(json.loads(sys.stdin.read() or "{}"))
+        elif command == "draft":
+            payload = run_draft(json.loads(sys.stdin.read() or "{}"))
         elif command == "fixes":
             payload = run_fixes(json.loads(sys.stdin.read() or "{}"))
         elif command == "project":

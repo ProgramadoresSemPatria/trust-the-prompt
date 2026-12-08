@@ -1,15 +1,18 @@
-"""Um SQLite para a prova em andamento. Some quando a defesa termina."""
+"""SQLite da prova em andamento. A sessão inteira fica aqui; a nota não apaga o registro."""
 
+import json
 import sqlite3
 from pathlib import Path
 
 DB = Path(__file__).resolve().parents[1] / "var" / "attempts.db"
+LEGACY = DB.parent / "sessions.json"
 
 
 def _connect() -> sqlite3.Connection:
     DB.parent.mkdir(parents=True, exist_ok=True)
-    connection = sqlite3.connect(DB)
+    connection = sqlite3.connect(DB, timeout=20)
     connection.execute("PRAGMA foreign_keys = ON")
+    connection.execute("PRAGMA journal_mode=WAL")
     connection.executescript(
         """
         CREATE TABLE IF NOT EXISTS attempt (
@@ -48,9 +51,69 @@ def _connect() -> sqlite3.Connection:
             PRIMARY KEY (quiz_id, question_id),
             FOREIGN KEY (quiz_id) REFERENCES attempt(quiz_id) ON DELETE CASCADE
         );
+        CREATE TABLE IF NOT EXISTS session_kv (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        );
         """
     )
     return connection
+
+
+def load_session_map() -> dict:
+    connection = _connect()
+    try:
+        rows = connection.execute("SELECT key, value FROM session_kv").fetchall()
+        if rows:
+            return {key: json.loads(value) for key, value in rows}
+        if LEGACY.exists():
+            data = json.loads(LEGACY.read_text(encoding="utf-8") or "{}")
+            if isinstance(data, dict) and data:
+                _write_session_map(connection, data)
+                connection.commit()
+                return data
+        return {}
+    finally:
+        connection.close()
+
+
+def _matching_items(data: dict, prefix: str | None) -> list[tuple[str, object]]:
+    items = [(str(key), value) for key, value in data.items()]
+    if not prefix:
+        return items
+    return [(key, value) for key, value in items if key == prefix or key.startswith(prefix + ":")]
+
+
+def _write_session_map(connection: sqlite3.Connection, data: dict, prefix: str | None = None) -> None:
+    items = _matching_items(data, prefix)
+    if not items:
+        return
+    connection.executemany(
+        """
+        INSERT INTO session_kv (key, value) VALUES (?, ?)
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value
+        """,
+        [(key, json.dumps(value, ensure_ascii=False)) for key, value in items],
+    )
+
+
+def save_session_map(data: dict, prefix: str | None = None) -> None:
+    connection = _connect()
+    try:
+        _write_session_map(connection, data, prefix)
+        connection.commit()
+    finally:
+        connection.close()
+
+
+def drop_session_prefix(prefix: str) -> None:
+    connection = _connect()
+    try:
+        connection.execute("DELETE FROM session_kv WHERE key = ? OR key LIKE ?", (prefix, prefix + ":%"))
+        connection.execute("DELETE FROM attempt WHERE quiz_id = ?", (prefix,))
+        connection.commit()
+    finally:
+        connection.close()
 
 
 def sync_attempt(sessions: dict, quiz_id: str, user_id: str = "") -> None:

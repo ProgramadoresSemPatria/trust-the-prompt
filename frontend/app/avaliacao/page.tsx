@@ -1,3 +1,4 @@
+import { AccountBar } from "@/components/account-bar";
 import { tracks } from "@/components/home/content";
 
 export default function AvaliacaoPage() {
@@ -9,7 +10,7 @@ export default function AvaliacaoPage() {
             <img src="/images/brand/lantern.svg" alt="" width={22} height={22} />
             Trust the Prompt
           </a>
-          <p>Três trilhas</p>
+          <AccountBar compact />
         </div>
       </header>
       <div className="wrap pick">

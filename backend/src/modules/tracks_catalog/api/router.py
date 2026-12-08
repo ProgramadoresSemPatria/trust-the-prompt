@@ -21,8 +21,12 @@ def list_tracks(db: Session = Depends(get_db)) -> list[TrackSummaryResponse]:
     return [TrackSummaryResponse.model_validate(track) for track in tracks]
 
 
+SLUG_ALIAS = {"ai-engineer": "ai"}
+
+
 @router.get("/{track_slug}", response_model=TrackDetailResponse)
 def get_track_detail(track_slug: str, db: Session = Depends(get_db)) -> TrackDetailResponse:
+    slug = SLUG_ALIAS.get(track_slug.strip().lower(), track_slug.strip().lower())
     track = db.scalar(
         select(Track)
         .options(
@@ -30,7 +34,7 @@ def get_track_detail(track_slug: str, db: Session = Depends(get_db)) -> TrackDet
             selectinload(Track.scoring_policies),
             selectinload(Track.rubrics),
         )
-        .where(Track.slug == track_slug.strip().lower(), Track.is_active.is_(True))
+        .where(Track.slug == slug, Track.is_active.is_(True))
     )
     if not track:
         raise HTTPException(

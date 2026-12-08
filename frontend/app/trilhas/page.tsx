@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { AccountBar } from "@/components/account-bar";
 import { tracks } from "@/components/home/content";
 
 const shared = [
@@ -17,7 +18,10 @@ export default function TrilhasPage() {
             <img src="/images/brand/lantern.svg" alt="" width={22} height={22} />
             Trust the Prompt
           </a>
-          <Link href="/home">Voltar</Link>
+          <div className="exam-bar-meta">
+            <Link href="/home">Voltar</Link>
+            <AccountBar compact />
+          </div>
         </div>
       </header>
       <div className="wrap pick">

@@ -3,7 +3,9 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { PhaseGate } from "@/components/phase-gate";
-import { preloadLab } from "@/lib/lab-preload";
+import { preloadLab, progress } from "@/lib/api";
+import { accessToken, loginUrl } from "@/lib/auth";
+import { examPath, rememberExam } from "@/lib/exam-session";
 
 function Notice() {
   const router = useRouter();
@@ -13,13 +15,29 @@ function Notice() {
   const [accepted, setAccepted] = useState(false);
 
   useEffect(() => {
+    if (!accessToken()) {
+      window.location.href = loginUrl(`/prova/aviso?quiz=${quizId}`);
+      return;
+    }
     if (!quizId) {
       setStatus("O debug ainda não foi enviado.");
       return;
     }
     let cancel = false;
-    preloadLab(quizId).then((payload) => {
+    progress(quizId).then((state) => {
       if (cancel) return;
+      if (state?.error) {
+        setStatus(String(state.error));
+        return;
+      }
+      if (state?.token) rememberExam(quizId, state.token, state.area);
+      if (state?.phase && state.phase !== "lab") {
+        router.replace(examPath(state.phase, quizId, state.area));
+        return;
+      }
+      return preloadLab(quizId);
+    }).then((payload) => {
+      if (cancel || !payload) return;
       if (payload.error) {
         setStatus(String(payload.error));
         return;
@@ -43,7 +61,7 @@ function Notice() {
       lead="Enquanto você lê, o cenário está sendo montado. Concordar e continuar abre o editor."
       points={[
         "Você recebe um cenário e monta os arquivos. A IA ajuda, mas não faz a prova sozinha.",
-        "O teto é de 5.000 tokens. Cada mensagem gasta, inclusive um oi. No limite, a IA para.",
+        "O teto é de 7.000 tokens. Cada mensagem gasta, inclusive um oi. No limite, a IA para.",
         "No fim, a defesa pergunta por que você escreveu daquele jeito, olhando a função de verdade.",
       ]}
       accepted={accepted}

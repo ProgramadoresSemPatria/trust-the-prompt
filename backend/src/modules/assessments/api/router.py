@@ -1,0 +1,408 @@
+from datetime import datetime, timedelta, timezone
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from src.modules.assessments.api.schemas import (
+    ChatBody,
+    DebugRunBody,
+    DefenseBody,
+    DraftBody,
+    ExamRef,
+    FixesBody,
+    QuizGrade,
+    QuizStart,
+    SaveBody,
+    ScoreBody,
+    TerminalBody,
+)
+from src.modules.assessments.application.certificates import sign_payload, valid_until, verify_signature
+from src.modules.assessments.domain.models import Assessment, Certificate
+from src.modules.assessments.engine import (
+    WAIT_DAYS,
+    abandon_exam,
+    catalog_slug,
+    exam_slug,
+    run_debug,
+    run_debug_check,
+    run_defense,
+    run_draft,
+    run_fixes,
+    run_grade,
+    run_progress,
+    run_project,
+    run_project_chat,
+    run_project_save,
+    run_quiz,
+    run_score,
+    run_terminal,
+    snapshot_session,
+    with_user,
+)
+from src.modules.identity_auth.api.dependencies import get_current_user, require_roles
+from src.modules.identity_auth.application.service import public_name_allowed
+from src.modules.identity_auth.domain.models import User, UserRole
+from src.modules.tracks_catalog.domain.models import Track
+from src.platform.database.session import get_db
+
+router = APIRouter(prefix="/assessments", tags=["Prova"])
+verify_router = APIRouter(tags=["Certificado"])
+
+
+def _ok(payload: dict):
+    if isinstance(payload, dict) and payload.get("error"):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=payload["error"])
+    return payload
+
+
+def _load_attempt(db: Session, quiz_id: str, user: User) -> Assessment:
+    row = db.scalar(select(Assessment).where(Assessment.quiz_id == quiz_id, Assessment.user_id == user.id))
+    if not row:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Tentativa não encontrada.")
+    return row
+
+
+def _body(payload, user: User, row: Assessment) -> dict:
+    data = with_user(payload.model_dump(), user.id)
+    data["quizId"] = row.quiz_id
+    data["token"] = row.exam_token or data.get("token") or ""
+    return data
+
+
+def _remember(db: Session, row: Assessment) -> None:
+    row.session_log = snapshot_session(row.quiz_id)
+    db.add(row)
+    db.commit()
+
+
+def _aware(stamp: datetime | None) -> datetime | None:
+    if stamp is None:
+        return None
+    if stamp.tzinfo is None:
+        return stamp.replace(tzinfo=timezone.utc)
+    return stamp
+
+
+def _open_row(db: Session, user_id: str) -> Assessment | None:
+    return db.scalar(
+        select(Assessment)
+        .where(Assessment.user_id == user_id, Assessment.status == "in_progress")
+        .order_by(Assessment.updated_at.desc())
+    )
+
+
+def _retry_at(db: Session, user_id: str, track: str) -> datetime | None:
+    aliases = {exam_slug(track), catalog_slug(track), track}
+    row = db.scalar(
+        select(Assessment)
+        .where(
+            Assessment.user_id == user_id,
+            Assessment.track.in_(aliases),
+            Assessment.status == "completed",
+        )
+        .order_by(Assessment.finished_at.desc())
+    )
+    finished = _aware(row.finished_at if row else None)
+    if not finished:
+        return None
+    until = finished + timedelta(days=WAIT_DAYS)
+    if until > datetime.now(timezone.utc):
+        return until
+    return None
+
+
+@router.get("")
+def list_assessments(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    rows = db.scalars(
+        select(Assessment).where(Assessment.user_id == user.id).order_by(Assessment.started_at.desc())
+    ).all()
+    certs = {}
+    if rows:
+        certs = {
+            item.assessment_id: item.id
+            for item in db.scalars(select(Certificate).where(Certificate.assessment_id.in_([row.id for row in rows]))).all()
+        }
+    locks = {}
+    seen = set()
+    for row in rows:
+        if row.status != "completed" or row.track in seen:
+            continue
+        seen.add(row.track)
+        until = _retry_at(db, user.id, row.track)
+        if until:
+            locks[row.track] = until.isoformat()
+    return {
+        "attempts": [
+            {
+                "quiz_id": row.quiz_id,
+                "track": row.track,
+                "status": row.status,
+                "started_at": row.started_at,
+                "finished_at": row.finished_at,
+                "final_score": float(row.final_score) if row.final_score is not None else None,
+                "level": row.level,
+                "certificate_id": certs.get(row.id),
+            }
+            for row in rows
+        ],
+        "locks": locks,
+        "wait_days": WAIT_DAYS,
+    }
+
+
+@router.post("")
+def start_assessment(payload: QuizStart, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    open_row = _open_row(db, user.id)
+    if open_row:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "error": "Você já tem uma prova em andamento.",
+                "quizId": open_row.quiz_id,
+                "track": open_row.track,
+            },
+        )
+    track = exam_slug(payload.area)
+    until = _retry_at(db, user.id, track)
+    if until:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "error": f"A próxima prova desta trilha libera em {WAIT_DAYS} dias.",
+                "retry_at": until.isoformat(),
+                "track": track,
+            },
+        )
+    body = with_user(payload.model_dump(), user.id)
+    result = _ok(run_quiz(body))
+    questions = result.get("questions") if isinstance(result, dict) else None
+    if not isinstance(questions, list) or len(questions) != 15:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="A prova não montou as 15 perguntas. Tente de novo.")
+    still_open = _open_row(db, user.id)
+    if still_open:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "error": "Você já tem uma prova em andamento.",
+                "quizId": still_open.quiz_id,
+                "track": still_open.track,
+            },
+        )
+    row = Assessment(
+        user_id=user.id,
+        quiz_id=str(result["quizId"]),
+        track=str(result.get("area") or payload.area),
+        status="in_progress",
+        exam_token=str(result.get("token") or ""),
+    )
+    db.add(row)
+    db.commit()
+    _remember(db, row)
+    return result
+
+
+@router.get("/current")
+def current_assessment(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    row = db.scalar(
+        select(Assessment)
+        .where(Assessment.user_id == user.id, Assessment.status == "in_progress")
+        .order_by(Assessment.updated_at.desc())
+    )
+    if not row:
+        return {"quizId": None, "phase": ""}
+    return _ok(run_progress({"quizId": row.quiz_id, "token": row.exam_token, "userId": str(user.id)}))
+
+
+@router.post("/abandon")
+def abandon(payload: ExamRef, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    row = _load_attempt(db, payload.quizId, user)
+    if row.status != "in_progress":
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Essa prova já foi encerrada.")
+    _ok(abandon_exam(_body(payload, user, row)))
+    row.status = "abandoned"
+    row.finished_at = datetime.now(timezone.utc)
+    db.add(row)
+    db.commit()
+    return {"ok": True, "quizId": row.quiz_id}
+
+
+@router.post("/progress")
+def progress(payload: ExamRef, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    row = _load_attempt(db, payload.quizId, user)
+    return _ok(run_progress(_body(payload, user, row)))
+
+
+@router.post("/draft")
+def draft(payload: DraftBody, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    row = _load_attempt(db, payload.quizId, user)
+    result = _ok(run_draft(_body(payload, user, row)))
+    _remember(db, row)
+    return result
+
+
+@router.post("/grade")
+def grade(payload: QuizGrade, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    row = _load_attempt(db, payload.quizId, user)
+    result = _ok(run_grade(_body(payload, user, row)))
+    _remember(db, row)
+    return result
+
+
+@router.post("/debug")
+def debug(payload: ExamRef, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    row = _load_attempt(db, payload.quizId, user)
+    result = _ok(run_debug(_body(payload, user, row)))
+    _remember(db, row)
+    return result
+
+
+@router.post("/debug/run")
+def debug_run(payload: DebugRunBody, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    row = _load_attempt(db, payload.quizId, user)
+    result = _ok(run_debug_check(_body(payload, user, row)))
+    _remember(db, row)
+    return result
+
+
+@router.post("/debug/save")
+def debug_save(payload: FixesBody, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    row = _load_attempt(db, payload.quizId, user)
+    result = _ok(run_fixes(_body(payload, user, row)))
+    _remember(db, row)
+    return result
+
+
+@router.post("/project")
+def project(payload: ExamRef, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    row = _load_attempt(db, payload.quizId, user)
+    result = _ok(run_project(_body(payload, user, row)))
+    _remember(db, row)
+    return result
+
+
+@router.post("/project/chat")
+def project_chat(payload: ChatBody, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    row = _load_attempt(db, payload.quizId, user)
+    result = _ok(run_project_chat(_body(payload, user, row)))
+    _remember(db, row)
+    return result
+
+
+@router.post("/project/save")
+def project_save(payload: SaveBody, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    row = _load_attempt(db, payload.quizId, user)
+    result = _ok(run_project_save(_body(payload, user, row)))
+    _remember(db, row)
+    return result
+
+
+@router.post("/project/run")
+def project_run(payload: TerminalBody, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    row = _load_attempt(db, payload.quizId, user)
+    result = _ok(run_terminal(_body(payload, user, row)))
+    _remember(db, row)
+    return result
+
+
+@router.post("/defense")
+def defense(payload: DefenseBody, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    row = _load_attempt(db, payload.quizId, user)
+    result = _ok(run_defense(_body(payload, user, row)))
+    _remember(db, row)
+    return result
+
+
+@router.post("/score")
+def score(payload: ScoreBody, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    row = _load_attempt(db, payload.quizId, user)
+    result = _ok(run_score(_body(payload, user, row)))
+    if payload.generate and isinstance(result, dict) and result.get("areas"):
+        row.status = "completed"
+        row.finished_at = datetime.now(timezone.utc)
+        row.final_score = result.get("average")
+        row.level = result.get("level")
+        row.competency_scores = result
+        db.commit()
+    _remember(db, row)
+    return result
+
+
+@router.post("/certificate")
+def issue_certificate(payload: ExamRef, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    row = _load_attempt(db, payload.quizId, user)
+    if row.status != "completed" or not row.competency_scores:
+        raise HTTPException(status_code=400, detail="Feche a nota antes de emitir o certificado.")
+    existing = db.scalar(select(Certificate).where(Certificate.assessment_id == row.id))
+    if existing:
+        return {
+            "id": existing.id,
+            "payload": existing.payload,
+            "payload_hash": existing.payload_hash,
+            "signature": existing.signature,
+            "valid_until": existing.valid_until,
+        }
+    days = 180
+    track = db.scalar(select(Track).where(Track.slug == catalog_slug(row.track)))
+    if track:
+        days = track.certificate_validity_days
+    until = valid_until(days)
+    body = {
+        "assessment_id": row.id,
+        "quiz_id": row.quiz_id,
+        "track": row.track,
+        "name": user.full_name if public_name_allowed(user) else "Candidato",
+        "level": row.level,
+        "score": float(row.final_score or 0),
+        "areas": (row.competency_scores or {}).get("areas") or [],
+        "issued_at": datetime.now(timezone.utc).isoformat(),
+        "valid_until": until.isoformat(),
+    }
+    digest, signature = sign_payload(body)
+    cert = Certificate(
+        assessment_id=row.id,
+        payload=body,
+        payload_hash=digest,
+        signature=signature,
+        valid_until=until,
+    )
+    db.add(cert)
+    db.commit()
+    db.refresh(cert)
+    return {
+        "id": cert.id,
+        "payload": cert.payload,
+        "payload_hash": cert.payload_hash,
+        "signature": cert.signature,
+        "valid_until": cert.valid_until,
+    }
+
+
+@router.get("/review")
+def review_queue(user: User = Depends(require_roles(UserRole.REVIEWER, UserRole.ADMIN)), db: Session = Depends(get_db)):
+    rows = db.scalars(select(Assessment).where(Assessment.status == "completed").order_by(Assessment.updated_at.desc())).all()
+    return [
+        {
+            "id": item.id,
+            "quiz_id": item.quiz_id,
+            "track": item.track,
+            "score": float(item.final_score or 0),
+            "level": item.level,
+            "user_id": item.user_id,
+        }
+        for item in rows
+    ]
+
+
+@verify_router.get("/verify/{certificate_id}")
+def verify_certificate(certificate_id: str, db: Session = Depends(get_db)):
+    cert = db.scalar(select(Certificate).where(Certificate.id == certificate_id))
+    if not cert:
+        raise HTTPException(status_code=404, detail="Certificado não encontrado.")
+    ok = verify_signature(cert.payload, cert.payload_hash, cert.signature)
+    return {
+        "valid": ok,
+        "payload": cert.payload if ok else None,
+        "payload_hash": cert.payload_hash,
+        "valid_until": cert.valid_until,
+    }

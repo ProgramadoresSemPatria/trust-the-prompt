@@ -9,6 +9,7 @@ from src.platform.database.base import Base
 # Importar todos os modelos aqui para o autogenerate do Alembic enxergar todas as tabelas
 from src.modules.identity_auth.domain import models as _auth_models  # noqa: F401
 from src.modules.tracks_catalog.domain import models as _tracks_models  # noqa: F401
+from src.modules.assessments.domain import models as _assessments_models  # noqa: F401
 
 config = context.config
 settings = get_settings()

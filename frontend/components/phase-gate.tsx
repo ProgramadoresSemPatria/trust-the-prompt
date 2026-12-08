@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { AccountBar } from "@/components/account-bar";
 import { NoCopy } from "@/components/no-copy";
 
 const TIPS = [
@@ -51,7 +52,10 @@ export function PhaseGate({
             <img src="/images/brand/lantern.svg" alt="" width={22} height={22} />
             Trust the Prompt
           </a>
-          <p>{loading ? "Preparando a prova" : step}</p>
+          <div className="exam-bar-meta">
+            <p>{loading ? "Preparando a prova" : step}</p>
+            <AccountBar compact />
+          </div>
         </div>
       </header>
       {!accepted && (
