@@ -46,6 +46,43 @@ def save_sessions(data: dict) -> None:
     SESSIONS.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
 
 
+def _used_prompts(user_id: str, kind: str) -> str:
+    uid = str(user_id or "")
+    sessions = load_sessions()
+    lines = []
+    for key, value in sessions.items():
+        if not str(key).endswith(":meta") or not isinstance(value, dict):
+            continue
+        if uid and str(value.get("userId") or "") != uid:
+            continue
+        quiz_id = str(key)[: -len(":meta")]
+        if kind == "quiz":
+            for item in sessions.get(quiz_id) or []:
+                if isinstance(item, dict) and item.get("question"):
+                    lines.append(str(item["question"])[:110])
+        elif kind == "debug":
+            for item in sessions.get(quiz_id + ":debug") or []:
+                if isinstance(item, dict) and item.get("ask"):
+                    lines.append(str(item.get("ask"))[:90])
+        elif kind == "lab":
+            brief = sessions.get(quiz_id + ":project-brief") or {}
+            if brief.get("title"):
+                lines.append(str(brief.get("title"))[:80])
+            if brief.get("brief"):
+                lines.append(str(brief.get("brief"))[:120])
+        elif kind == "defense":
+            for item in (sessions.get(quiz_id + ":project-brief") or {}).get("defense") or []:
+                if isinstance(item, dict) and item.get("ask"):
+                    lines.append(str(item.get("ask"))[:110])
+    if not lines:
+        return "Cada prova é única. Não recicle pergunta, cenário ou tema de outra tentativa, mesmo trocando as palavras."
+    shown = "\n- ".join(dict.fromkeys(lines[-30:]))
+    return (
+        "Cada prova é única. Não recicle, não parafraseie e não reaproveite estes enunciados, "
+        "nem com outro tema:\n- " + shown
+    )
+
+
 def _api_key() -> str:
     import os
     if os.environ.get("GROK_API_KEY"):
@@ -302,7 +339,7 @@ def run_quiz(body: dict = None) -> dict:
     stamp = uuid4().hex[:8]
     data, tokens = gemini(
         f"Esta é a tentativa {stamp} do usuário {body.get('userId') or 'anônimo'}. "
-        "Gere um quiz novo. Não repita o enunciado de uma tentativa anterior. "
+        f"{_used_prompts(str(body.get('userId') or ''), 'quiz')} "
         f"A stack é {spec['label']}. As linguagens que a pessoa escolheu são: {', '.join(languages)}. "
         "As 15 perguntas têm de ser desta stack e usar essas linguagens quando o conceito depender de código. "
         "Uma única resposta com as 15 perguntas, 4 alternativas e o índice da correta. "
@@ -440,7 +477,7 @@ def _build_debug(meta: dict, languages: list[str]) -> tuple[list, int]:
     listed = "\n".join(f"{index + 1}. {language}" for index, language in enumerate(plan))
     stamp = uuid4().hex[:8]
     data, tokens = gemini(
-        f"Tentativa {stamp}. Uma única resposta com os 5 códigos para depurar. "
+        f"Tentativa {stamp}. {_used_prompts(str(meta.get('userId') or ''), 'debug')} Uma única resposta com os 5 códigos para depurar. "
         f"A stack é {meta.get('label') or meta.get('area') or 'a trilha'}. "
         f"As linguagens da pessoa são: {', '.join(languages)}. "
         "Cada item da lista abaixo é a linguagem daquele código, nesta ordem. "
@@ -562,7 +599,7 @@ def run_project(body: dict) -> dict:
     spec = AREAS[area]
     languages = ", ".join(meta.get("languages") or []) or "a que a pessoa escolher"
     data, _tokens = gemini(
-        f"Você abre a fase 3 da avaliação de {spec['label']}, no formato de um laboratório: "
+        f"Tentativa {uuid4().hex[:8]}. {_used_prompts(str(meta.get('userId') or ''), 'lab')} Você abre a fase 3 da avaliação de {spec['label']}, no formato de um laboratório: "
         "a pessoa monta as peças, como numa prova prática em que cada bloco precisa existir e se ligar no outro. "
         f"Linguagens permitidas: {languages}. "
         "Não entregue código. O pedido tem de ser fechado: cada peça diz o arquivo, a função e as variáveis, com esses nomes exatos. "
@@ -885,7 +922,7 @@ def _defense_questions(meta: dict, files: list) -> tuple[list, int]:
     prompt = (
         "Cada bloco abaixo é uma função do código de quem fez a prova. "
         f"A prova é de {meta.get('label') or meta.get('area') or 'uma trilha'}. "
-        "Para cada bloco, escreva UMA pergunta aberta de defesa. "
+        f"{_used_prompts(str(meta.get('userId') or ''), 'defense')} Para cada bloco, escreva UMA pergunta aberta de defesa. "
         "A pergunta compara a escolha que está escrita com uma alternativa concreta: por que usou isso e não a outra forma. "
         "A outra forma tem de ser plausível para esse trecho (outra validação, outro retorno, outro nome, outra estrutura). "
         "Não invente função que não está no bloco. Não faça múltipla escolha. A pessoa vai escrever a defesa. "
