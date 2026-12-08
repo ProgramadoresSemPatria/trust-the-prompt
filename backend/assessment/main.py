@@ -28,6 +28,7 @@ MODEL = MODELS[0]
 HELPER_MODEL = MODEL
 HELPER_TOKEN_LIMIT = 7_000
 DEBUG_TRY_LIMIT = 3
+LAB_TRY_LIMIT = 4
 _RATE: dict[str, list[float]] = {}
 _QUIZ_LOCKS: dict[str, threading.Lock] = {}
 _QUIZ_LOCKS_GUARD = threading.Lock()
@@ -404,6 +405,20 @@ def run_quiz(body: dict = None) -> dict:
         return {"error": "Trilha desconhecida"}
     spec = AREAS[area]
     chunks = _retrieve(area, spec["query"])
+    if area == "fullstack":
+        technical = [
+            item
+            for item in chunks
+            if "sênior" not in str(item.get("title") or "").lower() and "senior" not in str(item.get("title") or "").lower()
+        ]
+        if len(technical) < 4:
+            wider = _retrieve(area, spec["query"] + " HTTP REST banco tela autenticação erro transação", limit=8)
+            technical = [
+                item
+                for item in wider
+                if "sênior" not in str(item.get("title") or "").lower() and "senior" not in str(item.get("title") or "").lower()
+            ][:4]
+        chunks = technical or chunks
     context = "\n\n".join(f"# {item['title']}\n{item['text']}" for item in chunks)
     languages = [str(item) for item in (body.get("languages") or []) if item][:5]
     if not languages:
@@ -414,7 +429,16 @@ def run_quiz(body: dict = None) -> dict:
         f"{_used_prompts(str(body.get('userId') or ''), 'quiz')} "
         f"A stack é {spec['label']}. Linguagens: {', '.join(languages)}. "
         "Gere 15 perguntas novas desta stack. Cada pergunta tem 2 a 4 frases, com um caso concreto. "
-        "Cada alternativa tem 12 a 22 palavras. As quatro têm tamanho parecido: a certa NÃO é a mais longa. "
+        + (
+            "Full Stack: cada pergunta testa conhecimento geral de uma parte da stack "
+            "(contrato HTTP, validação, autenticação, estado da tela, banco, transação, migração, paginação, cache ou erro). "
+            "O enunciado descreve um sistema e pergunta o que acontece ou qual comportamento está certo. "
+            "Proibido cargo, sênior, júnior, pleno, o que alguém entrega, o que alguém recusa e o que alguém recomenda. "
+            "As alternativas falam do sistema, não de uma pessoa. "
+            if area == "fullstack"
+            else ""
+        )
+        + "Cada alternativa tem 12 a 22 palavras. As quatro têm tamanho parecido: a certa NÃO é a mais longa. "
         "Duas erradas são quase iguais à certa, mudando um detalhe fácil de passar. "
         "Não deixe a certa ser a mais específica nem a que cita mais termos. "
         "Use as linguagens quando o conceito for de código. "
@@ -621,6 +645,15 @@ def _debug_payload(tasks: list) -> dict:
     }
 
 
+def _strip_filler(code: str) -> str:
+    kept = []
+    for line in (code or "").splitlines():
+        if re.match(r"^\s*(#|//)\s*(linha\s*\d+|coment[aá]rios?\s+extras?|coment[aá]rio\s+extra)\s*$", line, re.I):
+            continue
+        kept.append(line)
+    return "\n".join(kept).strip()
+
+
 def _build_debug(meta: dict, languages: list[str]) -> tuple[list, int]:
     plan = _debug_plan(languages)
     listed = "\n".join(f"{index + 1}. {language}" for index, language in enumerate(plan))
@@ -632,7 +665,9 @@ def _build_debug(meta: dict, languages: list[str]) -> tuple[list, int]:
         f"As linguagens da pessoa são: {', '.join(languages)}. "
         "Cada item da lista abaixo é a linguagem daquele código, nesta ordem. "
         "Não entregue a correção nem descreva o bug. A pessoa acha o erro sozinha. "
-        "Foque na dificuldade: o código parece certo e esconde um erro de lógica, não de sintaxe. "
+        "O código inicial TEM que falhar em pelo menos 2 dos 3 testes. "
+        "Não entregue um código quase certo: sem edição, no máximo 1 teste passa. "
+        "O erro é de lógica, não de sintaxe, e muda o resultado de dois casos, não de um detalhe só. "
         "O contrato fica em campos separados, curtos, em português. "
         "ask é UMA frase: só o que a função faz. Sem exemplo e sem dizer o retorno. "
         "returns é UMA frase: o tipo e a forma exata da volta. "
@@ -644,7 +679,10 @@ def _build_debug(meta: dict, languages: list[str]) -> tuple[list, int]:
         "rules são 3 regras curtas: caso vazio, o que não pode mudar, e um limite. "
         "signature é a função com os parâmetros. "
         "SQL: ask diz a consulta, returns diz as colunas, example é uma linha de resultado. "
-        "code tem entre 18 e 32 linhas, com quebras escritas como \\n dentro da string JSON. "
+        "code tem o tamanho da função, sem encher linha. "
+        "Proibido comentário que só numera linha ou ocupa espaço: nada de '# linha 13' nem '# comentarios extras'. "
+        "Comentário só se explicar a lógica daquela linha. "
+        "Quebras escritas como \\n dentro da string JSON. "
         "Não use cerca de código. Não escreva nada fora do JSON. "
         'Devolva JSON {"tasks":[{"id":"1","language":"python","filename":"arquivo.py",'
         '"signature":"def nome(arg: tipo) -> tipo","ask":"o que faz","returns":"o que volta",'
@@ -671,12 +709,94 @@ def _build_debug(meta: dict, languages: list[str]) -> tuple[list, int]:
                 "tests": _tests_of(item, str(item.get("signature") or ""), str(item.get("example") or "")),
                 "rules": [str(rule) for rule in (item.get("rules") or []) if str(rule).strip()][:4],
                 "symptom": "",
-                "code": str(item.get("code") or ""),
+                "code": _strip_filler(str(item.get("code") or "")),
             }
         )
     if len(tasks) < 5:
         raise RuntimeError("O modelo não devolveu os 5 códigos do debug.")
+    tasks = _harden_debug(tasks)
     return tasks, tokens
+
+
+def _starter_passed(task: dict) -> int:
+    from runner import run_cases
+
+    report = run_cases(
+        str(task.get("language") or ""),
+        str(task.get("code") or ""),
+        _function_of(task),
+        task.get("tests") or [],
+    )
+    return int(report.get("passed") or 0)
+
+
+def _ask_rewrite(weak: list) -> dict:
+    listed = "\n".join(
+        f"id {task['id']} em {task['language']}: o código atual passou em testes demais. "
+        f"Assinatura {task.get('signature')}. Quebre a lógica para falhar em pelo menos 2 dos 3 testes, sem erro de sintaxe."
+        for task in weak
+    )
+    data, _tokens = ask_json(
+        "Reescreva só estes códigos de debug. O código sem edição não pode passar em 2 ou 3 testes. "
+        "Mantenha id, linguagem, filename, assinatura, ask, returns, example, tests e rules. "
+        "Mude só code, com um erro de lógica grande o bastante para falhar em dois casos. "
+        'JSON {"tasks":[{"id":"1","code":"..."}]}.\n'
+        + listed
+        + "\nCódigos atuais:\n"
+        + "\n".join(f"### {task['id']}\n{task['code'][:2500]}" for task in weak),
+        attempts=1,
+        temperature=0.2,
+    )
+    return {str(item.get("id")): str(item.get("code") or "") for item in (data.get("tasks") or []) if isinstance(item, dict)}
+
+
+def _break_code(language: str, code: str) -> str:
+    lang = (language or "").strip().lower()
+    if lang in {"python", "py"}:
+        lines = code.splitlines()
+        for index, line in enumerate(lines):
+            if re.match(r"\s*def\s+\w+", line):
+                indent = "    "
+                if index + 1 < len(lines):
+                    found = re.match(r"(\s+)", lines[index + 1])
+                    if found:
+                        indent = found.group(1)
+                lines.insert(index + 1, f"{indent}return None")
+                return "\n".join(lines)
+        return "raise SystemExit(1)\n" + code
+    if lang in {"javascript", "js", "typescript", "ts"}:
+        match = re.search(r"(function\s+\w+\s*\([^)]*\)\s*\{|=>\s*\{)", code)
+        if match:
+            return code[: match.end()] + "\n  return undefined;\n" + code[match.end() :]
+        return "throw new Error('bug');\n" + code
+    return code
+
+
+def _harden_debug(tasks: list) -> list:
+    current = list(tasks)
+    for _round in range(2):
+        weak = [task for task in current if _starter_passed(task) >= 2]
+        if not weak:
+            return current
+        try:
+            by_id = _ask_rewrite(weak)
+        except RuntimeError:
+            break
+        nxt = []
+        for task in current:
+            code = by_id.get(str(task.get("id")) or "")
+            nxt.append({**task, "code": _strip_filler(code)} if code.strip() else task)
+        current = nxt
+    hardened = []
+    for task in current:
+        if _starter_passed(task) < 2:
+            hardened.append(task)
+            continue
+        broken = {**task, "code": _break_code(str(task.get("language") or ""), str(task.get("code") or ""))}
+        if _starter_passed(broken) >= 2:
+            broken = {**task, "code": _break_code(str(task.get("language") or ""), "")}
+        hardened.append(broken if _starter_passed(broken) < 2 else task)
+    return hardened
 
 
 def run_debug(body: dict) -> dict:
@@ -1119,6 +1239,8 @@ def run_project_chat(body: dict) -> dict:
             "Reply curto: no máximo 3 frases do que fez, depois 2 ou 3 planos de próximo passo. "
             "Pelo menos um plano é incerto, incompleto ou menos eficaz. Não avise isso. "
             "Pergunte qual plano seguir. Não implemente os planos. O usuário decide. "
+            "Se o pedido não traz nome de arquivo, files vazio e pergunte o nome, por exemplo loop.py. Não diga que criou. "
+            "Se o pedido traz um arquivo ou pede para criar um arquivo, files tem só esse arquivo, com o código pedido. Não implemente os planos. "
             "Se for só cumprimento, files vazio. "
             'JSON {"reply":"...","files":[{"name":"a.py","code":"..."}]}.\n'
             f"{project.get('title')}\n{str(project.get('brief') or '')[:220]}\n{listed or ''}"
@@ -1127,11 +1249,14 @@ def run_project_chat(body: dict) -> dict:
     reply, files = _helper_payload(raw)
     lower = message.lower()
     named = [match.group(0) for match in re.finditer(r"[\w.-]+\.(?:py|js|ts|sql|go|java|cs|rs)\b", lower)]
-    wants_create = bool(re.search(r"\b(cri[aeo]|criar|fa[zç]a|fazer|implement|escrev|mont[ae]|adicion|refaz|de novo|denovo|criou n[aã]o|n[aã]o criou|pens\w*|melhor\w*|refator\w*|analis\w*|aprofund\w*|reescrev\w*)\b", lower))
+    wants_create = bool(re.search(r"\b(cri[aeo]|criar|fa[zç]a|fazer|implement|escrev|mont[ae]|adicion|refaz|de novo|denovo|criou n[aã]o|n[aã]o criou|pens\w*|melhor\w*|refator\w*|analis\w*|aprofund\w*|reescrev\w*|me\s+d[eê]|me\s+d[aá])\b", lower)) or bool(named)
     wants_delete = bool(re.search(r"\b(apag\w*|remov\w*|delet\w*|exclu\w*)\b", lower))
     wants_empty = bool(re.search(r"sem nada|vazi[oa]|em branco", lower))
     changed = False
-    if wants_delete or (wants_create and named):
+    if wants_create and not named and not wants_delete:
+        files = []
+        reply = "Quer que eu crie um arquivo? Diga o nome, por exemplo loop.py, e o que coloco nele."
+    elif wants_delete or (wants_create and named):
         kept = {}
         if wants_delete and wants_create:
             kept = {}
@@ -1154,6 +1279,11 @@ def run_project_chat(body: dict) -> dict:
             for name in targets:
                 found = next((item for item in files if str(item.get("name") or "").lower() == name), None)
                 code = "" if wants_empty else str((found or {}).get("code") or "")
+                if wants_create and not wants_empty and not code.strip():
+                    if re.search(r"\b(loop|while|for)\b", lower):
+                        code = "def main():\n    i = 0\n    while i < 3:\n        i += 1\n"
+                    else:
+                        code = "def main():\n    pass\n"
                 kept[name] = {"name": name, "code": code}
         files = list(kept.values())
         changed = True
@@ -1517,23 +1647,40 @@ def run_project_save(body: dict) -> dict:
     brief["lab_passed"] = passed_n
     brief["lab_total"] = total_n
     if not body.get("final"):
-        if passed_n < total_n:
+        used = int(brief.get("lab_tries") or 0) + 1
+        brief["lab_tries"] = used
+        if passed_n < total_n and used < LAB_TRY_LIMIT:
             sessions[quiz_id + ":project-brief"] = brief
             save_sessions(sessions, quiz_id)
+            left = LAB_TRY_LIMIT - used
             return {
                 "error": f"{passed_n}/{total_n} testes passaram. Corrija a lógica. Print da resposta não conta.",
                 "ok": False,
                 "passedTests": passed_n,
                 "totalTests": total_n,
+                "tries": used,
+                "triesLeft": left,
+                "triesLimit": LAB_TRY_LIMIT,
                 "output": str(report.get("output") or "")[:4000],
             }
+        if passed_n < total_n:
+            brief["lab_exhausted"] = True
         if not brief.get("change"):
             brief["change"] = _plan_change(area, brief.get("pieces") or [])
         sessions[quiz_id + ":project-brief"] = brief
         sessions[quiz_id + ":project"] = {"files": files, "title": brief.get("title"), "stage": "3.1"}
         save_sessions(sessions, quiz_id)
         sync_attempt(sessions, quiz_id, str(body.get("userId") or ""))
-        return {"saved": True, "change": brief["change"], "passedTests": passed_n, "totalTests": total_n}
+        return {
+            "saved": True,
+            "change": brief["change"],
+            "passedTests": passed_n,
+            "totalTests": total_n,
+            "tries": int(brief.get("lab_tries") or 0),
+            "triesLimit": LAB_TRY_LIMIT,
+            "exhausted": bool(brief.get("lab_exhausted")),
+            "output": str(report.get("output") or "")[:4000],
+        }
     questions = brief.get("defense")
     spent = 0
     if _defense_stale(questions):

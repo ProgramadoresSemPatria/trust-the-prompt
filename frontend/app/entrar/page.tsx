@@ -6,6 +6,9 @@ import { PasswordField } from "@/components/password-field";
 import { TurnstileWidget } from "@/components/turnstile-widget";
 import { API_BASE, accessAlive, safeNext, saveSession } from "@/lib/auth";
 
+const TURNSTILE_SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || "";
+const CAPTCHA_ON = Boolean(TURNSTILE_SITE_KEY);
+
 function statusFromDetail(detail: unknown): string {
   if (typeof detail === "string") return detail;
   if (Array.isArray(detail)) {
@@ -48,7 +51,7 @@ function EnterForm() {
       setStatus("Aceite termos, LGPD e o uso de IA para criar a conta.");
       return;
     }
-    if (mode === "register" && (!captchaToken || captchaToken.length > 2048)) {
+    if (mode === "register" && CAPTCHA_ON && (!captchaToken || captchaToken.length > 2048)) {
       setStatus("Conclua a verificação de segurança para criar sua conta.");
       return;
     }
@@ -77,9 +80,7 @@ function EnterForm() {
       });
       const payload = await response.json();
       if (!response.ok) {
-        if (mode === "register" && response.status === 400) {
-          setStatus("Não foi possível validar o CAPTCHA. Tente novamente.");
-        } else if (mode === "register" && response.status === 503) {
+        if (response.status === 503) {
           setStatus("Serviço temporariamente indisponível. Tente novamente em instantes.");
         } else {
           setStatus(statusFromDetail(payload.detail));
@@ -158,22 +159,23 @@ function EnterForm() {
                 <input type="checkbox" checked={allowName} onChange={(event) => setAllowName(event.target.checked)} />
                 Mostrar meu nome no certificado
               </label>
-              <TurnstileWidget
-                siteKey={process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || ""}
-                resetKey={captchaResetKey}
-                onToken={setCaptchaToken}
-              />
+              {CAPTCHA_ON ? (
+                <TurnstileWidget siteKey={TURNSTILE_SITE_KEY} resetKey={captchaResetKey} onToken={setCaptchaToken} />
+              ) : null}
             </>
           )}
           <p className="status">{status}</p>
           <div className="flow-actions">
-            <button className="btn btn-primary" type="submit" disabled={busy || (mode === "register" && !captchaToken)}>
+            <button className="btn btn-primary" type="submit" disabled={busy || (mode === "register" && CAPTCHA_ON && !captchaToken)}>
               {busy ? "Enviando" : mode === "login" ? "Entrar" : "Criar conta"}
             </button>
             <button
               className="btn btn-line"
               type="button"
-              onClick={() => setMode(mode === "login" ? "register" : "login")}
+              onClick={() => {
+                setStatus("");
+                setMode(mode === "login" ? "register" : "login");
+              }}
             >
               {mode === "login" ? "Não tenho conta" : "Já tenho conta"}
             </button>

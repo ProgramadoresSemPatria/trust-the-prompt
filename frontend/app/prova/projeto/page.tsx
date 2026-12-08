@@ -4,7 +4,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { NoCopy } from "@/components/no-copy";
 import { PhaseGate } from "@/components/phase-gate";
-import { chatProject, preloadLab, progress, runTerminal, saveDefense, saveDraft, saveProject } from "@/lib/api";
+import { chatProject, preloadLab, progress, saveDefense, saveDraft, saveProject } from "@/lib/api";
 import { accessToken, loginUrl } from "@/lib/auth";
 import { examPath, rememberExam } from "@/lib/exam-session";
 
@@ -35,6 +35,7 @@ function ProjectScreen() {
   const [defenseStep, setDefenseStep] = useState(0);
   const [defenseGate, setDefenseGate] = useState(false);
   const [defenseAccepted, setDefenseAccepted] = useState(false);
+  const [defenseError, setDefenseError] = useState("");
   const defenseLoad = useRef<Promise<void> | null>(null);
   const [picks, setPicks] = useState<Record<string, string>>({});
   const [tokens, setTokens] = useState(0);
@@ -155,15 +156,23 @@ function ProjectScreen() {
     setFiles((current) => current.map((file, item) => (item === index ? { ...file, name } : file)));
   }
 
-  async function runCommand() {
-    const line = command.trim();
-    if (!line || running) return;
+  async function runTests() {
+    if (running || busy || (change && change !== "O plano mudou.")) return;
     setRunning(true);
-    setLog((current) => [...current, `$ ${line}`]);
-    setCommand("");
+    setStatus("");
     try {
-      const payload = await runTerminal({ quizId, files, command: line });
-      setLog((current) => [...current, payload.output || payload.error || "(sem saída)"]);
+      const payload = await saveProject({ quizId, files, final: false });
+      const limit = Number(payload.triesLimit || 4);
+      const used = Number(payload.tries || 0);
+      const attempt = used ? `Tentativa ${used} de ${limit}.` : "";
+      const body = String(payload.output || payload.error || (payload.saved ? "Os testes passaram." : "(sem saída)"));
+      setLog((current) => [...current, "$ testes ocultos", [attempt, body].filter(Boolean).join("\n")]);
+      if (payload.change) {
+        setChange(payload.change || "");
+        setStatus(payload.exhausted ? `${attempt} As tentativas acabaram. A prova segue para a mudança de plano.` : "");
+      } else if (payload.error) {
+        setStatus(attempt);
+      }
     } catch {
       setLog((current) => [...current, "Não foi possível rodar."]);
     } finally {
@@ -172,23 +181,23 @@ function ProjectScreen() {
   }
 
   function loadDefense() {
-    if (defense.length || defenseLoad.current) return defenseLoad.current || Promise.resolve();
+    if (defense.length) return Promise.resolve();
+    if (defenseLoad.current) return defenseLoad.current;
+    setDefenseError("");
     const request = saveProject({ quizId, files, final: true })
       .then((payload) => {
-        if (payload.error) {
-          defenseLoad.current = null;
-          setStatus(payload.error || "Não foi possível montar a defesa.");
+        defenseLoad.current = null;
+        if (payload.error || !Array.isArray(payload.defense) || payload.defense.length === 0) {
+          setDefenseError("A defesa não veio. Tente de novo.");
           return;
         }
-        if (Array.isArray(payload.defense)) {
-          setDefense(payload.defense);
-          setDefenseStep(0);
-          setStatus("");
-        }
+        setDefense(payload.defense);
+        setDefenseStep(0);
+        setDefenseError("");
       })
       .catch(() => {
         defenseLoad.current = null;
-        setStatus("Não foi possível montar a defesa.");
+        setDefenseError("Não foi possível montar a defesa.");
       });
     defenseLoad.current = request;
     return request;
@@ -198,40 +207,6 @@ function ProjectScreen() {
     if (!quizId || !change || change === "O plano mudou.") return;
     void loadDefense();
   }, [quizId, change]);
-
-  async function deliver() {
-    setBusy(true);
-    try {
-      const payload = await saveProject({
-        quizId,
-        files,
-        final: Boolean(change) && change !== "O plano mudou.",
-      });
-      if (payload.error) {
-        setStatus(payload.error || "Não foi possível registrar.");
-        if (payload.output) {
-          setLog((current) => [...current, "$ testes ocultos", String(payload.output)]);
-        }
-        return;
-      }
-      if (!change) {
-        setChange(payload.change || "");
-        setStatus(payload.change ? "" : "O plano novo não chegou.");
-        return;
-      }
-      if (Array.isArray(payload.defense) && payload.defense.length) {
-        setDefense(payload.defense);
-        setDefenseStep(0);
-        setStatus("");
-        return;
-      }
-      setStatus("A defesa não veio. Tente de novo; o laboratório continua aqui.");
-    } catch {
-      setStatus("Não foi possível registrar.");
-    } finally {
-      setBusy(false);
-    }
-  }
 
   async function finishDefense() {
     const current = defense[defenseStep];
@@ -286,9 +261,14 @@ function ProjectScreen() {
         ]}
         accepted={defenseAccepted}
         pending={!defense.length}
-        error={status}
+        error={defenseError}
         loadingText="A defesa está sendo montada com o quiz, o debug e o laboratório."
         onAgree={() => setDefenseAccepted(true)}
+        onRetry={() => {
+          defenseLoad.current = null;
+          setDefenseError("");
+          void loadDefense();
+        }}
       />
     );
   }
@@ -377,7 +357,7 @@ function ProjectScreen() {
             <NoCopy className="bench-brief" as="aside">
               <p className="exam-card-kicker">O que entregar</p>
               <p className="bench-lead">
-                Escreva o código no campo escuro. Continuar dispara 3 testes ocultos na função. Print da resposta não passa. Um arquivo vazio não conta.
+                Escreva o código no campo escuro. Continuar dispara 3 testes ocultos na função, com 4 tentativas. Se não passar, a prova segue para a mudança de plano. Print da resposta não passa. Um arquivo vazio não conta.
               </p>
               {project.scenario && <p>{project.scenario}</p>}
               <p>{project.brief}</p>
@@ -505,7 +485,7 @@ function ProjectScreen() {
                     className="terminal-line"
                     onSubmit={(event) => {
                       event.preventDefault();
-                      runCommand();
+                      void runTests();
                     }}
                   >
                     <span>$</span>
@@ -516,7 +496,7 @@ function ProjectScreen() {
                       onChange={(event) => setCommand(event.target.value)}
                       disabled={running}
                     />
-                    <button type="submit" disabled={running || !command.trim()}>
+                    <button type="submit" disabled={running || busy || Boolean(change && change !== "O plano mudou.")}>
                       {running ? "..." : "Rodar"}
                     </button>
                   </form>
@@ -528,11 +508,13 @@ function ProjectScreen() {
                   type="button"
                   onClick={() => {
                     if (change && change !== "O plano mudou.") {
+                      setStatus("");
+                      setDefenseError("");
                       setDefenseGate(true);
                       void loadDefense();
                       return;
                     }
-                    void deliver();
+                    setStatus("Use Rodar. Cada execução conta uma das 4 tentativas.");
                   }}
                   disabled={busy}
                 >

@@ -56,13 +56,13 @@ def run_snippet(language: str, code: str) -> dict:
                 text=True,
                 encoding="utf-8",
                 errors="replace",
-                timeout=5,
+                timeout=2,
                 shell=False,
                 env=_safe_env(str(root)),
                 **_run_flags(),
             )
         except subprocess.TimeoutExpired:
-            return {"ok": False, "output": "Tempo esgotado. O código passou de 5 segundos."}
+            return {"ok": False, "output": "Tempo esgotado. O código passou de 2 segundos."}
         text = (result.stdout + (("\n" + result.stderr) if result.stderr else "")).strip()
         if not text and result.returncode == 0:
             text = "O programa terminou sem imprimir nada e sem erro. A saída pedida não apareceu."
@@ -76,7 +76,7 @@ def run_snippet(language: str, code: str) -> dict:
 def _command(kind: str, source: str, root: Path) -> list[str] | None:
     if kind == "python":
         (root / "main.py").write_text(source, encoding="utf-8")
-        return ["python", "main.py"]
+        return ["python", "-S", "-B", "main.py"]
     if kind == "javascript":
         if not shutil.which("node"):
             return None
@@ -100,7 +100,7 @@ def _command(kind: str, source: str, root: Path) -> list[str] | None:
             text=True,
             encoding="utf-8",
             errors="replace",
-            timeout=8,
+            timeout=4,
             env=_safe_env(str(root)),
             **_run_flags(),
         )
@@ -134,7 +134,7 @@ def _command(kind: str, source: str, root: Path) -> list[str] | None:
             text=True,
             encoding="utf-8",
             errors="replace",
-            timeout=15,
+            timeout=4,
             env=_safe_env(str(root)),
             **_run_flags(),
         )
@@ -581,7 +581,7 @@ def run_cases(language: str, code: str, function: str, tests: list, files: list 
             if not written:
                 (root / "candidate.py").write_text(code or "", encoding="utf-8")
             (root / "harness.py").write_text(_PY_HARNESS, encoding="utf-8")
-            command = ["python", "harness.py"]
+            command = ["python", "-S", "-B", "harness.py"]
         elif kind == "javascript":
             source = code or ""
             if (language or "").lower() in {"ts", "typescript"}:
@@ -607,13 +607,13 @@ def run_cases(language: str, code: str, function: str, tests: list, files: list 
                 text=True,
                 encoding="utf-8",
                 errors="replace",
-                timeout=6,
+                timeout=2,
                 shell=False,
                 env=_safe_env(str(root)),
                 **_run_flags(),
             )
         except subprocess.TimeoutExpired:
-            return {"ok": False, "passed": 0, "total": total, "output": "Tempo esgotado. Os testes passaram de 6 segundos."}
+            return {"ok": False, "passed": 0, "total": total, "output": "Tempo esgotado. Os testes passaram de 2 segundos."}
         text = (result.stdout + (("\n" + result.stderr) if result.stderr else "")).strip()
         passed = _passed_count(text, total)
         if not text:
