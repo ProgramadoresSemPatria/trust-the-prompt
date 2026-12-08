@@ -1,61 +1,110 @@
 # Trust the Prompt
 
-Prova técnica das trilhas **Full Stack**, **AI Engineer** e **Data Engineer**. A pessoa escolhe a trilha e as linguagens, responde um quiz, corrige cinco códigos, monta um mini laboratório com uma IA e defende o que escreveu.
+Prova técnica das trilhas **Full Stack**, **AI Engineer** e **Data Engineer**. A pessoa cria uma conta, escolhe a trilha e as linguagens, responde um quiz, corrige cinco códigos, monta um mini laboratório com uma IA e defende o que escreveu.
 
 Participantes do hackathon Bordeless 2026: Estevão Castanhar, Maria Porto, Gustavo Henrique.
 
-## O que já funciona
+## Como o sistema funciona
 
-1. **Quiz.** Uma chamada ao modelo gera 15 perguntas da trilha e das linguagens escolhidas, com alternativas e a resposta certa. Cada tentativa pede um conjunto novo.
-2. **Debug.** Outra chamada gera cinco códigos, um de cada vez na tela. Em cima de cada um ficam a tarefa, o retorno, a assinatura, um exemplo e as regras. A correção não vem pronta.
-3. **Laboratório.** A IA da prova só escreve a parte que a pessoa confirmou. O limite desta etapa é 5.000 tokens.
-4. **Mudança de plano.** O mesmo código continua na tela e o pedido muda.
-5. **Defesa.** Para cada função, a tela mostra o arquivo, o trecho e uma pergunta do tipo “por que assim e não de outro jeito”.
-6. **Conta e trilhas.** A API em `backend/src` cuida de identidade e do catálogo das trilhas. O site em `frontend` é a prova e a página inicial.
+Dois processos, um banco e um modelo.
 
-O material das três áreas está em `backend/assessment/corpus/`, um arquivo `.md` por trilha. Cada ideia é um bloco separado por linha em branco, para o corte do banco vetorial não partir a regra no meio.
+1. **Site** (`frontend/`, Next.js na porta 3000). Só desenha a tela. Login, prova, conta e perfil público chamam a API.
+2. **API** (`backend/`, FastAPI na porta 8000). Conta, JWT, trilhas, motor da prova, nota e certificado. O motor em `backend/assessment/` é importado pela API — não há um segundo servidor da prova.
+3. **Banco.** Em desenvolvimento local o padrão é SQLite (`backend/trust_the_prompt_dev.db`). Postgres entra quando `DATABASE_URL` aponta para ele. A sessão da prova em andamento fica à parte, em `backend/var/attempts.db`.
+4. **Modelo.** Quiz, debug, laboratório, defesa e nota passam pelo Grok (`GROK_API_KEY`, `grok-4` e, se falhar, `grok-3`).
+
+Fluxo da prova: `/entrar` → `/avaliacao` → quiz → debug → laboratório → defesa → `/prova/resultado`. A conta fica em `/conta`. O cartão público, se ligado, abre em `/u/{slug}`.
+
+Regras que valem hoje:
+
+- Um JWT de acesso (3 h) e um de refresh (7 dias). Sair ou trocar a senha sobe `token_version` e mata os tokens antigos.
+- Uma prova `in_progress` por pessoa. **Desistir** em `/conta` libera outra trilha e não conta os 7 dias de espera.
+- Debug: **Rodar** executa o arquivo. Só passa se o programa sair 0 **e** a stdout (sem o prefixo `código de saída`) for exatamente a saída esperada. Mudar o código depois de passar obriga a rodar de novo.
+- A nota dos 13 temas é gerada uma vez. O log do terminal do laboratório fica no servidor. A coluna “Escala” no resultado é referência visual, não média da turma.
+- Perfil público não mostra o e-mail de login. Sem consentimento de nome, o H1 vira “Candidato” e certificados com nome real saem da página.
 
 ## Como está organizado
 
 ```
-frontend/                 site Next.js
-backend/src/              API de identidade e trilhas
-backend/assessment/       prova: quiz, debug, laboratório, defesa
+frontend/                 Next.js (porta 3000)
+backend/src/              FastAPI: conta, trilhas, prova, certificado
+backend/assessment/       motor da prova (quiz, debug, lab, nota)
 backend/assessment/corpus textos das três trilhas
-backend/infra/            Postgres local
-backend/var/              sessões e banco da tentativa (não vai para o git)
+backend/infra/            Postgres local (Docker), se quiser
+backend/var/              SQLite da sessão da prova (não vai para o git)
 ```
 
-## Como rodar
+## Como rodar no Linux
 
-São dois processos. Os dois na raiz do repositório, em terminais separados.
+Python 3.12+, Node 20+ e dois terminais. Os comandos abaixo são da raiz do repositório.
 
-Site, em `frontend`:
+### 1. API
 
-```powershell
+```bash
+cd backend
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env
+```
+
+No `.env`, deixe `APP_ENV=development` e `DATABASE_URL=sqlite:///./trust_the_prompt_dev.db` para o primeiro boot. Coloque a chave do modelo no `.env` da raiz do repositório **ou** neste de `backend`:
+
+```bash
+GROK_API_KEY=xai-...
+```
+
+Suba a API:
+
+```bash
+source .venv/bin/activate
+uvicorn src.app.main:app --reload --port 8000
+```
+
+Health: http://localhost:8000/health  
+Swagger: http://localhost:8000/docs
+
+Tabelas (opcional no SQLite local; o boot ainda cria o que faltar):
+
+```bash
+source .venv/bin/activate
+alembic upgrade head
+```
+
+### 2. Site
+
+Em outro terminal:
+
+```bash
 cd frontend
 npm install
 npm run dev
 ```
 
-Abre em http://localhost:3000.
+Abre em http://localhost:3000. Entre em `/entrar`, depois comece a prova. O browser chama `http://localhost:8000` direto (CORS já libera essa origem). Se a API estiver em outro endereço:
 
-API de identidade e trilhas, em `backend`:
-
-```powershell
-cd backend
-Copy-Item .env.example .env
-.\.venv\Scripts\Activate.ps1
-uvicorn src.app.main:app --reload --port 8000
+```bash
+export NEXT_PUBLIC_API_URL=http://localhost:8000
+npm run dev
 ```
 
-Health em http://localhost:8000/health. Swagger em http://localhost:8000/docs.
+### Postgres (opcional)
 
-A prova não tem servidor próprio. O site chama `python cli.py` dentro de `backend/assessment`. A chave do modelo fica no `.env` da raiz, na variável `GROK_API_KEY`. O uso desconta do crédito da API do Grok, em console.x.ai.
-
-Testes da API:
-
-```powershell
-cd backend
-.\.venv\Scripts\pytest.exe -v
+```bash
+cd backend/infra
+docker compose up -d
 ```
+
+Ajuste `DATABASE_URL` no `.env` para o Postgres e rode `alembic upgrade head`.
+
+### Testes da API
+
+```bash
+cd backend
+source .venv/bin/activate
+pytest -v
+```
+
+Em produção (`APP_ENV` diferente de `development`) a API recusa o `JWT_SECRET_KEY` padrão. Troque por um segredo com pelo menos 32 caracteres.
+
+O uso do Grok desconta crédito em [console.x.ai](https://console.x.ai).

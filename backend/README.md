@@ -1,37 +1,26 @@
-A prova (quiz, debug, laboratório) fica em `assessment/` e sobe pelo site, não por este processo.
+# Trust the Prompt — API (FastAPI)
 
-# Trust the Prompt — Backend API (FastAPI + PostgreSQL)
+Login, trilhas, prova, nota e certificado. O motor em `assessment/` é importado por este processo.
 
-Backend modular da plataforma **Trust the Prompt** para avaliação técnica nas trilhas **Fullstack Engineer**, **Data Engineer** e **AI Engineer**.
+## Linux
 
-## Pré-requisitos
-- Python 3.12+ (testado em Python 3.14)
-- PostgreSQL 15+ (local, via Docker Compose em `infra/docker-compose.yml` ou gratuito na nuvem via [Neon](https://neon.tech) / [Supabase](https://supabase.com))
+Python 3.12+. Postgres 15+ é opcional (Docker em `infra/docker-compose.yml`, Neon ou Supabase). Sem Postgres, o SQLite do `.env.example` basta para desenvolver.
 
-## Como rodar localmente (PowerShell)
-
-```powershell
+```bash
 cd backend
-Copy-Item .env.example .env
-# Edite .env e informe sua DATABASE_URL do PostgreSQL (opcionalmente funciona com SQLite em dev local)
-.\.venv\Scripts\Activate.ps1
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env
 uvicorn src.app.main:app --reload --port 8000
 ```
 
-- Documentação interativa (Swagger UI): `http://localhost:8000/docs`
-- Healthcheck: `http://localhost:8000/health`
+- Swagger: `http://localhost:8000/docs`
+- Health: `http://localhost:8000/health`
 
-## Migrations (Alembic)
-
-```powershell
-cd backend
-.\.venv\Scripts\alembic.exe revision --autogenerate -m "descricao_da_mudanca"
-.\.venv\Scripts\alembic.exe upgrade head
+```bash
+alembic upgrade head
+pytest -v
 ```
 
-## Testes Automatizados
-
-```powershell
-cd backend
-.\.venv\Scripts\pytest.exe -v
-```
+A chave `GROK_API_KEY` fica no `.env` da raiz do repositório ou neste diretório. Fora de `development`, `JWT_SECRET_KEY` não pode ser o valor de exemplo.
