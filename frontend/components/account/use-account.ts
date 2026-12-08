@@ -19,7 +19,7 @@ import {
 } from "@/lib/api";
 import { accessToken, currentUser, loginUrl, saveProfile, saveSession, type Profile } from "@/lib/auth";
 import { examPath, rememberExam } from "@/lib/exam-session";
-import type { AccountAttempt } from "./account-format";
+import type { AccountAttempt, AccountFormFeedback } from "./account-format";
 
 type PublicCardDraft = {
   headline: string;
@@ -119,6 +119,8 @@ export function useAccount() {
   const [accountError, setAccountError] = useState("");
   const [historyError, setHistoryError] = useState("");
   const [status, setStatus] = useState("");
+  const [nameFeedback, setNameFeedback] = useState<AccountFormFeedback>(null);
+  const [passwordFeedback, setPasswordFeedback] = useState<AccountFormFeedback>(null);
   const [busy, setBusy] = useState<Partial<Record<BusyAction, boolean>>>({});
   const initialLoadRef = useRef<Promise<InitialLoad> | null>(null);
 
@@ -311,21 +313,50 @@ export function useAccount() {
   }, []);
 
   const saveName = useCallback(async () => {
-    if (!draft) return;
-    const payload = await runAction("name", () => updateMe(draft.fullName), "Não foi possível salvar o nome.");
-    if (!payload) return;
-    applyUser(payload as Profile);
-    setStatus("Nome atualizado.");
-  }, [applyUser, draft, runAction]);
+    if (!draft) return false;
+    setBusy((current) => ({ ...current, name: true }));
+    setNameFeedback(null);
+    setStatus("");
+    try {
+      const payload = await updateMe(draft.fullName);
+      const error = payloadError(payload);
+      if (error) {
+        setNameFeedback({ type: "error", message: error });
+        return false;
+      }
+      applyUser(payload as Profile);
+      setNameFeedback({ type: "success", message: "Dados atualizados." });
+      return true;
+    } catch (error) {
+      setNameFeedback({ type: "error", message: errorMessage(error, "Não foi possível salvar os dados.") });
+      return false;
+    } finally {
+      setBusy((current) => ({ ...current, name: false }));
+    }
+  }, [applyUser, draft]);
 
   const savePassword = useCallback(async (currentPassword: string, newPassword: string) => {
-    const payload = await runAction("password", () => updatePassword(currentPassword, newPassword), "Não foi possível atualizar a senha.");
-    if (!payload) return false;
-    const result = payload as { tokens?: { access_token: string; refresh_token: string } };
-    if (result.tokens) saveSession(result.tokens);
-    setStatus("Senha atualizada.");
-    return true;
-  }, [runAction]);
+    setBusy((current) => ({ ...current, password: true }));
+    setPasswordFeedback(null);
+    setStatus("");
+    try {
+      const payload = await updatePassword(currentPassword, newPassword);
+      const error = payloadError(payload);
+      if (error) {
+        setPasswordFeedback({ type: "error", message: error });
+        return false;
+      }
+      const result = payload as { tokens?: { access_token: string; refresh_token: string } };
+      if (result.tokens) saveSession(result.tokens);
+      setPasswordFeedback({ type: "success", message: "Senha atualizada." });
+      return true;
+    } catch (error) {
+      setPasswordFeedback({ type: "error", message: errorMessage(error, "Não foi possível atualizar a senha.") });
+      return false;
+    } finally {
+      setBusy((current) => ({ ...current, password: false }));
+    }
+  }, []);
 
   const savePublicProfile = useCallback(async () => {
     if (!draft) return;
@@ -464,6 +495,8 @@ export function useAccount() {
     accountError,
     historyError,
     status,
+    nameFeedback,
+    passwordFeedback,
     busy,
     setStatus,
     setFullName: (fullName: string) => setDraft((current) => current ? { ...current, fullName } : current),

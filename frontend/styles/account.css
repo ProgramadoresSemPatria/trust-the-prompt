@@ -41,8 +41,25 @@
 .account-v2-eyebrow { color: var(--muted-ink); }
 .account-v2-profile-section .account-v2-heading { margin-bottom: 0; }
 
-.account-v2-assessment,
-.account-v2-privacy {
+.account-edit-panel {
+  display: grid;
+  gap: 20px;
+  padding: clamp(20px, 3.5vw, 32px);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--cadeado-2);
+}
+.account-edit-panel[hidden] { display: none; }
+.account-edit-panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.account-edit-panel-heading h2 { margin: 4px 0 0; font-family: var(--serif); font-size: clamp(28px, 4vw, 38px); font-weight: 520; line-height: 1.05; }
+.account-edit-panel-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.account-edit-panel-grid .exam-card { align-content: start; }
+.account-edit-panel-grid label small { color: var(--muted); font-size: 12px; }
+.account-edit-feedback { margin: 12px 0 0; font-size: 13px; }
+.account-edit-feedback.is-success { color: var(--lanterna); }
+.account-edit-feedback.is-error { color: #ffb6a8; }
+
+.account-v2-assessment {
   padding: clamp(22px, 4vw, 36px);
   border: 1px solid var(--line);
   border-radius: 20px;
@@ -50,9 +67,7 @@
 }
 
 .account-v2-assessment-top,
-.account-v2-progress-copy,
-.account-v2-privacy-row,
-.account-v2-privacy-footer {
+.account-v2-progress-copy {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -158,27 +173,12 @@
 .account-v2-qr { display: grid; grid-template-columns: repeat(17, 8px); grid-auto-rows: 8px; padding: 10px; background: var(--pergaminho); }
 .account-v2-qr span.is-filled { background: var(--cadeado); }
 
-.account-v2-privacy { padding-bottom: 0; }
-.account-v2-privacy-notice { margin: 0 0 4px; color: var(--muted); font-size: 12px; }
-.account-v2-privacy-row { min-height: 82px; padding: 16px 0; border-bottom: 1px solid var(--line); }
-.account-v2-privacy-row > div { min-width: 0; }
-.account-v2-privacy-row strong { font-size: 14px; font-weight: 550; }
-.account-v2-privacy-row p { margin: 4px 0 0; color: var(--muted); font-size: 12px; }
-.account-v2-switch { display: flex; width: 44px; height: 24px; padding: 3px; flex: 0 0 auto; align-items: center; border: 1px solid var(--line); border-radius: 99px; background: var(--cadeado); cursor: pointer; }
-.account-v2-switch span { width: 16px; height: 16px; border-radius: 50%; background: var(--muted); transition: transform 0.18s ease, background 0.18s ease; }
-.account-v2-switch.is-on { justify-content: flex-end; border-color: var(--lanterna); background: var(--lanterna); }
-.account-v2-switch.is-on span { background: var(--cadeado); }
-.account-v2-privacy-footer { flex-wrap: wrap; padding: 20px 0; }
-.account-v2-privacy-footer > div:first-child { display: grid; gap: 5px; }
-.account-v2-privacy-footer strong { font-family: var(--mono); font-size: 11px; font-weight: 400; }
-.account-v2-privacy-footer .btn { font-size: 11px; }
-.account-v2-privacy-footer .btn:disabled { opacity: 0.52; cursor: not-allowed; }
-
 @media (max-width: 760px) {
   .account-v2-heading,
   .account-v2-competencies,
   .account-v2-certificate-layout { grid-template-columns: 1fr; }
   .account-v2-heading { align-items: start; gap: 12px; }
+  .account-edit-panel-grid { grid-template-columns: 1fr; }
   .account-v2-heading h2 { font-size: clamp(32px, 10vw, 44px); }
   .account-v2-competencies { padding: 14px; }
   .account-v2-insights { padding: 12px; }
@@ -189,7 +189,4 @@
   .account-v2-cert-meta > div,
   .account-v2-cert-meta > div:first-child,
   .account-v2-cert-meta > div:last-child { padding: 0; border: 0; }
-  .account-v2-privacy-footer { align-items: start; }
-  .account-v2-privacy-footer .account-v2-actions { flex-direction: column; align-items: stretch; }
-  .account-v2-privacy-footer .btn { white-space: normal; }
 }

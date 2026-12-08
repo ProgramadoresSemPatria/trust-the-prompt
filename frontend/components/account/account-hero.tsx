@@ -13,6 +13,8 @@ export function AccountHero({
   onAvatarUpload,
   onAvatarRemove,
   onCopyLink,
+  editPanelOpen,
+  onEditPanelToggle,
 }: {
   user: Profile;
   displayName: string;
@@ -21,6 +23,8 @@ export function AccountHero({
   onAvatarUpload: (file: File) => Promise<void>;
   onAvatarRemove: () => Promise<void>;
   onCopyLink: () => Promise<void>;
+  editPanelOpen: boolean;
+  onEditPanelToggle: () => void;
 }) {
   const joined = formatWhen(user.joined_at || user.created_at);
   const stats = user.stats;
@@ -46,8 +50,15 @@ export function AccountHero({
           </div>
           <div className="account-hero-actions">
             <a className="btn btn-line" href="/planos">Ver planos</a>
-            {published ? <a className="btn btn-line" href={`/u/${user.card?.slug}`}>Ver perfil</a> : null}
             <button className="btn btn-line" type="button" onClick={() => void onCopyLink()}>Copiar link</button>
+            <button
+              className="btn btn-line"
+              type="button"
+              aria-expanded={editPanelOpen}
+              aria-controls="account-edit-panel"
+              onClick={onEditPanelToggle}
+            >Alterar dados</button>
+            {published ? <a className="btn btn-line" href={`/u/${user.card?.slug}`}>Ver perfil</a> : null}
             {avatarUrl ? (
               <button className="btn btn-line" type="button" onClick={() => void onAvatarRemove()} disabled={avatarBusy}>
                 Remover foto

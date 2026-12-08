@@ -16,6 +16,11 @@ export type AccountAttempt = {
   certificate_id?: string | null;
 };
 
+export type AccountFormFeedback = {
+  type: "success" | "error";
+  message: string;
+} | null;
+
 export function formatWhen(value?: string | null) {
   if (!value) return "";
   const date = new Date(value);

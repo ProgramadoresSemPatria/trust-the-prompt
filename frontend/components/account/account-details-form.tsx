@@ -1,17 +1,21 @@
 "use client";
 
+import type { AccountFormFeedback } from "./account-format";
+
 export function AccountDetailsForm({
   name,
   email,
   busy,
+  feedback,
   onNameChange,
   onSave,
 }: {
   name: string;
   email: string;
   busy: boolean;
+  feedback: AccountFormFeedback;
   onNameChange: (name: string) => void;
-  onSave: () => Promise<void>;
+  onSave: () => Promise<boolean>;
 }) {
   return (
     <form className="exam-card" onSubmit={(event) => { event.preventDefault(); void onSave(); }}>
@@ -24,12 +28,14 @@ export function AccountDetailsForm({
       <label>
         E-mail de login
         <input value={email} readOnly />
+        <small>O e-mail de login não pode ser alterado por aqui.</small>
       </label>
       <div className="flow-actions">
         <button className="btn btn-primary" type="submit" disabled={busy}>
-          {busy ? "Salvando" : "Salvar nome"}
+          {busy ? "Salvando…" : "Salvar dados"}
         </button>
       </div>
+      {feedback ? <p className={`account-edit-feedback is-${feedback.type}`} role={feedback.type === "error" ? "alert" : "status"}>{feedback.message}</p> : null}
     </form>
   );
 }
