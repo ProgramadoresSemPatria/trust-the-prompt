@@ -895,55 +895,167 @@ def _defense_fallback(blocks: list[dict]) -> list:
                 "kind": "text",
                 "ask": f"Por que você fez {first} desse jeito, e não de um jeito mais curto que devolve direto?",
                 "file": block["file"],
-                "context": block["context"],
+                "snippet": block["context"] if _looks_like_code(block.get("context") or "") else "",
+                "prompt": "",
+                "marked": "",
                 "options": [],
             }
         )
     return questions
 
 
-def _defense_questions(meta: dict, files: list) -> tuple[list, int]:
-    blocks = _functions(files)
-    if not blocks:
+def _defense_dossier(sessions: dict, quiz_id: str, files: list) -> str:
+    parts = []
+    quiz = sessions.get(quiz_id) or []
+    state = sessions.get(quiz_id + ":state") or {}
+    answers = {str(item.get("id")): str(item.get("choice")) for item in (state.get("answers") or [])}
+    missed = []
+    for item in quiz:
+        if not isinstance(item, dict):
+            continue
+        picked = answers.get(str(item.get("id")), "")
+        choices = item.get("choices") or []
+        try:
+            chosen = choices[int(picked)]
+        except (ValueError, IndexError):
+            chosen = ""
+        right = str(picked).isdigit() and int(picked) == item.get("correct")
+        line = f"Pergunta: {item.get('question')}\nMarcou: {chosen or '(sem resposta)'}\nAcertou: {'sim' if right else 'não'}"
+        (missed if not right else parts).append(line)
+    if missed or parts:
+        shown = (missed + parts)[:8]
+        parts = ["## Quiz\n" + "\n\n".join(shown)]
+    debug = sessions.get(quiz_id + ":debug") or []
+    fixes = {str(item.get("id")): str(item.get("code") or "") for item in (sessions.get(quiz_id + ":fixes") or []) if isinstance(item, dict)}
+    debug_lines = []
+    for task in debug[:5]:
+        if not isinstance(task, dict):
+            continue
+        edited = fixes.get(str(task.get("id")), "")
+        debug_lines.append(
+            f"Tarefa: {task.get('ask')}\nCódigo original:\n{str(task.get('code') or '')[:500]}\nCódigo entregue:\n{edited[:500]}"
+        )
+    if debug_lines:
+        parts.append("## Debug\n" + "\n\n".join(debug_lines))
+    lab = []
+    for item in files:
+        if isinstance(item, dict) and str(item.get("code") or "").strip():
+            lab.append(f"Arquivo {item.get('name')}\n{str(item.get('code'))[:800]}")
+    brief = sessions.get(quiz_id + ":project-brief") or {}
+    if brief.get("brief"):
+        lab.insert(0, f"Pedido: {brief.get('brief')}\nMudança: {brief.get('change') or 'nenhuma'}")
+    if lab:
+        parts.append("## Laboratório\n" + "\n\n".join(lab))
+    return "\n\n".join(parts)
+
+
+def _looks_like_code(text: str) -> bool:
+    raw = str(text or "")
+    return bool(re.search(r"\b(def |function |class |import |const |let |return |SELECT |func )", raw)) or "{" in raw
+
+
+def _defense_cite(sessions: dict, quiz_id: str, files: list, source: str, item: dict) -> tuple[str, str, str]:
+    prompt = str(item.get("prompt") or "")
+    marked = str(item.get("marked") or "")
+    snippet = str(item.get("snippet") or item.get("context") or "")
+    kind = source.lower()
+    if "quiz" in kind:
+        quiz = sessions.get(quiz_id) or []
+        state = sessions.get(quiz_id + ":state") or {}
+        answers = {str(row.get("id")): str(row.get("choice")) for row in (state.get("answers") or []) if isinstance(row, dict)}
+        needle = (prompt or str(item.get("ask") or "")).lower()
+        picked = None
+        for row in quiz:
+            if not isinstance(row, dict):
+                continue
+            question = str(row.get("question") or "")
+            if question.lower()[:40] in needle or any(word in question.lower() for word in needle.split() if len(word) > 5):
+                picked = row
+                break
+        if picked is None and quiz:
+            picked = quiz[0]
+        if isinstance(picked, dict):
+            prompt = str(picked.get("question") or prompt)
+            choices = picked.get("choices") or []
+            try:
+                marked = str(choices[int(answers.get(str(picked.get("id")), "-1"))])
+            except (ValueError, IndexError, TypeError):
+                marked = marked or ""
+        snippet = ""
+        return prompt, marked, snippet
+    if not _looks_like_code(snippet):
+        snippet = ""
+        if "debug" in kind:
+            for task in sessions.get(quiz_id + ":debug") or []:
+                if isinstance(task, dict) and str(task.get("code") or "").strip():
+                    snippet = str(task.get("code"))[:700]
+                    break
+        if not snippet:
+            for file in files:
+                if isinstance(file, dict) and str(file.get("code") or "").strip():
+                    snippet = str(file.get("code"))[:700]
+                    break
+    return "", "", snippet[:1200]
+
+
+def _defense_stale(questions) -> bool:
+    if not isinstance(questions, list) or len(questions) < 6:
+        return True
+    first = questions[0] if isinstance(questions[0], dict) else {}
+    return not (first.get("prompt") or first.get("snippet") or first.get("marked"))
+
+
+def _defense_questions(sessions: dict, quiz_id: str, meta: dict, files: list) -> tuple[list, int]:
+    dossier = _defense_dossier(sessions, quiz_id, files)
+    if not dossier.strip():
         return [], 0
-    shown = "\n\n".join(f"[{index}] arquivo {block['file']}\n{block['context']}" for index, block in enumerate(blocks, start=1))
     prompt = (
-        "Cada bloco abaixo é uma função do código de quem fez a prova. "
+        f"Tentativa {uuid4().hex[:8]}. {_used_prompts(str(meta.get('userId') or ''), 'defense')} "
         f"A prova é de {meta.get('label') or meta.get('area') or 'uma trilha'}. "
-        f"{_used_prompts(str(meta.get('userId') or ''), 'defense')} Para cada bloco, escreva UMA pergunta aberta de defesa. "
-        "A pergunta compara a escolha que está escrita com uma alternativa concreta: por que usou isso e não a outra forma. "
-        "A outra forma tem de ser plausível para esse trecho (outra validação, outro retorno, outro nome, outra estrutura). "
-        "Não invente função que não está no bloco. Não faça múltipla escolha. A pessoa vai escrever a defesa. "
-        'Devolva JSON {"questions":[{"id":"1","ask":"Por que você checou item e lançou ValueError, e não devolveu um erro no dicionário?"}]}.'
-        f"\n\n{shown}"
+        f"Escreva {DEFENSE_COUNT} perguntas abertas de defesa. "
+        "Leia o quiz, o debug e o laboratório juntos. Não fique só no último arquivo. "
+        "Pelo menos duas perguntas vêm do quiz (o que a pessoa marcou e por quê, sobretudo onde errou). "
+        "Pelo menos duas vêm do debug (o que ela mudou no código, ou o que deixou igual). "
+        "Pelo menos duas vêm do laboratório (o que ela escreveu, o que faltou, e a mudança de plano). "
+        "Cada pergunta cita um trecho real do dossiê. "
+        "Para Quiz, prompt é o enunciado original e marked é o que a pessoa marcou. Não analise, não dê gabarito. "
+        "Para Debug ou Laboratório, snippet é um pedaço real de código (10 a 25 linhas), não um resumo. "
+        "Não faça múltipla escolha. "
+        'JSON {"questions":[{"id":"1","source":"Quiz","prompt":"enunciado","marked":"o que marcou","snippet":"","ask":"pergunta"}]}. '
+        f"source é Quiz, Debug ou Laboratório.\n\n{dossier}"
     )
     try:
         data, tokens = gemini(prompt, attempts=1)
     except RuntimeError:
         data, tokens = {}, 0
     raw = [item for item in (data.get("questions") or []) if isinstance(item, dict) and item.get("ask")]
-    if len(raw) < len(blocks):
-        return _defense_fallback(blocks), tokens
     questions = []
-    for index, block in enumerate(blocks):
+    for index, item in enumerate(raw[:DEFENSE_COUNT]):
+        source = str(item.get("source") or "Prova")
+        prompt, marked, snippet = _defense_cite(sessions, quiz_id, files, source, item)
         questions.append(
             {
                 "id": str(index + 1),
                 "kind": "text",
-                "ask": str(raw[index]["ask"]),
-                "file": block["file"],
-                "context": block["context"],
+                "ask": str(item["ask"]),
+                "file": source,
+                "prompt": prompt,
+                "marked": marked,
+                "snippet": snippet,
                 "options": [],
             }
         )
+    if len(questions) < 6:
+        blocks = _functions(files) or [{"file": "Prova", "context": dossier[:800]}]
+        return _defense_fallback(blocks), tokens
     return questions, tokens
 
 
 def run_project_save(body: dict) -> dict:
     quiz_id = str(body.get("quizId") or "")
     sessions = load_sessions()
-    if quiz_id + ":fixes" not in sessions:
-        return {"error": "Termine o debug antes de entregar o mini projeto"}
+    if quiz_id + ":project-brief" not in sessions and quiz_id + ":debug" not in sessions:
+        return {"error": "Abra o mini projeto antes de continuar."}
     files = [item for item in (body.get("files") or []) if isinstance(item, dict) and str(item.get("code") or "").strip()]
     if not files and str(body.get("code") or "").strip():
         files = [{"name": "main.py", "code": body.get("code")}]
@@ -963,13 +1075,8 @@ def run_project_save(body: dict) -> dict:
         return {"saved": True, "change": brief["change"]}
     questions = brief.get("defense")
     spent = 0
-    fresh = _functions(files)
-    if (
-        not isinstance(questions, list)
-        or len(questions) != len(fresh)
-        or any(item.get("kind") != "text" or not str(item.get("context") or "").strip() for item in questions if isinstance(item, dict))
-    ):
-        questions, spent = _defense_questions(meta, files)
+    if _defense_stale(questions):
+        questions, spent = _defense_questions(sessions, quiz_id, meta, files)
         brief["defense"] = questions
         brief["tokens"] = int(brief.get("tokens") or 0) + spent
         sessions[quiz_id + ":project-brief"] = brief
