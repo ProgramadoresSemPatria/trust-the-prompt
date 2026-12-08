@@ -1,19 +1,27 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { API_BASE, PROFILE_EVENT, accessToken, currentUser, loginUrl, logout, type Profile } from "@/lib/auth";
+
+const DEFAULT_AVATAR = "/images/brand/avatar-default.svg";
 
 export function AccountBar({ compact = false }: { compact?: boolean }) {
   const [user, setUser] = useState<Profile | null>(null);
   const [ready, setReady] = useState(false);
   const [avatar, setAvatar] = useState("");
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    let alive = true;
+    let objectUrl = "";
     function sync() {
       const next = currentUser();
       setUser(next);
       setReady(true);
       if (!next?.card?.has_avatar) {
+        if (objectUrl) URL.revokeObjectURL(objectUrl);
+        objectUrl = "";
         setAvatar("");
         return;
       }
@@ -24,17 +32,38 @@ export function AccountBar({ compact = false }: { compact?: boolean }) {
       })
         .then((response) => (response.ok ? response.blob() : null))
         .then((blob) => {
-          if (blob) setAvatar(URL.createObjectURL(blob));
+          if (!alive || !blob) return;
+          if (objectUrl) URL.revokeObjectURL(objectUrl);
+          objectUrl = URL.createObjectURL(blob);
+          setAvatar(objectUrl);
         });
     }
     sync();
     window.addEventListener(PROFILE_EVENT, sync);
     window.addEventListener("storage", sync);
     return () => {
+      alive = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
       window.removeEventListener(PROFILE_EVENT, sync);
       window.removeEventListener("storage", sync);
     };
   }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    function onPointer(event: MouseEvent) {
+      if (box.current && !box.current.contains(event.target as Node)) setOpen(false);
+    }
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") setOpen(false);
+    }
+    document.addEventListener("mousedown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onPointer);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
 
   if (!ready) return <span className="account-bar" />;
 
@@ -49,6 +78,7 @@ export function AccountBar({ compact = false }: { compact?: boolean }) {
   const first = user.full_name.trim().split(/\s+/)[0] || user.full_name;
 
   function confirmLogout() {
+    setOpen(false);
     const inExam = window.location.pathname.startsWith("/prova");
     const message = inExam
       ? "Sair agora fecha a sessão. A prova em andamento continua na conta, mas você precisa entrar de novo para retomar."
@@ -58,13 +88,28 @@ export function AccountBar({ compact = false }: { compact?: boolean }) {
   }
 
   return (
-    <div className="account-bar">
-      {avatar ? <img className="account-bar-photo" src={avatar} alt="" /> : null}
-      <span>{first}</span>
-      <a href="/conta">Conta</a>
-      <button type="button" onClick={confirmLogout}>
-        Sair
+    <div className={`account-bar${compact ? " is-compact" : ""}`} ref={box}>
+      <button
+        type="button"
+        className="account-avatar"
+        aria-expanded={open}
+        aria-haspopup="menu"
+        aria-label={first ? `Conta de ${first}` : "Conta"}
+        onClick={() => setOpen((value) => !value)}
+      >
+        <img src={avatar || DEFAULT_AVATAR} alt="" />
       </button>
+      {open ? (
+        <div className="account-menu" role="menu">
+          <p className="account-menu-name">{first}</p>
+          <a href="/conta" role="menuitem" onClick={() => setOpen(false)}>
+            Conta
+          </a>
+          <button type="button" role="menuitem" onClick={confirmLogout}>
+            Sair
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }
