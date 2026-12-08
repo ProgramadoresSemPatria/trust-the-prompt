@@ -209,6 +209,9 @@ function ProjectScreen() {
       });
       if (payload.error) {
         setStatus(payload.error || "Não foi possível registrar.");
+        if (payload.output) {
+          setLog((current) => [...current, "$ testes ocultos", String(payload.output)]);
+        }
         return;
       }
       if (!change) {
@@ -374,7 +377,7 @@ function ProjectScreen() {
             <NoCopy className="bench-brief" as="aside">
               <p className="exam-card-kicker">O que entregar</p>
               <p className="bench-lead">
-                Escreva o código no campo escuro. Peça ajuda na faixa de baixo se quiser. Rode no terminal antes de seguir. Um arquivo vazio não conta.
+                Escreva o código no campo escuro. Continuar dispara 3 testes ocultos na função. Print da resposta não passa. Um arquivo vazio não conta.
               </p>
               {project.scenario && <p>{project.scenario}</p>}
               <p>{project.brief}</p>

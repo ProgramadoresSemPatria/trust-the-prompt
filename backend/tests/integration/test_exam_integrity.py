@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from src.modules.assessments.domain.models import Assessment
 from src.modules.assessments.engine import run_score
-from main import _code_hash, _stdout_matches, abandon_exam
+from main import _code_hash, _score_in_pt, _stdout_matches, abandon_exam, run_debug_check, run_fixes, run_project_save
 
 
 def _register(client: TestClient, email: str) -> tuple[dict, dict]:
@@ -85,3 +85,165 @@ def test_abandon_clears_open_attempt(client: TestClient, db_session: Session) ->
     listed = client.get("/api/v1/assessments", headers=headers)
     assert listed.json()["attempts"][0]["status"] == "abandoned"
     assert abandon_exam({"quizId": "abandonquiz01"})["ok"] is True
+
+
+def test_debug_three_tries_then_skip(tmp_path: Path, monkeypatch) -> None:
+    import attempt_db
+    import runner
+
+    monkeypatch.setattr(attempt_db, "DB", tmp_path / "tries.db")
+    monkeypatch.setattr(
+        runner,
+        "run_cases",
+        lambda *args, **kwargs: {"ok": False, "output": "0/3 testes passaram.", "passed": 0, "total": 3},
+    )
+    quiz = "tryquiz0000001"
+    attempt_db.save_session_map(
+        {
+            f"{quiz}:meta": {"token": "secret", "userId": "user-1"},
+            f"{quiz}:state": {"languages": ["Python"]},
+            f"{quiz}:debug": [{"id": "t1", "language": "python", "expect": "certo"}],
+        },
+        quiz,
+    )
+    body = {"quizId": quiz, "token": "secret", "userId": "user-1", "taskId": "t1", "code": "print(1)"}
+    first = run_debug_check(body)
+    assert first["ok"] is False
+    assert first["triesLeft"] == 2
+    second = run_debug_check(body)
+    assert second["triesLeft"] == 1
+    third = run_debug_check(body)
+    assert third["exhausted"] is True
+    assert third["limit"] == "Você atingiu o limite de tentativas nesse código"
+    fourth = run_debug_check(body)
+    assert fourth["exhausted"] is True
+    saved = run_fixes({**body, "fixes": [{"id": "t1", "code": "print(1)"}]})
+    assert saved.get("saved") is True
+
+
+def test_debug_print_does_not_pass_hidden_tests(tmp_path: Path, monkeypatch) -> None:
+    import attempt_db
+
+    monkeypatch.setattr(attempt_db, "DB", tmp_path / "hidden.db")
+    quiz = "hiddenquiz0001"
+    attempt_db.save_session_map(
+        {
+            f"{quiz}:meta": {"token": "secret", "userId": "user-1"},
+            f"{quiz}:state": {"languages": ["Python"]},
+            f"{quiz}:debug": [
+                {
+                    "id": "t1",
+                    "language": "python",
+                    "signature": "def contar_caracteres(texto: str) -> dict",
+                    "example": '"aabb" → {"a": 2, "b": 2}',
+                    "tests": [
+                        {"args": ["aabb"], "expected": {"a": 2, "b": 2}},
+                        {"args": [""], "expected": {}},
+                        {"args": ["aba"], "expected": {"a": 2, "b": 1}},
+                    ],
+                }
+            ],
+        },
+        quiz,
+    )
+    body = {"quizId": quiz, "token": "secret", "userId": "user-1", "taskId": "t1"}
+    cheat = run_debug_check({**body, "code": 'print("contagem: {\'a\': 2, \'b\': 2}")'})
+    assert cheat["ok"] is False
+    assert int(cheat.get("passedTests") or 0) == 0
+    hardcoded = run_debug_check({**body, "code": "def contar_caracteres(texto):\n    return {'a': 2, 'b': 2}\n"})
+    assert hardcoded["ok"] is False
+    real = run_debug_check(
+        {
+            **body,
+            "code": (
+                "def contar_caracteres(texto):\n"
+                "    out = {}\n"
+                "    for ch in texto:\n"
+                "        out[ch] = out.get(ch, 0) + 1\n"
+                "    return out\n"
+            ),
+        }
+    )
+    assert real["ok"] is True
+    assert real["passedTests"] == 3
+
+
+def test_lab_print_does_not_pass_hidden_tests(tmp_path: Path, monkeypatch) -> None:
+    import attempt_db
+
+    monkeypatch.setattr(attempt_db, "DB", tmp_path / "labhide.db")
+    quiz = "labhide0000001"
+    attempt_db.save_session_map(
+        {
+            f"{quiz}:meta": {"token": "secret", "userId": "user-1", "area": "ai-engineer"},
+            f"{quiz}:state": {"languages": ["Python"]},
+            f"{quiz}:project-brief": {
+                "title": "Estoque",
+                "brief": "Crie os arquivos",
+                "pieces": [
+                    {
+                        "name": "Produto",
+                        "file": "produto.py",
+                        "function": "criar_produto",
+                        "variables": ["nome", "quantidade"],
+                        "must": "devolve um dicionário",
+                    }
+                ],
+                "acceptance": [
+                    "criar_produto sem quantidade devolve erro",
+                    "criar_produto com nome e quantidade devolve os dois",
+                ],
+            },
+        },
+        quiz,
+    )
+    body = {"quizId": quiz, "token": "secret", "userId": "user-1"}
+    cheat = run_project_save(
+        {**body, "files": [{"name": "produto.py", "code": "print({'nome': 'arroz', 'quantidade': 10})"}]}
+    )
+    assert cheat.get("ok") is False
+    assert "testes" in str(cheat.get("error") or "").lower()
+    real = run_project_save(
+        {
+            **body,
+            "files": [
+                {
+                    "name": "produto.py",
+                    "code": (
+                        "def criar_produto(nome, quantidade=None):\n"
+                        "    if quantidade is None:\n"
+                        "        raise ValueError('quantidade obrigatoria')\n"
+                        "    return {'nome': nome, 'quantidade': quantidade}\n"
+                    ),
+                }
+            ],
+        }
+    )
+    assert real.get("saved") is True
+    assert real.get("passedTests") == 3
+
+
+def test_score_english_is_rewritten_to_portuguese() -> None:
+    cleaned = _score_in_pt(
+        {
+            "areas": [{"name": "Depuração", "score": 32}],
+            "average": 32,
+            "level": "Júnior",
+            "message": "Your persistence shines through every section. Keep that fire burning bright!",
+            "next": "Focus on expanding coverage across all themes in future attempts.",
+            "strengths": [
+                "Delivered cleaner list comprehension in debug for doubling even numbers",
+                "Handled empty source refusal in laboratorio after plan change",
+                "Raised ValueError for missing quantity in produto.py",
+            ],
+            "weaknesses": [
+                "Zero evidence in Arquitetura, Modelagem de dados, Testes, Performance and Uso de IA",
+                "No chat turns with IA reducing opportunities for iterative improvement",
+            ],
+        }
+    )
+    assert "Your persistence" not in cleaned["message"]
+    assert "Focus on expanding" not in cleaned["next"]
+    assert all("Delivered" not in item for item in cleaned["strengths"])
+    assert all("Zero evidence" not in item for item in cleaned["weaknesses"])
+    assert "não desistiu" in cleaned["strengths"][0].lower() or "desistiu" in " ".join(cleaned["strengths"]).lower()

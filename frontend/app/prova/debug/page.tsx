@@ -23,6 +23,15 @@ type Task = {
   rules?: string[];
 };
 
+const TRY_LIMIT = 3;
+
+function formatRunMs(ms: number) {
+  const value = Math.max(0, Math.round(ms));
+  if (value < 1000) return `${value} ms`;
+  const seconds = value / 1000;
+  return `${seconds.toFixed(seconds < 10 ? 1 : 0).replace(".", ",")} s`;
+}
+
 function runHint(task: Task): string {
   const name = task.filename || "main.py";
   const lang = (task.language || "").toLowerCase();
@@ -52,7 +61,9 @@ function DebugScreen() {
   const [lastOk, setLastOk] = useState(false);
   const [passedCode, setPassedCode] = useState("");
   const [accepted, setAccepted] = useState(false);
-  const [card, setCard] = useState<{ ok: boolean; seconds: number; output: string } | null>(null);
+  const [card, setCard] = useState<{ ok: boolean; ms: number; output: string; exhausted?: boolean; passedTests?: number; totalTests?: number } | null>(null);
+  const [tries, setTries] = useState<Record<string, number>>({});
+  const [skipped, setSkipped] = useState<string[]>([]);
   const started = useRef(Date.now());
 
   useEffect(() => {
@@ -87,6 +98,9 @@ function DebugScreen() {
         }
         savedDrafts = state?.debugDrafts || {};
         savedStep = state?.debugStep || 0;
+        const savedTries = state?.debugTries && typeof state.debugTries === "object" ? state.debugTries : {};
+        setTries(savedTries);
+        setSkipped(Array.isArray(state?.debugSkipped) ? state.debugSkipped.map(String) : []);
         return loadDebug(quizId);
       })
       .then((payload) => {
@@ -121,10 +135,20 @@ function DebugScreen() {
 
   useEffect(() => {
     started.current = Date.now();
-    setCard(null);
     setOutput("");
     setLastOk(false);
     setPassedCode("");
+    const current = tasks[step];
+    if (current && skipped.includes(current.id)) {
+      setCard({
+        ok: false,
+        exhausted: true,
+        ms: 0,
+        output: "Você atingiu o limite de tentativas nesse código",
+      });
+      return;
+    }
+    setCard(null);
   }, [step]);
 
   useEffect(() => {
@@ -154,11 +178,23 @@ function DebugScreen() {
     }
   }
 
+  function rememberTries(payload: { tries?: number; skipped?: string[]; taskId?: string }) {
+    if (task && payload.tries != null) {
+      setTries((current) => ({ ...current, [task.id]: Number(payload.tries) }));
+    }
+    if (Array.isArray(payload.skipped)) setSkipped(payload.skipped.map(String));
+  }
+
   async function runFile() {
     if (!task || running || busy) return false;
+    if (skipped.includes(task.id) || (tries[task.id] || 0) >= TRY_LIMIT) {
+      setCard({ ok: false, exhausted: true, ms: 0, output: output || "Você atingiu o limite de tentativas nesse código" });
+      return false;
+    }
     setRunning(true);
     setStatus("");
     setLastOk(false);
+    const began = Date.now();
     try {
       const payload = await runDebug({
         quizId,
@@ -166,19 +202,33 @@ function DebugScreen() {
         language: task.language,
         code: drafts[task.id] ?? "",
       });
-      const text = payload.output || payload.error || "(sem saída)";
-      const ok = Boolean(payload.ok) && !payload.error;
+      const exhausted = Boolean(payload.exhausted);
+      const text = payload.output || payload.error || payload.limit || "(sem saída)";
+      const ok = Boolean(payload.ok) && !payload.error && !exhausted;
+      const ms = Number(payload.ms);
+      rememberTries(payload);
       setOutput(text);
       setLastOk(ok);
       setPassedCode(ok ? (drafts[task.id] ?? "") : "");
-      if (ok) {
-        setCard({ ok: true, seconds: Math.max(1, Math.round((Date.now() - started.current) / 1000)), output: text });
+      setCard({
+        ok,
+        exhausted,
+        ms: Number.isFinite(ms) ? ms : Date.now() - began,
+        output: text,
+        passedTests: Number(payload.passedTests || 0),
+        totalTests: Number(payload.totalTests || 3),
+      });
+      if (!ok && !exhausted) {
+        const left = payload.triesLeft != null ? Number(payload.triesLeft) : Math.max(0, TRY_LIMIT - Number(payload.tries || 0));
+        setStatus(left === 1 ? "Última tentativa neste código." : `Os testes ocultos ainda falham. Restam ${left} tentativas.`);
       }
       return ok;
     } catch {
-      setOutput("Não foi possível rodar o código.");
+      const text = "Não foi possível rodar o código.";
+      setOutput(text);
       setLastOk(false);
       setPassedCode("");
+      setCard({ ok: false, ms: Date.now() - began, output: text });
       return false;
     } finally {
       setRunning(false);
@@ -186,16 +236,16 @@ function DebugScreen() {
   }
 
   async function submitOrNext() {
-    if (lastOk) {
+    if (lastOk || card?.exhausted || (task && skipped.includes(task.id))) {
       goNext();
       return;
     }
-    const ok = await runFile();
-    if (!ok) setStatus("A saída ainda não bate com o exemplo. Corrija e rode de novo.");
+    await runFile();
   }
 
   function goNext() {
-    if (task && (drafts[task.id] ?? "") !== passedCode) {
+    const skippedNow = Boolean(card?.exhausted) || Boolean(task && skipped.includes(task.id));
+    if (!skippedNow && task && (drafts[task.id] ?? "") !== passedCode) {
       setCard(null);
       setLastOk(false);
       setPassedCode("");
@@ -212,6 +262,9 @@ function DebugScreen() {
 
   const task = tasks[step];
   const waiting = !task;
+  const used = task ? tries[task.id] || 0 : 0;
+  const taskSkipped = Boolean(task && (skipped.includes(task.id) || card?.exhausted));
+  const triesLeft = Math.max(0, TRY_LIMIT - used);
 
   if (!accepted || waiting) {
     return (
@@ -224,9 +277,9 @@ function DebugScreen() {
           "Cinco códigos, nas linguagens que você escolheu. Um por vez.",
           "O erro não é de sintaxe. O programa roda e o resultado mente.",
           "Em cima do editor está o contrato: o que a função faz, o que devolve e um exemplo.",
-          "Compare a saída com o exemplo. O bug está na regra, no limite ou no caso vazio.",
-          "Rodar executa o arquivo no terminal. Compare a saída com o exemplo.",
-          "Próximo só segue se a saída bater com o exemplo do contrato.",
+          "Três testes ocultos chamam a função. Print da resposta não passa.",
+          "A função precisa da lógica. Retorno fixo ou copiar o exemplo não basta.",
+          "Cada código tem três tentativas. Se não passar, segue para o próximo.",
           "Quando você segue, o código anterior fica para trás. Não dá para voltar nele.",
         ]}
         accepted={accepted}
@@ -255,7 +308,7 @@ function DebugScreen() {
       <div className="wrap debug-wrap">
         <p className="kicker">Debug {`${step + 1} de ${tasks.length}`}</p>
         <h1>Ache o erro.</h1>
-        <p className="lead">Um código por vez. Rodar executa no terminal. Só passa se a saída bater com o exemplo.</p>
+        <p className="lead">Um código por vez. Três testes ocultos. Se a saída não bater, segue para o próximo.</p>
         {status ? <p className="status">{status}</p> : null}
         {task && !done && (
           <div className="debug-board">
@@ -282,12 +335,10 @@ function DebugScreen() {
                     <dd>{task.example}</dd>
                   </div>
                 )}
-                {task.expect && (
-                  <div>
-                    <dt>Saída esperada</dt>
-                    <dd className="debug-expect">{task.expect}</dd>
-                  </div>
-                )}
+                <div>
+                  <dt>Verificação</dt>
+                  <dd>3 testes ocultos na função. Print não passa.</dd>
+                </div>
               </dl>
               {(task.rules || []).length > 0 && (
                 <ul className="debug-rules">
@@ -301,6 +352,9 @@ function DebugScreen() {
               <div className="debug-ide">
                 <div className="ide-bar">
                   <span>{task.filename}</span>
+                  <span className="debug-tries">
+                    {taskSkipped ? "Sem tentativas" : used === 0 ? "3 tentativas" : `${triesLeft} restante${triesLeft === 1 ? "" : "s"}`}
+                  </span>
                   <span>{task.language}</span>
                 </div>
                 <textarea
@@ -315,7 +369,7 @@ function DebugScreen() {
                   onKeyDown={(event) => {
                     if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
                       event.preventDefault();
-                      void runFile();
+                      if (!taskSkipped) void runFile();
                     }
                   }}
                 />
@@ -330,7 +384,7 @@ function DebugScreen() {
                     }}
                   >
                     <span>$ {runHint(task)}</span>
-                    <button type="submit" disabled={busy || running}>
+                    <button type="submit" disabled={busy || running || taskSkipped}>
                       {running ? "..." : "Rodar"}
                     </button>
                   </form>
@@ -338,22 +392,52 @@ function DebugScreen() {
               </div>
               <div className="flow-actions">
                 <button className="btn btn-primary" type="button" onClick={() => void submitOrNext()} disabled={busy || running}>
-                  {running ? "Rodando..." : lastOk ? (step >= tasks.length - 1 ? "Seguir para o mini projeto" : "Próximo") : "Rodar e seguir"} <span aria-hidden="true">→</span>
+                  {running
+                    ? "Rodando..."
+                    : lastOk || taskSkipped
+                      ? step >= tasks.length - 1
+                        ? "Seguir para o mini projeto"
+                        : "Próximo"
+                      : "Rodar e seguir"} <span aria-hidden="true">→</span>
                 </button>
               </div>
             </section>
           </div>
         )}
-        {card?.ok && (
-          <div className="debug-veil">
-            <div className="debug-result is-ok">
-              <p className="exam-card-kicker">Passou</p>
-              <h2>{`Parabéns. Você fez em ${card.seconds} segundos.`}</h2>
-              <pre>{card.output}</pre>
+        {card && (
+          <div
+            className="debug-veil"
+            onClick={() => {
+              if (!card.ok && !card.exhausted) setCard(null);
+            }}
+          >
+            <div
+              className={`debug-result ${card.ok ? "is-ok" : card.exhausted ? "is-limit" : "is-bad"}`}
+              onClick={(event) => event.stopPropagation()}
+            >
+              <p className="exam-card-kicker">{card.ok ? "Passou" : card.exhausted ? "Limite" : "Deu erro"}</p>
+              <h2>
+                {card.ok
+                  ? "Os 3 testes passaram."
+                  : card.exhausted
+                    ? "Você atingiu o limite de tentativas nesse código"
+                    : "Os testes ocultos não passaram."}
+              </h2>
+              <p className="debug-result-time">
+                {card.ok ? "3/3" : `${card.passedTests ?? 0}/${card.totalTests ?? 3}`} testes
+                {card.ms ? ` · ${formatRunMs(card.ms)}` : ""}
+              </p>
+              {card.output ? <pre>{card.output}</pre> : null}
               <div className="flow-actions">
-                <button className="btn btn-primary" type="button" onClick={goNext} disabled={busy}>
-                  {step >= tasks.length - 1 ? "Seguir para o mini projeto" : "Próximo código"} <span aria-hidden="true">→</span>
-                </button>
+                {card.ok || card.exhausted ? (
+                  <button className="btn btn-primary" type="button" onClick={goNext} disabled={busy}>
+                    {step >= tasks.length - 1 ? "Seguir para o mini projeto" : "Próximo código"} <span aria-hidden="true">→</span>
+                  </button>
+                ) : (
+                  <button className="btn btn-primary" type="button" onClick={() => setCard(null)}>
+                    Corrigir de novo
+                  </button>
+                )}
               </div>
             </div>
           </div>

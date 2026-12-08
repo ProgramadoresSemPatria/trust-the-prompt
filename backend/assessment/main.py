@@ -27,6 +27,7 @@ MODEL = MODELS[0]
 # Assistente da fase 3. Hoje é o mesmo modelo da prova. Trocar só esta linha quando for outra IA.
 HELPER_MODEL = MODEL
 HELPER_TOKEN_LIMIT = 7_000
+DEBUG_TRY_LIMIT = 3
 _RATE: dict[str, list[float]] = {}
 _QUIZ_LOCKS: dict[str, threading.Lock] = {}
 _QUIZ_LOCKS_GUARD = threading.Lock()
@@ -523,6 +524,9 @@ def run_progress(body: dict) -> dict:
         "answers": answers,
         "debugDrafts": sessions.get(quiz_id + ":debug-drafts") or {},
         "debugPassed": sessions.get(quiz_id + ":debug-passed") or [],
+        "debugTries": sessions.get(quiz_id + ":debug-tries") or {},
+        "debugSkipped": sessions.get(quiz_id + ":debug-skipped") or [],
+        "debugTryLimit": DEBUG_TRY_LIMIT,
         "debugStep": int(sessions.get(quiz_id + ":debug-step") or 0),
         "files": brief.get("files") or [],
         "chat": brief.get("chat") or [],
@@ -598,6 +602,7 @@ def _debug_plan(languages: list[str]) -> list[str]:
 
 def _debug_payload(tasks: list) -> dict:
     return {
+        "hiddenTests": 3,
         "tasks": [
             {
                 "id": task["id"],
@@ -609,7 +614,6 @@ def _debug_payload(tasks: list) -> dict:
                 "signature": task.get("signature", ""),
                 "returns": task.get("returns", ""),
                 "example": task.get("example", ""),
-                "expect": task.get("expect", ""),
                 "rules": task.get("rules") or [],
             }
             for task in tasks
@@ -632,8 +636,11 @@ def _build_debug(meta: dict, languages: list[str]) -> tuple[list, int]:
         "O contrato fica em campos separados, curtos, em português. "
         "ask é UMA frase: só o que a função faz. Sem exemplo e sem dizer o retorno. "
         "returns é UMA frase: o tipo e a forma exata da volta. "
-        "example é uma linha: entrada → saída esperada. "
-        "expect é EXATAMENTE o texto que o programa imprime na saída padrão quando o bug está corrigido, sem aspas extras. "
+        "example é uma linha pública: entrada → retorno esperado. A pessoa vê só esse exemplo. "
+        "A função DEVE devolver o valor (return). Print da resposta não passa. "
+        "tests tem EXATAMENTE 3 casos ocultos {args, expected}. args é a lista de argumentos da função. "
+        "expected é o retorno, não o texto impresso. O primeiro caso pode repetir o exemplo. "
+        "Os outros dois são diferentes: vazio, limite ou outro valor. A pessoa não vê os testes. "
         "rules são 3 regras curtas: caso vazio, o que não pode mudar, e um limite. "
         "signature é a função com os parâmetros. "
         "SQL: ask diz a consulta, returns diz as colunas, example é uma linha de resultado. "
@@ -641,7 +648,9 @@ def _build_debug(meta: dict, languages: list[str]) -> tuple[list, int]:
         "Não use cerca de código. Não escreva nada fora do JSON. "
         'Devolva JSON {"tasks":[{"id":"1","language":"python","filename":"arquivo.py",'
         '"signature":"def nome(arg: tipo) -> tipo","ask":"o que faz","returns":"o que volta",'
-        '"example":"[1, 2] → [1, 3]","expect":"saída correta","rules":["regra","regra","regra"],"code":"código"}]}.\n'
+        '"example":"[1, 2] → [1, 3]","tests":[{"args":[[1,2]],"expected":[1,3]},'
+        '{"args":[[]],"expected":[]},{"args":[[2]],"expected":[3]}],'
+        '"rules":["regra","regra","regra"],"code":"código"}]}.\n'
         f"Ordem:\n{listed}",
         attempts=1,
         temperature=0.4,
@@ -659,8 +668,7 @@ def _build_debug(meta: dict, languages: list[str]) -> tuple[list, int]:
                 "signature": str(item.get("signature") or ""),
                 "returns": str(item.get("returns") or ""),
                 "example": str(item.get("example") or ""),
-                "expect": str(item.get("expect") or "").strip()
-                or (str(item.get("example") or "").split("→")[-1].strip() if "→" in str(item.get("example") or "") else ""),
+                "tests": _tests_of(item, str(item.get("signature") or ""), str(item.get("example") or "")),
                 "rules": [str(rule) for rule in (item.get("rules") or []) if str(rule).strip()][:4],
                 "symptom": "",
                 "code": str(item.get("code") or ""),
@@ -692,6 +700,60 @@ def run_debug(body: dict) -> dict:
         sessions[quiz_id + ":debug"] = tasks
         save_sessions(sessions, quiz_id)
         return _debug_payload(tasks)
+
+
+def _literal_value(text: str):
+    raw = str(text or "").strip()
+    if not raw:
+        return ""
+    for parser in (json.loads,):
+        try:
+            return parser(raw)
+        except (TypeError, ValueError, json.JSONDecodeError):
+            pass
+    try:
+        import ast
+
+        return ast.literal_eval(raw)
+    except (ValueError, SyntaxError):
+        return raw.strip("'\"")
+
+
+def _parse_example(example: str, signature: str) -> dict | None:
+    text = str(example or "").replace("→", "->")
+    if "->" not in text:
+        return None
+    left, right = text.split("->", 1)
+    incoming = _literal_value(left)
+    expected = _literal_value(right)
+    params = 1
+    match = re.search(r"\((.*)\)", signature or "")
+    if match:
+        inner = [part for part in match.group(1).split(",") if part.strip() and part.strip() != "*"]
+        params = max(1, len(inner))
+    if params <= 1:
+        args = [incoming]
+    elif isinstance(incoming, list):
+        args = incoming
+    else:
+        args = [incoming]
+    return {"args": args, "expected": expected}
+
+
+def _tests_of(task: dict, signature: str = "", example: str = "") -> list[dict]:
+    from runner import normalize_tests
+
+    tests = normalize_tests(task.get("tests") if isinstance(task, dict) else None)
+    parsed = _parse_example(example or (task.get("example") if isinstance(task, dict) else "") or "", signature or (task.get("signature") if isinstance(task, dict) else "") or "")
+    if parsed and not any(item.get("args") == parsed["args"] for item in tests):
+        tests.insert(0, parsed)
+    return tests[:3]
+
+
+def _function_of(task: dict) -> str:
+    from runner import function_name
+
+    return function_name(str(task.get("signature") or ""), str(task.get("language") or ""))
 
 
 def _expect_of(task: dict) -> str:
@@ -727,6 +789,39 @@ def _passed_map(raw) -> dict[str, str]:
     return {}
 
 
+def _tries_map(raw) -> dict[str, int]:
+    if not isinstance(raw, dict):
+        return {}
+    tries = {}
+    for key, value in raw.items():
+        try:
+            tries[str(key)] = max(0, int(value))
+        except (TypeError, ValueError):
+            continue
+    return tries
+
+
+def _id_list(raw) -> list[str]:
+    if isinstance(raw, list):
+        return [str(item) for item in raw if item]
+    if isinstance(raw, dict):
+        return [str(key) for key, value in raw.items() if value]
+    return []
+
+
+def _debug_limit_payload(output: str, tries: int, skipped: list[str]) -> dict:
+    return {
+        "ok": False,
+        "exhausted": True,
+        "tries": tries,
+        "triesLeft": 0,
+        "triesLimit": DEBUG_TRY_LIMIT,
+        "skipped": skipped,
+        "output": output[:4000],
+        "limit": "Você atingiu o limite de tentativas nesse código",
+    }
+
+
 def run_debug_check(body: dict) -> dict:
     guarded = _guard(body, "debug")
     if isinstance(guarded, dict) and guarded.get("error"):
@@ -737,28 +832,71 @@ def run_debug_check(body: dict) -> dict:
     task = next((item for item in tasks if str(item.get("id")) == task_id), None)
     if not task:
         return {"error": "Esse código não está na prova."}
-    from runner import run_code
+
+    tries = _tries_map(sessions.get(quiz_id + ":debug-tries"))
+    skipped = _id_list(sessions.get(quiz_id + ":debug-skipped"))
+    passed = _passed_map(sessions.get(quiz_id + ":debug-passed"))
+    used = tries.get(task_id, 0)
+    if task_id in skipped or (used >= DEBUG_TRY_LIMIT and task_id not in passed):
+        if task_id not in skipped:
+            skipped.append(task_id)
+            sessions[quiz_id + ":debug-skipped"] = skipped
+            save_sessions(sessions, quiz_id)
+        return _debug_limit_payload("Você atingiu o limite de tentativas nesse código", used, skipped)
+
+    from runner import function_name, run_cases
 
     code = str(body.get("code") or "")
-    result = run_code({"language": task.get("language"), "code": code})
+    language = str(task.get("language") or "python")
+    name = _function_of(task) or function_name(code, language)
+    tests = _tests_of(task, str(task.get("signature") or ""), str(task.get("example") or ""))
+    started = time.perf_counter()
+    result = run_cases(language, code, name, tests)
+    ms = max(0, int((time.perf_counter() - started) * 1000))
+    passed_n = int(result.get("passed") or 0)
+    total_n = int(result.get("total") or 3) or 3
     output = str(result.get("output") or "")
-    expect = _expect_of(task)
-    ran = bool(result.get("ok"))
-    matched = ran and _stdout_matches(output, expect)
-    if ran and expect and not matched:
-        output = f"{output}\n\nO programa rodou, mas a saída não bate com o esperado: {expect}"
-    ok = matched
+    if not output:
+        output = f"{passed_n}/{total_n} testes passaram."
+    ok = bool(result.get("ok")) and passed_n == total_n
     drafts = sessions.get(quiz_id + ":debug-drafts") or {}
     drafts[task_id] = code
     sessions[quiz_id + ":debug-drafts"] = drafts
-    passed = _passed_map(sessions.get(quiz_id + ":debug-passed"))
+    if task_id not in passed:
+        used += 1
+        tries[task_id] = used
+        sessions[quiz_id + ":debug-tries"] = tries
     if ok:
         passed[task_id] = _code_hash(code)
+        skipped = [item for item in skipped if item != task_id]
     else:
         passed.pop(task_id, None)
+        if used >= DEBUG_TRY_LIMIT and task_id not in skipped:
+            skipped.append(task_id)
     sessions[quiz_id + ":debug-passed"] = passed
+    sessions[quiz_id + ":debug-skipped"] = skipped
     save_sessions(sessions, quiz_id)
-    return {"ok": ok, "output": output[:4000], "passed": list(passed), "hash": passed.get(task_id, "")}
+    if not ok and used >= DEBUG_TRY_LIMIT:
+        payload = _debug_limit_payload(output, used, skipped)
+        payload["ms"] = ms
+        payload["passed"] = list(passed)
+        payload["passedTests"] = passed_n
+        payload["totalTests"] = total_n
+        return payload
+    return {
+        "ok": ok,
+        "output": output[:4000],
+        "passed": list(passed),
+        "passedTests": passed_n,
+        "totalTests": total_n,
+        "hash": passed.get(task_id, ""),
+        "ms": ms,
+        "tries": used,
+        "triesLeft": 0 if ok else max(0, DEBUG_TRY_LIMIT - used),
+        "triesLimit": DEBUG_TRY_LIMIT,
+        "exhausted": False,
+        "skipped": skipped,
+    }
 
 
 def _project_view(project: dict, meta: dict) -> dict:
@@ -771,6 +909,7 @@ def _project_view(project: dict, meta: dict) -> dict:
         "brief": project.get("brief") or "",
         "pieces": project.get("pieces") or [],
         "acceptance": project.get("acceptance") or [],
+        "hiddenTests": 3,
         "chat": project.get("chat") or [],
         "files": project.get("files") or [],
         "tokens": min(int(project.get("tokens") or 0), HELPER_TOKEN_LIMIT),
@@ -786,15 +925,18 @@ def run_fixes(body: dict) -> dict:
     sessions, quiz_id, _meta = guarded
     tasks = sessions.get(quiz_id + ":debug") or []
     passed = _passed_map(sessions.get(quiz_id + ":debug-passed"))
+    skipped = set(_id_list(sessions.get(quiz_id + ":debug-skipped")))
     needed = {str(item.get("id")) for item in tasks if isinstance(item, dict)}
-    if needed - set(passed):
-        return {"error": "Passe em todos os códigos do debug antes de seguir."}
+    if needed - (set(passed) | skipped):
+        return {"error": "Termine os códigos do debug antes de seguir."}
     fixes = body.get("fixes") or []
     submitted = {str(item.get("id")): str(item.get("code") or "") for item in fixes if isinstance(item, dict)}
     for task in tasks:
         if not isinstance(task, dict):
             continue
         task_id = str(task.get("id"))
+        if task_id in skipped:
+            continue
         expected = passed.get(task_id) or ""
         if not expected or _code_hash(submitted.get(task_id, "")) != expected:
             return {"error": "Rode de novo o código que passou. O arquivo mudou."}
@@ -841,10 +983,18 @@ def run_project(body: dict) -> dict:
         f"Linguagens permitidas: {languages}. "
         "Não entregue código. O pedido tem de ser fechado: cada peça diz o arquivo, a função e as variáveis, com esses nomes exatos. "
         "Não use sinônimos. acceptance cita a função e o que ela devolve. "
+        "tests tem EXATAMENTE 3 casos ocultos. A pessoa não vê. args são os argumentos da função. "
+        "expected é o retorno. Se o caso deve explodir, use raises com o nome da exceção (ValueError). "
+        "Print da resposta ou devolver só o exemplo não passa. A função precisa da lógica. "
         'Devolva JSON {"title":"título curto","scenario":"uma frase","brief":"Crie os arquivos abaixo com estes nomes.",'
         '"pieces":[{"name":"Entrada","file":"entrada.py","function":"criar_pedido","variables":["cliente","item"],'
         '"must":"devolve um dicionário com as chaves cliente e item"}],'
-        '"acceptance":["criar_pedido sem item devolve erro","criar_pedido com cliente e item devolve os dois"]}.',
+        '"acceptance":["criar_pedido sem item devolve erro","criar_pedido com cliente e item devolve os dois"],'
+        '"tests":[{"file":"entrada.py","function":"criar_pedido","args":["ana","pão"],'
+        '"expected":{"cliente":"ana","item":"pão"}},'
+        '{"file":"entrada.py","function":"criar_pedido","args":["joão","leite"],'
+        '"expected":{"cliente":"joão","item":"leite"}},'
+        '{"file":"entrada.py","function":"criar_pedido","args":["ana"],"raises":"ValueError"}]}.',
         attempts=1,
     )
     pieces = []
@@ -868,6 +1018,7 @@ def run_project(body: dict) -> dict:
         "brief": str(data.get("brief") or ""),
         "pieces": pieces,
         "acceptance": [str(item) for item in (data.get("acceptance") or [])][:3],
+        "tests": _lab_tests_of({"tests": data.get("tests"), "pieces": pieces, "acceptance": data.get("acceptance")}),
         "chat": [],
     }
     if not project["brief"]:
@@ -1062,6 +1213,57 @@ def run_project_chat(body: dict) -> dict:
         "tokens": project["tokens"],
         "tokenLimit": HELPER_TOKEN_LIMIT,
     }
+
+
+def _sample_args(variables: list, variant: int = 0) -> list:
+    args = []
+    for name in variables:
+        key = str(name or "").lower()
+        if any(token in key for token in ("qtd", "quant", "count", "num", "idade", "preco", "preço", "valor")):
+            args.append(10 if variant == 0 else 3)
+        elif any(token in key for token in ("flag", "ativo", "ok")):
+            args.append(variant == 0)
+        else:
+            args.append("arroz" if variant == 0 else "feijao")
+    return args
+
+
+def _lab_tests_of(brief: dict) -> list[dict]:
+    from runner import function_name, normalize_tests
+
+    tests = normalize_tests(brief.get("tests") if isinstance(brief, dict) else None)
+    if len(tests) >= 3:
+        return tests[:3]
+    pieces = brief.get("pieces") if isinstance(brief, dict) else []
+    acceptance = " ".join(str(item) for item in (brief.get("acceptance") or []))
+    for piece in pieces or []:
+        if not isinstance(piece, dict):
+            continue
+        name = function_name(str(piece.get("function") or ""))
+        file = str(piece.get("file") or "")
+        variables = [str(item) for item in (piece.get("variables") or []) if item][:4]
+        if not name:
+            continue
+        first = _sample_args(variables, 0)
+        second = _sample_args(variables, 1)
+        expected_first = {var: first[index] for index, var in enumerate(variables) if index < len(first)}
+        expected_second = {var: second[index] for index, var in enumerate(variables) if index < len(second)}
+        tests.append({"file": file, "function": name, "args": first, "expected": expected_first})
+        tests.append({"file": file, "function": name, "args": second, "expected": expected_second})
+        if len(variables) >= 2 and re.search(r"erro|error|valueerror|obrigat", acceptance, re.I):
+            tests.append({"file": file, "function": name, "args": first[:-1], "raises": "ValueError", "expected": None})
+        if len(tests) >= 3:
+            break
+    return tests[:3]
+
+
+def _lab_language(files: list, pieces: list) -> str:
+    names = [str(item.get("name") or "") for item in files if isinstance(item, dict)]
+    names += [str(item.get("file") or "") for item in pieces if isinstance(item, dict)]
+    blob = " ".join(names).lower()
+    if any(blob.endswith(ext) or ext in blob for ext in (".js", ".ts")):
+        return "javascript"
+    return "python"
 
 
 def _spell_piece(piece: dict, index: int) -> dict:
@@ -1304,15 +1506,34 @@ def run_project_save(body: dict) -> dict:
     brief = sessions.get(quiz_id + ":project-brief") or {}
     meta = sessions.get(quiz_id + ":meta") or {}
     area = str(meta.get("area") or "")
+    tests = _lab_tests_of(brief)
+    brief["tests"] = tests
+    brief["files"] = files
+    from runner import run_file_cases
+
+    report = run_file_cases(files, tests, _lab_language(files, brief.get("pieces") or []))
+    passed_n = int(report.get("passed") or 0)
+    total_n = int(report.get("total") or 3) or 3
+    brief["lab_passed"] = passed_n
+    brief["lab_total"] = total_n
     if not body.get("final"):
+        if passed_n < total_n:
+            sessions[quiz_id + ":project-brief"] = brief
+            save_sessions(sessions, quiz_id)
+            return {
+                "error": f"{passed_n}/{total_n} testes passaram. Corrija a lógica. Print da resposta não conta.",
+                "ok": False,
+                "passedTests": passed_n,
+                "totalTests": total_n,
+                "output": str(report.get("output") or "")[:4000],
+            }
         if not brief.get("change"):
             brief["change"] = _plan_change(area, brief.get("pieces") or [])
-        brief["files"] = files
         sessions[quiz_id + ":project-brief"] = brief
         sessions[quiz_id + ":project"] = {"files": files, "title": brief.get("title"), "stage": "3.1"}
         save_sessions(sessions, quiz_id)
         sync_attempt(sessions, quiz_id, str(body.get("userId") or ""))
-        return {"saved": True, "change": brief["change"]}
+        return {"saved": True, "change": brief["change"], "passedTests": passed_n, "totalTests": total_n}
     questions = brief.get("defense")
     spent = 0
     if _defense_stale(questions):
@@ -1351,6 +1572,42 @@ def _fold(text: str) -> str:
     return "".join(ch for ch in str(text or "").lower() if ch.isalnum() or ch.isspace())
 
 
+_ENGLISH = re.compile(
+    r"\b(your|you|the|this|that|with|from|only|shows|shown|delivered|handled|raised|compared|"
+    r"executed|argued|completed|zero|evidence|terminal|limited|defense|security|handling|"
+    r"persistence|shines|through|every|section|effort|commitment|keep|fire|burning|bright|"
+    r"cleaner|comprehension|debug|doubling|empty|source|refusal|after|plan|change|"
+    r"missing|quantity|outputs|examples|multiple|tasks|functional|chat|turns|"
+    r"reducing|opportunities|iterative|improvement|just|lines|execution|repetitive|"
+    r"without|deeper|technical|justification|characters|showing|minimal|scope|"
+    r"implemented|despite|added|late|rather|than|initial|design|real|keep|"
+    r"focus|expanding|coverage|across|all|themes|future|attempts|through)\b",
+    re.I,
+)
+_PT_MARK = re.compile(
+    r"[ãõáéíóúçÃÕÁÉÍÓÚÇ]|você|não|para |com |que |uma |isso|ficou|prova|tema|desist",
+    re.I,
+)
+
+
+def _looks_english(text: str) -> bool:
+    sample = text or ""
+    hits = len(_ENGLISH.findall(sample))
+    if hits >= 2 and not _PT_MARK.search(sample):
+        return True
+    if hits >= 5:
+        return True
+    return False
+
+
+def _pt_lines(items: list, fallbacks: list) -> list:
+    kept = [item for item in items if item and not _looks_english(item)]
+    if len(kept) >= 4:
+        return kept[:10]
+    merged = kept + [item for item in fallbacks if item]
+    return merged[: max(6, min(10, len(merged) or 6))]
+
+
 def _pick_score(name: str, found: dict) -> int | None:
     key = _fold(name)
     if key in found:
@@ -1377,14 +1634,16 @@ def _evaluate(sessions: dict, quiz_id: str, picks: list, log: list) -> dict:
     quiz_total = int(state.get("total") or 15) or 15
     files = brief.get("files") or []
     code_chars = sum(len(str(item.get("code") or "")) for item in files if isinstance(item, dict))
-    blob = "\n".join(str(item.get("code") or "") for item in files if isinstance(item, dict))
-    piece_names = [
-        str(item.get("function") or "")
-        for item in (brief.get("pieces") or [])
-        if isinstance(item, dict) and item.get("function")
-    ]
-    lab_hits = sum(1 for name in piece_names if name and name in blob)
-    lab_score = round(100 * lab_hits / len(piece_names)) if piece_names else (40 if code_chars else 0)
+    tests = _lab_tests_of(brief)
+    lab_passed = int(brief.get("lab_passed") or 0)
+    lab_total = int(brief.get("lab_total") or 0)
+    if tests and files:
+        from runner import run_file_cases
+
+        report = run_file_cases(files, tests, _lab_language(files, brief.get("pieces") or []))
+        lab_passed = int(report.get("passed") or 0)
+        lab_total = int(report.get("total") or len(tests) or 3) or 3
+    lab_score = round(100 * lab_passed / lab_total) if lab_total else (0 if not code_chars else 10)
     chat_turns = len(brief.get("chat") or [])
     log_lines = len([line for line in (log or []) if str(line).strip()])
     defense_chars = sum(len(str(item.get("text") or item.get("option") or "")) for item in picks if isinstance(item, dict))
@@ -1411,7 +1670,7 @@ def _evaluate(sessions: dict, quiz_id: str, picks: list, log: list) -> dict:
         "Use o que existe: quiz, debug, laboratório, terminal, chat da IA e defesa. "
         "Uma parte vazia não zera as outras. "
         f"Quiz: {quiz_correct} de {quiz_total} acertos. Isso pesa em Conhecimento geral. "
-        f"Laboratório: {code_chars} caracteres de código. "
+        f"Laboratório: {lab_passed} de {lab_total or 3} testes ocultos; {code_chars} caracteres de código. "
         f"Chat da IA: {chat_turns} turnos. "
         f"Terminal: {log_lines} linhas. "
         f"Defesa: {defense_chars} caracteres de resposta. "
@@ -1421,8 +1680,10 @@ def _evaluate(sessions: dict, quiz_id: str, picks: list, log: list) -> dict:
         "Só dê 0 no tema quando não houver evidência nenhuma daquele tema. "
         "Não dê 100 por ter participado. "
         "Temas: " + ", ".join(themes) + ". "
-        "Devolva 6 a 8 strengths e 8 a 10 weaknesses, específicos. "
-        "message: 2 a 4 frases emocionantes, sem conselho técnico. "
+        "Escreva strengths, weaknesses, next e message SOMENTE em português do Brasil. "
+        "Nenhuma frase em inglês. Sem words like delivered, handled, persistence, evidence. "
+        "Devolva 6 a 8 strengths e 8 a 10 weaknesses, específicos, em português. "
+        "message: 2 a 4 frases emocionantes em português, sem conselho técnico. "
         'JSON {"areas":[{"name":"Arquitetura","score":0}],"strengths":["..."],"weaknesses":["..."],"next":"...","message":"..."}. '
         "O name de cada área tem que ser exatamente um dos 13 temas.\n\n"
         f"Trilha: {meta.get('label') or meta.get('area')}\n"
@@ -1452,30 +1713,52 @@ def _evaluate(sessions: dict, quiz_id: str, picks: list, log: list) -> dict:
             score = terminal_score if score is None else round(0.5 * terminal_score + 0.5 * score)
         elif name in ("Arquitetura", "Código e legibilidade"):
             score = lab_score if score is None else round(0.4 * lab_score + 0.6 * score)
+        elif name == "Testes":
+            score = lab_score if score is None else round(0.6 * lab_score + 0.4 * score)
         elif name in ("Uso de IA", "Comunicação técnica"):
             score = 0 if score is None else min(score, 90)
         areas.append({"name": name, "score": 0 if score is None else score})
-    strengths = [str(item).strip() for item in (data.get("strengths") or []) if str(item).strip()]
-    if not strengths:
-        strengths = [
+    strengths = _pt_lines(
+        [str(item).strip() for item in (data.get("strengths") or []) if str(item).strip()],
+        [
             "Você não desistiu. Levou a prova até o fim.",
             "Ficou na cadeira quando o pedido mudou.",
             "Respondeu a defesa em vez de abandonar.",
             "Abriu cada fase até o resultado.",
             "Persistência: isso já é um ponto.",
             "Presença: você estava aqui o tempo inteiro.",
-        ]
-    weaknesses = [str(item).strip() for item in (data.get("weaknesses") or []) if str(item).strip()]
-    if not weaknesses:
-        weaknesses = [
+            "Entregou código nas fases de debug e laboratório.",
+            "Completou as perguntas da defesa.",
+        ],
+    )
+    weaknesses = _pt_lines(
+        [str(item).strip() for item in (data.get("weaknesses") or []) if str(item).strip()],
+        [
             f"{item['name']} ficou em {item['score']}: o material entregue não sustenta esse tema."
             for item in areas
-            if item["score"] <= 10
+            if item["score"] <= 20
         ][:10]
-    suggestion = str(data.get("next") or "").strip() or "Refaça um fluxo pequeno de ponta a ponta: contrato, validação, erro e um teste."
+        or [
+            "Pouca evidência em testes e modelagem de dados.",
+            "O laboratório ficou curto diante do pedido.",
+            "A defesa repetiu a mesma ideia sem aprofundar.",
+            "O uso de IA foi baixo demais para iterar.",
+            "A cobertura dos temas ficou desigual.",
+            "Faltou validar o código com a lógica da função, não com print.",
+            "O terminal teve pouca execução de verdade.",
+            "Temas como arquitetura e performance quase não apareceram.",
+        ],
+    )
+    suggestion = str(data.get("next") or "").strip()
+    if not suggestion or _looks_english(suggestion):
+        suggestion = "Refaça um fluxo pequeno de ponta a ponta: contrato, validação, erro e um teste."
     average = round(sum(item["score"] for item in areas) / len(areas))
     message = str(data.get("message") or "").strip()
-    if not message or any(word in message.lower() for word in ("praticar", "estudar", "exercício", "exercicio", "fundamento")):
+    if (
+        not message
+        or _looks_english(message)
+        or any(word in message.lower() for word in ("praticar", "estudar", "exercício", "exercicio", "fundamento"))
+    ):
         if average <= 10:
             message = "Você sentou e terminou. Pouca gente faz isso. O começo dói, mas você não saiu. Isso já é coragem."
         elif average <= 55:
@@ -1497,6 +1780,67 @@ def _evaluate(sessions: dict, quiz_id: str, picks: list, log: list) -> dict:
     }
 
 
+def _score_in_pt(score: dict) -> dict:
+    if not isinstance(score, dict):
+        return score
+    areas = score.get("areas") or []
+    average = int(score.get("average") or 0)
+    if average <= 10:
+        message = "Você sentou e terminou. Pouca gente faz isso. O começo dói, mas você não saiu. Isso já é coragem."
+    elif average <= 55:
+        message = "Tem alguém do outro lado da tela que não largou. Isso vale. O resto se constrói em cima de quem ficou."
+    elif average <= 85:
+        message = "Você já tem chão. Não trata isso como teto. O que veio até aqui prova que dá para ir mais longe."
+    elif average <= 95:
+        message = "Olha o que você fez. Isso não é sorte. É trabalho. Segura esse orgulho e continua."
+    else:
+        message = "Isso é raro. Você puxou o nível e ainda chegou inteiro. Parabéns. O time precisa de gente assim."
+    current = str(score.get("message") or "").strip()
+    if current and not _looks_english(current) and not any(
+        word in current.lower() for word in ("praticar", "estudar", "exercício", "exercicio", "fundamento")
+    ):
+        message = current
+    next_line = str(score.get("next") or "").strip()
+    if not next_line or _looks_english(next_line):
+        next_line = "Refaça um fluxo pequeno de ponta a ponta: contrato, validação, erro e um teste."
+    weak_fallback = [
+        f"{item.get('name')} ficou em {item.get('score')}: o material entregue não sustenta esse tema."
+        for item in areas
+        if isinstance(item, dict) and int(item.get("score") or 0) <= 20
+    ] or [
+        "Pouca evidência em testes e modelagem de dados.",
+        "O laboratório ficou curto diante do pedido.",
+        "A defesa repetiu a mesma ideia sem aprofundar.",
+        "O uso de IA foi baixo demais para iterar.",
+        "A cobertura dos temas ficou desigual.",
+        "Faltou validar o código com a lógica da função, não com print.",
+        "O terminal teve pouca execução de verdade.",
+        "Temas como arquitetura e performance quase não apareceram.",
+    ]
+    return {
+        **score,
+        "strengths": _pt_lines(
+            [str(item).strip() for item in (score.get("strengths") or []) if str(item).strip()],
+            [
+                "Você não desistiu. Levou a prova até o fim.",
+                "Ficou na cadeira quando o pedido mudou.",
+                "Respondeu a defesa em vez de abandonar.",
+                "Abriu cada fase até o resultado.",
+                "Persistência: isso já é um ponto.",
+                "Presença: você estava aqui o tempo inteiro.",
+                "Entregou código nas fases de debug e laboratório.",
+                "Completou as perguntas da defesa.",
+            ],
+        )[:8],
+        "weaknesses": _pt_lines(
+            [str(item).strip() for item in (score.get("weaknesses") or []) if str(item).strip()],
+            weak_fallback,
+        )[:10],
+        "next": next_line,
+        "message": message,
+    }
+
+
 def run_score(body: dict) -> dict:
     guarded = _guard(body, "defense")
     if isinstance(guarded, dict) and guarded.get("error"):
@@ -1504,7 +1848,11 @@ def run_score(body: dict) -> dict:
     sessions, quiz_id, meta = guarded
     stored = sessions.get(quiz_id + ":score")
     if isinstance(stored, dict) and stored.get("areas"):
-        return stored
+        cleaned = _score_in_pt(stored)
+        if json.dumps(cleaned, sort_keys=True, ensure_ascii=False) != json.dumps(stored, sort_keys=True, ensure_ascii=False):
+            sessions[quiz_id + ":score"] = cleaned
+            save_sessions(sessions, quiz_id)
+        return cleaned
     if not body.get("generate"):
         return {"error": "A nota ainda não foi fechada."}
     if not _rate_ok(f"score:{quiz_id}", 3, 120):

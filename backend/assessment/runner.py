@@ -1,5 +1,7 @@
 """Executa o código do debug num diretório temporário, com limite de tempo."""
 
+import ast
+import json
 import os
 import re
 import shutil
@@ -52,6 +54,8 @@ def run_snippet(language: str, code: str) -> dict:
                 cwd=root,
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=5,
                 shell=False,
                 env=_safe_env(str(root)),
@@ -94,6 +98,8 @@ def _command(kind: str, source: str, root: Path) -> list[str] | None:
             cwd=root,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=8,
             env=_safe_env(str(root)),
             **_run_flags(),
@@ -126,6 +132,8 @@ def _command(kind: str, source: str, root: Path) -> list[str] | None:
             cwd=root,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=15,
             env=_safe_env(str(root)),
             **_run_flags(),
@@ -170,6 +178,8 @@ def run_files(body: dict) -> dict:
                 cwd=root,
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=8,
                 shell=False,
                 env=_safe_env(str(root)),
@@ -209,3 +219,428 @@ def run_code(body: dict) -> dict:
         return {"ok": False, "output": str(error)[:4000]}
     except subprocess.TimeoutExpired:
         return {"ok": False, "output": "Tempo esgotado ao compilar."}
+
+
+def function_name(signature: str, language: str = "") -> str:
+    del language
+    text = str(signature or "").strip()
+    if re.fullmatch(r"[A-Za-z_]\w*", text):
+        return text
+    for pattern in (
+        r"def\s+([A-Za-z_]\w*)",
+        r"function\s+([A-Za-z_]\w*)",
+        r"(?:const|let|var)\s+([A-Za-z_]\w*)\s*=",
+        r"(?:func|fn)\s+([A-Za-z_]\w*)",
+        r"(?:public|private|static)[\w\s<>,\[\]]+\s+([A-Za-z_]\w*)\s*\(",
+    ):
+        match = re.search(pattern, text)
+        if match:
+            return match.group(1)
+    match = re.search(r"([A-Za-z_]\w*)\s*\(", text)
+    return match.group(1) if match else ""
+
+
+def normalize_tests(raw) -> list[dict]:
+    tests = []
+    for item in raw or []:
+        if not isinstance(item, dict) or "expected" not in item and not item.get("raises"):
+            continue
+        args = item.get("args")
+        if args is None:
+            args = []
+        if not isinstance(args, list):
+            args = [args]
+        tests.append(
+            {
+                "file": str(item.get("file") or ""),
+                "function": str(item.get("function") or ""),
+                "args": args,
+                "expected": item.get("expected"),
+                "raises": str(item.get("raises") or "").strip(),
+            }
+        )
+        if len(tests) == 3:
+            break
+    return tests
+
+
+def inspect_candidate(code: str, language: str, name: str) -> str:
+    """Mensagem de erro se print/retorno fixo, senão string vazia."""
+    source = code or ""
+    kind = (language or "").strip().lower()
+    if not name:
+        return "A assinatura da função não veio. Sem função, print não passa."
+    if kind in {"python", "py"}:
+        return _inspect_python(source, name)
+    if kind in {"javascript", "js", "typescript", "ts"}:
+        return _inspect_script(source, name)
+    if not re.search(rf"\b{re.escape(name)}\s*\(", source):
+        return f"A função {name} não existe. Print sozinho não passa. Implemente a lógica."
+    return ""
+
+
+def _inspect_python(source: str, name: str) -> str:
+    try:
+        tree = ast.parse(source)
+    except SyntaxError as error:
+        return f"Sintaxe inválida: {error.msg or error}"
+    fn_node = next(
+        (
+            node
+            for node in tree.body
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == name
+        ),
+        None,
+    )
+    if fn_node is None:
+        return f"A função {name} não existe. Print sozinho não passa. Implemente a lógica."
+    params = [arg.arg for arg in fn_node.args.args if arg.arg not in {"self", "cls"}]
+    used = {
+        child.id
+        for child in ast.walk(fn_node)
+        if isinstance(child, ast.Name) and isinstance(child.ctx, ast.Load) and child.id in params
+    }
+    body = [
+        stmt
+        for stmt in fn_node.body
+        if not (
+            isinstance(stmt, ast.Expr)
+            and isinstance(stmt.value, ast.Constant)
+            and isinstance(stmt.value.value, str)
+        )
+    ]
+    if params and not used:
+        return f"A função {name} ignora os argumentos. Print ou retorno fixo não passa."
+    if body and all(_is_print_or_literal_return(stmt) for stmt in body):
+        return f"A função {name} só devolve um valor fixo. Os testes ocultos exigem a lógica."
+    return ""
+
+
+def _is_print_or_literal_return(stmt: ast.AST) -> bool:
+    if isinstance(stmt, ast.Pass):
+        return True
+    if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call):
+        func = stmt.value.func
+        return isinstance(func, ast.Name) and func.id == "print"
+    if isinstance(stmt, ast.Return):
+        return stmt.value is None or _is_literal(stmt.value)
+    return False
+
+
+def _is_literal(node: ast.AST | None) -> bool:
+    if node is None or isinstance(node, ast.Constant):
+        return True
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.UAdd, ast.USub)):
+        return _is_literal(node.operand)
+    if isinstance(node, (ast.List, ast.Tuple, ast.Set)):
+        return all(_is_literal(item) for item in node.elts)
+    if isinstance(node, ast.Dict):
+        return all(_is_literal(key) and _is_literal(value) for key, value in zip(node.keys, node.values))
+    return False
+
+
+def _inspect_script(source: str, name: str) -> str:
+    if not re.search(
+        rf"(?:function\s+{re.escape(name)}\s*\(|(?:const|let|var)\s+{re.escape(name)}\s*=)",
+        source,
+    ):
+        return f"A função {name} não existe. Print sozinho não passa. Implemente a lógica."
+    if re.search(
+        rf"(?:function\s+{re.escape(name)}\s*\([^)]*\)\s*\{{|\b{re.escape(name)}\s*=\s*(?:async\s*)?(?:\([^)]*\)|[A-Za-z_]\w*)\s*=>\s*\{{?)\s*return\s+(?:\[[^\]]*\]|\{{[^}}]*\}}|['\"][^'\"]*['\"]|\d+)",
+        source,
+        re.S,
+    ) and not re.search(rf"function\s+{re.escape(name)}\s*\(([^)]+)\)", source):
+        return f"A função {name} só devolve um valor fixo. Os testes ocultos exigem a lógica."
+    match = re.search(rf"(?:function\s+{re.escape(name)}\s*\(([^)]*)\)|{re.escape(name)}\s*=\s*(?:async\s*)?\(([^)]*)\))", source)
+    params = []
+    if match:
+        raw = match.group(1) if match.group(1) is not None else match.group(2)
+        params = [part.strip().split("=")[0].strip() for part in (raw or "").split(",") if part.strip()]
+    body_match = re.search(
+        rf"(?:function\s+{re.escape(name)}\s*\([^)]*\)\s*\{{|{re.escape(name)}\s*=\s*(?:async\s*)?(?:\([^)]*\)|[A-Za-z_]\w*)\s*=>\s*\{{)([\s\S]*?)\n\}}",
+        source,
+    )
+    body = body_match.group(1) if body_match else source
+    used = [param for param in params if param and re.search(rf"\b{re.escape(param)}\b", body)]
+    if params and not used:
+        return f"A função {name} ignora os argumentos. Print ou retorno fixo não passa."
+    return ""
+
+
+_PY_HARNESS = r'''
+import importlib.util
+import json
+import sys
+from pathlib import Path
+
+def load(path):
+    path = Path(path)
+    spec = importlib.util.spec_from_file_location(path.stem, path)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[path.stem] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+FUNC = Path("func.txt").read_text(encoding="utf-8").strip()
+TESTS = json.loads(Path("cases.json").read_text(encoding="utf-8"))
+FILES = json.loads(Path("files.json").read_text(encoding="utf-8")) if Path("files.json").exists() else []
+modules = {}
+for name in FILES:
+    if str(name).endswith(".py"):
+        try:
+            modules[name] = load(name)
+        except Exception as error:
+            print(f"0/{len(TESTS)} testes passaram. Erro ao importar {name}: {error}")
+            sys.exit(1)
+if Path("candidate.py").exists() and "candidate.py" not in modules:
+    modules["candidate.py"] = load("candidate.py")
+
+def find_fn(case):
+    target = case.get("function") or FUNC
+    wanted = case.get("file") or ""
+    if wanted and wanted in modules:
+        found = getattr(modules[wanted], target, None)
+        if callable(found):
+            return found
+    for mod in modules.values():
+        found = getattr(mod, target, None)
+        if callable(found):
+            return found
+    return None
+
+passed = 0
+total = len(TESTS)
+for index, case in enumerate(TESTS, 1):
+    fn = find_fn(case)
+    if not callable(fn):
+        print(f"Teste {index}/{total}: a função {case.get('function') or FUNC} não existe. Print sozinho não passa.")
+        print(f"{passed}/{total} testes passaram.")
+        sys.exit(1)
+    args = case.get("args") or []
+    want_raise = str(case.get("raises") or "").strip()
+    try:
+        got = fn(*args)
+    except Exception as error:
+        if want_raise and type(error).__name__ == want_raise:
+            print(f"Teste {index}/{total}: passou")
+            passed += 1
+            continue
+        print(f"Teste {index}/{total}: erro — {type(error).__name__}: {error}")
+        print(f"{passed}/{total} testes passaram.")
+        sys.exit(1)
+    if want_raise:
+        print(f"Teste {index}/{total}: falhou. Esperava {want_raise} e a função devolveu {got!r}.")
+        print(f"{passed}/{total} testes passaram.")
+        sys.exit(1)
+    want = case.get("expected")
+    if got != want:
+        print(f"Teste {index}/{total}: falhou. Entrada {args!r} → obtido {got!r}, esperado {want!r}")
+        print(f"{passed}/{total} testes passaram.")
+        sys.exit(1)
+    print(f"Teste {index}/{total}: passou")
+    passed += 1
+print(f"{passed}/{total} testes passaram.")
+'''
+
+_JS_HARNESS = r'''
+const fs = require("fs");
+const vm = require("vm");
+const FUNC = fs.readFileSync("func.txt", "utf8").trim();
+const TESTS = JSON.parse(fs.readFileSync("cases.json", "utf8"));
+const FILES = fs.existsSync("files.json") ? JSON.parse(fs.readFileSync("files.json", "utf8")) : [];
+const modules = {};
+
+function load(name) {
+  const code = fs.readFileSync(name, "utf8");
+  const context = {
+    console,
+    module: { exports: {} },
+    exports: {},
+    require,
+    Buffer,
+    setTimeout,
+    clearTimeout,
+  };
+  vm.createContext(context);
+  vm.runInContext(code, context);
+  modules[name] = context;
+  return context;
+}
+
+if (fs.existsSync("candidate.js")) load("candidate.js");
+for (const name of FILES) {
+  if (/\.(js|ts)$/.test(name) && fs.existsSync(name)) load(name);
+}
+
+function findFn(caseItem) {
+  const target = caseItem.function || FUNC;
+  const wanted = caseItem.file || "";
+  const pick = (ctx) => ctx[target] || ctx.module.exports[target] || ctx.exports[target] ||
+    (typeof ctx.module.exports === "function" ? ctx.module.exports : null);
+  if (wanted && modules[wanted]) {
+    const found = pick(modules[wanted]);
+    if (typeof found === "function") return found;
+  }
+  for (const ctx of Object.values(modules)) {
+    const found = pick(ctx);
+    if (typeof found === "function") return found;
+  }
+  return null;
+}
+
+function canon(value) {
+  if (Array.isArray(value)) return value.map(canon);
+  if (value && typeof value === "object") {
+    return Object.keys(value).sort().reduce((acc, key) => {
+      acc[key] = canon(value[key]);
+      return acc;
+    }, {});
+  }
+  return value;
+}
+
+let passed = 0;
+const total = TESTS.length;
+for (let index = 0; index < TESTS.length; index += 1) {
+  const caseItem = TESTS[index];
+  const fn = findFn(caseItem);
+  const label = `${index + 1}/${total}`;
+  if (typeof fn !== "function") {
+    console.log(`Teste ${label}: a função ${caseItem.function || FUNC} não existe. Print sozinho não passa.`);
+    console.log(`${passed}/${total} testes passaram.`);
+    process.exit(1);
+  }
+  const args = caseItem.args || [];
+  const wantRaise = String(caseItem.raises || "").trim();
+  let got;
+  try {
+    got = fn(...args);
+  } catch (error) {
+    if (wantRaise && error && error.name === wantRaise) {
+      console.log(`Teste ${label}: passou`);
+      passed += 1;
+      continue;
+    }
+    console.log(`Teste ${label}: erro — ${error && error.name}: ${error && error.message}`);
+    console.log(`${passed}/${total} testes passaram.`);
+    process.exit(1);
+  }
+  if (wantRaise) {
+    console.log(`Teste ${label}: falhou. Esperava ${wantRaise} e a função devolveu ${JSON.stringify(got)}.`);
+    console.log(`${passed}/${total} testes passaram.`);
+    process.exit(1);
+  }
+  if (JSON.stringify(canon(got)) !== JSON.stringify(canon(caseItem.expected))) {
+    console.log(`Teste ${label}: falhou. Entrada ${JSON.stringify(args)} → obtido ${JSON.stringify(got)}, esperado ${JSON.stringify(caseItem.expected)}`);
+    console.log(`${passed}/${total} testes passaram.`);
+    process.exit(1);
+  }
+  console.log(`Teste ${label}: passou`);
+  passed += 1;
+}
+console.log(`${passed}/${total} testes passaram.`);
+'''
+
+
+def _kind(language: str) -> str:
+    kind = (language or "").strip().lower()
+    if kind in {"py", "python"}:
+        return "python"
+    if kind in {"js", "javascript", "ts", "typescript"}:
+        return "javascript"
+    return kind
+
+
+def run_cases(language: str, code: str, function: str, tests: list, files: list | None = None) -> dict:
+    cases = normalize_tests(tests)
+    total = len(cases) or 3
+    if not function:
+        return {"ok": False, "passed": 0, "total": total, "output": "A função da assinatura não existe. Print sozinho não passa."}
+    if not cases:
+        return {"ok": False, "passed": 0, "total": total, "output": "Os testes ocultos não vieram neste código."}
+    blame = inspect_candidate(code, language, function)
+    if blame:
+        return {"ok": False, "passed": 0, "total": total, "output": f"0/{total} testes passaram.\n{blame}"}
+    kind = _kind(language)
+    with tempfile.TemporaryDirectory() as folder:
+        root = Path(folder)
+        (root / "func.txt").write_text(function, encoding="utf-8")
+        (root / "cases.json").write_text(json.dumps(cases, ensure_ascii=False), encoding="utf-8")
+        written = []
+        for item in files or []:
+            if not isinstance(item, dict):
+                continue
+            name = Path(str(item.get("name") or "")).name
+            if not name or name in {".", ".."}:
+                continue
+            (root / name).write_text(str(item.get("code") or "")[:30_000], encoding="utf-8")
+            written.append(name)
+        if written:
+            (root / "files.json").write_text(json.dumps(written, ensure_ascii=False), encoding="utf-8")
+        if kind == "python":
+            if not written:
+                (root / "candidate.py").write_text(code or "", encoding="utf-8")
+            (root / "harness.py").write_text(_PY_HARNESS, encoding="utf-8")
+            command = ["python", "harness.py"]
+        elif kind == "javascript":
+            source = code or ""
+            if (language or "").lower() in {"ts", "typescript"}:
+                source = re.sub(r":\s*[A-Za-z_<>[\]|&\s,?.]+(?=\s*[=),{])", "", source)
+            if not shutil.which("node"):
+                return {"ok": False, "passed": 0, "total": total, "output": "node não está instalado nesta máquina."}
+            if not written:
+                (root / "candidate.js").write_text(source, encoding="utf-8")
+            (root / "harness.js").write_text(_JS_HARNESS, encoding="utf-8")
+            command = ["node", "harness.js"]
+        else:
+            return {
+                "ok": False,
+                "passed": 0,
+                "total": total,
+                "output": f"0/{total} testes passaram.\nTestes ocultos desta linguagem ainda exigem a função {function} no arquivo.",
+            }
+        try:
+            result = subprocess.run(
+                command,
+                cwd=root,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=6,
+                shell=False,
+                env=_safe_env(str(root)),
+                **_run_flags(),
+            )
+        except subprocess.TimeoutExpired:
+            return {"ok": False, "passed": 0, "total": total, "output": "Tempo esgotado. Os testes passaram de 6 segundos."}
+        text = (result.stdout + (("\n" + result.stderr) if result.stderr else "")).strip()
+        passed = _passed_count(text, total)
+        if not text:
+            text = f"{passed}/{total} testes passaram."
+        return {"ok": result.returncode == 0 and passed == total, "passed": passed, "total": total, "output": text[:4000]}
+
+
+def run_file_cases(files: list, tests: list, language: str = "python") -> dict:
+    cases = normalize_tests(tests)
+    name = next((str(item.get("function") or "") for item in cases if item.get("function")), "")
+    target = ""
+    for item in files or []:
+        if not isinstance(item, dict):
+            continue
+        code = str(item.get("code") or "")
+        if name and re.search(rf"\b(?:def|function|const|let|var)\s+{re.escape(name)}\b", code):
+            target = code
+            break
+        if not target and code.strip():
+            target = code
+    if not name:
+        name = function_name(target, language)
+    return run_cases(language, target, name, cases, files=files)
+
+
+def _passed_count(output: str, total: int) -> int:
+    match = re.search(r"(\d+)\s*/\s*(\d+)\s*testes passaram", output or "")
+    if match:
+        return max(0, min(int(match.group(1)), total))
+    return 0

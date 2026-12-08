@@ -61,6 +61,7 @@ function Notice() {
       lead="Enquanto você lê, o cenário está sendo montado. Concordar e continuar abre o editor."
       points={[
         "Você recebe um cenário e monta os arquivos. A IA ajuda, mas não faz a prova sozinha.",
+        "Continuar só passa com 3 testes ocultos na função. Print da resposta não conta.",
         "O teto é de 7.000 tokens. Cada mensagem gasta, inclusive um oi. No limite, a IA para.",
         "No fim, a defesa pergunta por que você escreveu daquele jeito, olhando a função de verdade.",
       ]}
