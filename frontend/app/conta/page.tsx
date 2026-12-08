@@ -384,7 +384,10 @@ export default function ContaPage() {
         <section className="exam-card">
           <p className="exam-card-kicker">Certificado</p>
           <h2>Nome público</h2>
-          <p>Termos, LGPD e uso de IA na correção são obrigatórios. Isto aqui só decide se o certificado e a página pública mostram o seu nome.</p>
+          <p>
+            <a href="/termos">Termos</a>, <a href="/privacidade">LGPD</a> e <a href="/ia">uso de IA</a> na correção são
+            obrigatórios. Isto aqui só decide se o certificado e a página pública mostram o seu nome.
+          </p>
           <label className="choice">
             <input
               type="checkbox"
