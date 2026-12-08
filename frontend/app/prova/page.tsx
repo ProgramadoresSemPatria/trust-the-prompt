@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { NoCopy } from "@/components/no-copy";
 import { PhaseGate } from "@/components/phase-gate";
-import { currentAssessment, gradeQuiz as postGrade, progress, saveDraft, startQuiz } from "@/lib/api";
+import { currentAssessment, gradeQuiz as postGrade, listAssessments, progress, saveDraft, startQuiz } from "@/lib/api";
 import { AccountBar } from "@/components/account-bar";
 import { accessToken, currentUser, loginUrl } from "@/lib/auth";
 import { examPath, loadExam, rememberExam, saveExam } from "@/lib/exam-session";
@@ -68,7 +68,17 @@ function ProvaScreen() {
       setGate(false);
     };
     if (stored?.quizId && stored.area === area) {
-      progress(stored.quizId).then(resume);
+      progress(stored.quizId).then(async (payload) => {
+        if (payload?.phase === "score" || payload?.phase === "done") {
+          const listed = await listAssessments();
+          const until = listed?.locks?.[area] || listed?.locks?.[payload.area];
+          if (until) {
+            router.replace(`/prova/espera?trilha=${encodeURIComponent(area)}&ate=${encodeURIComponent(until)}`);
+            return;
+          }
+        }
+        resume(payload);
+      });
       return;
     }
     currentAssessment().then((payload) => {
@@ -119,6 +129,11 @@ function ProvaScreen() {
     setSent(false);
     try {
       const payload = await startQuiz(area, languages);
+      if (payload.retry_at) {
+        asking.current = false;
+        router.replace(`/prova/espera?trilha=${encodeURIComponent(area)}&ate=${encodeURIComponent(payload.retry_at)}`);
+        return;
+      }
       if (payload.quizId && payload.error) {
         rememberExam(payload.quizId, payload.token, payload.track || area);
         const state = await progress(payload.quizId);

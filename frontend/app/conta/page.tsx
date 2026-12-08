@@ -481,7 +481,7 @@ export default function ContaPage() {
           </div>
         </div>
 
-        <section className="exam-card exam-card-wide">
+        <section className="exam-card exam-card-wide" id="historico">
           <p className="exam-card-kicker">Histórico</p>
           <h2>Provas desta conta</h2>
           {Object.keys(locks).length > 0 && (
