@@ -9,6 +9,9 @@ from src.modules.assessments.api.router import verify_router
 from src.modules.assessments.domain import models as _assessments_models  # noqa: F401
 from src.modules.identity_auth.api.router import router as identity_router
 from src.modules.identity_auth.domain import models as _auth_models  # noqa: F401
+from src.modules.study_path.api.router import router as study_router
+from src.modules.study_path.application.catalog import seed_content_catalog
+from src.modules.study_path.domain import models as _study_models  # noqa: F401
 from src.modules.tracks_catalog.api.router import router as tracks_router
 from src.modules.tracks_catalog.application.seed import seed_tracks_catalog
 from src.modules.tracks_catalog.domain import models as _tracks_models  # noqa: F401
@@ -43,6 +46,7 @@ def init_database() -> None:
     _ensure_plan_columns()
     with SessionLocal() as db:
         seed_tracks_catalog(db)
+        seed_content_catalog(db)
 
 
 def create_app(run_init_db: bool = True) -> FastAPI:
@@ -84,6 +88,7 @@ def create_app(run_init_db: bool = True) -> FastAPI:
     app.include_router(tracks_router, prefix=settings.api_v1_prefix)
     app.include_router(assessments_router, prefix=settings.api_v1_prefix)
     app.include_router(verify_router, prefix=settings.api_v1_prefix)
+    app.include_router(study_router, prefix=settings.api_v1_prefix)
     return app
 
 
