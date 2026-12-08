@@ -1018,3 +1018,24 @@ html:has(.result-flow) { scroll-snap-type: y mandatory !important; }
   .bench { grid-template-columns: 1fr; }
   .bench-chat { position: static; max-height: none; }
 }
+
+.plea { display: grid; grid-template-columns: minmax(260px, 34%) minmax(0, 1fr); gap: 22px; margin-top: 12px; }
+.plea-q { background: var(--pergaminho); color: var(--ink); border-radius: 22px; padding: 24px; }
+.plea-q h1 { color: var(--ink); font-size: clamp(28px, 3vw, 40px); margin: 12px 0 0; }
+.plea-index { margin: 8px 0 0; font-family: var(--serif); font-size: 64px; line-height: 0.9; letter-spacing: -0.04em; }
+.plea-index span { font-family: var(--mono); font-size: 13px; color: var(--muted-ink); }
+.plea-file { color: var(--muted-ink); }
+.plea-map { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 18px; }
+.plea-map button { border: 1px solid rgba(20,27,23,0.18); background: transparent; color: var(--ink); border-radius: 10px; min-height: 34px; cursor: pointer; font-family: var(--mono); font-size: 12px; }
+.plea-map .is-done { background: var(--ink); color: var(--pergaminho); }
+.plea-map .is-on { background: var(--lanterna); color: var(--cadeado); border-color: var(--lanterna); }
+.plea-cite { margin: 0; padding: 14px; border-radius: 14px; background: #101613; color: var(--pergaminho); white-space: pre-wrap; font-family: var(--mono); font-size: 13px; }
+.plea-input { width: 100%; min-height: 180px; border: 0; border-radius: 16px; background: #101613; color: var(--pergaminho); padding: 14px; font: inherit; }
+.plea-options { display: grid; gap: 8px; }
+.plea-options button { text-align: left; border: 1px solid var(--line); background: #101613; color: var(--pergaminho); border-radius: 14px; padding: 14px; cursor: pointer; }
+.plea-options .is-on { background: var(--lanterna); color: var(--cadeado); }
+
+@media (max-width: 800px) {
+  .gate, .plea, .result-board { grid-template-columns: 1fr; }
+  .gate-code { display: none; }
+}
