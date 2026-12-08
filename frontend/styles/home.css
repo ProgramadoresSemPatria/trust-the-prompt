@@ -870,3 +870,6 @@ html:has(.result-flow) { scroll-snap-type: y mandatory !important; }
 .gate-code p { margin: 0 0 10px; font-family: var(--mono); font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--lanterna); }
 .gate-code pre { margin: 0; font-family: var(--mono); font-size: 13px; line-height: 1.55; white-space: pre-wrap; animation: code-rise 8s linear infinite; }
 @keyframes code-rise { from { transform: translateY(12px); opacity: 0.4; } to { transform: translateY(0); opacity: 1; } }
+
+.no-copy, .no-copy * { user-select: none; -webkit-user-select: none; }
+.no-copy .copy-ok, .no-copy .copy-ok * { user-select: text !important; }
