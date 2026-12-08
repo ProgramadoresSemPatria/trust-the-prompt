@@ -1,7 +1,10 @@
 import hashlib
+import secrets
+
 from pwdlib import PasswordHash
 
 _password_hasher = PasswordHash.recommended()
+_DUMMY_PASSWORD_HASH = _password_hasher.hash(secrets.token_urlsafe(32))
 
 
 def hash_password(plain_password: str) -> str:
@@ -12,6 +15,11 @@ def hash_password(plain_password: str) -> str:
 def verify_password(plain_password: str, password_hash: str) -> bool:
     """Verifica senha em texto puro contra o hash armazenado."""
     return _password_hasher.verify(plain_password, password_hash)
+
+
+def verify_dummy_password(plain_password: str) -> None:
+    """Gasta o mesmo tempo de uma verificação real, para o login não revelar se o e-mail existe."""
+    _password_hasher.verify(plain_password, _DUMMY_PASSWORD_HASH)
 
 
 def hash_ip_address(ip_address: str | None, salt: str) -> str | None:

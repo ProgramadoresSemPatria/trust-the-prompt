@@ -8,7 +8,7 @@ from src.modules.identity_auth.application.profiles import make_slug
 from src.modules.identity_auth.domain.models import ConsentType, Profile, User, UserConsent, UserRole, UserStatus
 from src.platform.database.base import utc_now
 from src.platform.security.jwt import TokenError, create_access_token, create_refresh_token, decode_token
-from src.platform.security.password import hash_ip_address, hash_password, verify_password
+from src.platform.security.password import hash_ip_address, hash_password, verify_dummy_password, verify_password
 
 
 class AuthDomainError(Exception):
@@ -105,7 +105,10 @@ def authenticate_user(db: Session, payload: LoginRequest) -> tuple[User, dict[st
         .options(selectinload(User.consents), selectinload(User.profile))
         .where(User.email == normalized_email)
     )
-    if not user or not verify_password(payload.password, user.password_hash):
+    if not user:
+        verify_dummy_password(payload.password)
+        raise AuthDomainError("E-mail ou senha inválidos.", status_code=401)
+    if not verify_password(payload.password, user.password_hash):
         raise AuthDomainError("E-mail ou senha inválidos.", status_code=401)
 
     if user.status != UserStatus.ACTIVE.value:

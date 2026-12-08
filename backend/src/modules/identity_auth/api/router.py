@@ -47,6 +47,7 @@ from src.modules.identity_auth.application.service import (
 )
 from src.modules.identity_auth.domain.models import User
 from src.platform.database.session import get_db
+from src.platform.security.captcha import CaptchaError, verify_captcha
 
 router = APIRouter(tags=["Identidade e Autenticação"])
 
@@ -61,8 +62,13 @@ def _me(db: Session, user: User) -> UserProfileResponse:
 
 @router.post("/auth/register", response_model=AuthResponse, status_code=status.HTTP_201_CREATED)
 def register(payload: RegisterRequest, request: Request, db: Session = Depends(get_db)) -> AuthResponse:
+    client_ip = _client_ip(request)
     try:
-        user, tokens = register_user(db=db, payload=payload, client_ip=_client_ip(request))
+        verify_captcha(payload.captcha_token, client_ip)
+    except CaptchaError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    try:
+        user, tokens = register_user(db=db, payload=payload, client_ip=client_ip)
     except AuthDomainError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
     return AuthResponse(

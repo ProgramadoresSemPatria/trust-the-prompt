@@ -34,6 +34,11 @@ class Settings(BaseSettings):
     privacy_policy_version: str = "1.0"
     ai_processing_policy_version: str = "1.0"
 
+    captcha_enabled: bool = False
+    captcha_secret_key: str = ""
+    captcha_verify_url: str = "https://challenges.cloudflare.com/turnstile/v0/siteverify"
+    captcha_timeout_seconds: float = 5.0
+
     @field_validator("database_url", mode="before")
     @classmethod
     def normalize_database_url(cls, value: str) -> str:
@@ -50,6 +55,12 @@ class Settings(BaseSettings):
         if self.app_env != "development":
             if self.jwt_secret_key == DEFAULT_JWT_SECRET or len(self.jwt_secret_key) < 32:
                 raise ValueError("JWT_SECRET_KEY precisa ser definido em produção, com ao menos 32 caracteres.")
+        return self
+
+    @model_validator(mode="after")
+    def require_captcha_secret_when_enabled(self):
+        if self.captcha_enabled and not self.captcha_secret_key.strip():
+            raise ValueError("CAPTCHA_SECRET_KEY precisa ser definido quando CAPTCHA_ENABLED=true.")
         return self
 
 

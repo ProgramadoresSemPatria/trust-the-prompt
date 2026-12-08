@@ -23,6 +23,7 @@ class RegisterRequest(BaseModel):
     accept_privacy_lgpd: bool
     accept_ai_processing: bool
     allow_public_certificate_name: bool = True
+    captcha_token: str | None = Field(default=None, max_length=2048)
 
     @field_validator("full_name")
     @classmethod
