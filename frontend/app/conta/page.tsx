@@ -90,16 +90,22 @@ export default function ContaPage() {
             />
             <Competencies areas={account.certificate?.payload?.areas || []} loading={account.loading} error={account.certificateError} />
             <CertificateCard certificate={account.certificate} error={account.certificateError} onCopy={account.copyCertificateLink} />
-            <AssessmentHistory
-              attempts={account.attempts}
-              locks={account.locks}
-              error={account.historyError}
-              historyBusy={Boolean(account.busy.history)}
-              abandonBusy={Boolean(account.busy.abandon)}
-              onRetry={account.retryHistory}
-              onResume={account.resumeAttempt}
-              onAbandon={account.abandonAttempt}
-            />
+            <section className="account-v2-section" id="historico">
+              <div className="account-v2-heading">
+                <div><p className="account-v2-kicker">05 / Histórico</p><h2>Cada prova conta.</h2></div>
+                <p>Todas as tentativas feitas nesta conta, do início ao resultado.</p>
+              </div>
+              <AssessmentHistory
+                attempts={account.attempts}
+                locks={account.locks}
+                error={account.historyError}
+                historyBusy={Boolean(account.busy.history)}
+                abandonBusy={Boolean(account.busy.abandon)}
+                onRetry={account.retryHistory}
+                onResume={account.resumeAttempt}
+                onAbandon={account.abandonAttempt}
+              />
+            </section>
           </>
         ) : null}
 
