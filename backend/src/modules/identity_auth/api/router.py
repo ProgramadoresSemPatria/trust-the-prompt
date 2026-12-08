@@ -18,6 +18,8 @@ from src.modules.identity_auth.api.schemas import (
     UpdateProfileRequest,
     UserProfileResponse,
 )
+from src.modules.identity_auth.application.login_guard import blocked as login_blocked
+from src.modules.identity_auth.application.login_guard import note_failure as note_login_failure
 from src.modules.identity_auth.application.profiles import (
     AVATAR_TYPES,
     MAX_AVATAR,
@@ -66,10 +68,15 @@ def register(payload: RegisterRequest, request: Request, db: Session = Depends(g
 
 
 @router.post("/auth/login", response_model=AuthResponse)
-def login(payload: LoginRequest, db: Session = Depends(get_db)) -> AuthResponse:
+def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)) -> AuthResponse:
+    client_ip = request.client.host if request.client else None
+    if login_blocked(client_ip):
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Muitas tentativas. Espere alguns minutos.")
     try:
         user, tokens = authenticate_user(db=db, payload=payload)
     except AuthDomainError as exc:
+        if exc.status_code == 401:
+            note_login_failure(client_ip)
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
     return AuthResponse(
         user=_me(db, user),

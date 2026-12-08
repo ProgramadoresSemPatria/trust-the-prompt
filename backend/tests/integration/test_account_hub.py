@@ -156,3 +156,16 @@ def test_certificate_omits_name_without_consent(client: TestClient, db_session: 
     assert listed.status_code == 200
     assert listed.json()["attempts"][0]["certificate_id"] == issued.json()["id"]
     assert listed.json()["attempts"][0]["quiz_id"] == "certquiz12345"
+
+
+def test_login_rate_limit(client: TestClient) -> None:
+    from src.modules.identity_auth.application import login_guard
+
+    login_guard.reset()
+    payload = {"email": "ana-limite@trusttheprompt.dev", "password": "senha-errada"}
+    for _ in range(login_guard.MAX_FAILURES):
+        failed = client.post("/api/v1/auth/login", json=payload)
+        assert failed.status_code == 401
+    blocked = client.post("/api/v1/auth/login", json=payload)
+    assert blocked.status_code == 429
+    login_guard.reset()
