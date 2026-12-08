@@ -1,11 +1,15 @@
+import re
 from datetime import datetime
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from urllib.parse import urlparse
+
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
 
 class RegisterRequest(BaseModel):
     full_name: str = Field(min_length=2, max_length=160)
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
+    password_confirm: str | None = Field(default=None, max_length=128)
     accept_terms: bool
     accept_privacy_lgpd: bool
     accept_ai_processing: bool
@@ -25,6 +29,12 @@ class RegisterRequest(BaseModel):
         if not value:
             raise ValueError("Os consentimentos obrigatórios de Termos, LGPD e Uso de IA devem ser aceitos.")
         return value
+
+    @model_validator(mode="after")
+    def passwords_match(self):
+        if self.password_confirm is not None and self.password_confirm != self.password:
+            raise ValueError("As senhas não conferem.")
+        return self
 
 
 class LoginRequest(BaseModel):
@@ -51,6 +61,33 @@ class ConsentResponse(BaseModel):
     revoked_at: datetime | None
 
 
+class CardResponse(BaseModel):
+    slug: str
+    headline: str = ""
+    github: str = ""
+    linkedin: str = ""
+    contact_email: str = ""
+    is_public: bool = False
+    show_contact: bool = False
+    has_avatar: bool = False
+    has_cv: bool = False
+
+
+class CertificateStat(BaseModel):
+    id: str
+    track: str
+    level: str | None = None
+    score: float | None = None
+
+
+class StatsResponse(BaseModel):
+    completed: int = 0
+    average: float | None = None
+    highest: float | None = None
+    lowest: float | None = None
+    certificates: list[CertificateStat] = []
+
+
 class UserProfileResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -60,7 +97,102 @@ class UserProfileResponse(BaseModel):
     role: str
     status: str
     created_at: datetime
+    joined_at: datetime | None = None
     consents: list[ConsentResponse]
+    card: CardResponse | None = None
+    stats: StatsResponse | None = None
+
+
+class PublicProfileResponse(BaseModel):
+    slug: str
+    name: str
+    headline: str = ""
+    github: str = ""
+    linkedin: str = ""
+    contact_email: str = ""
+    show_contact: bool = False
+    has_avatar: bool = False
+    has_cv: bool = False
+    joined_at: datetime
+    stats: StatsResponse
+
+
+class UpdateCardRequest(BaseModel):
+    headline: str = Field(default="", max_length=400)
+    github: str = Field(default="", max_length=255)
+    linkedin: str = Field(default="", max_length=255)
+    contact_email: str = Field(default="", max_length=255)
+    slug: str = Field(min_length=3, max_length=40)
+    is_public: bool = False
+    show_contact: bool = False
+
+    @field_validator("headline", "github", "linkedin", "contact_email", "slug")
+    @classmethod
+    def strip_text(cls, value: str) -> str:
+        return value.strip()
+
+    @field_validator("slug")
+    @classmethod
+    def valid_slug(cls, value: str) -> str:
+        slug = value.lower()
+        if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", slug):
+            raise ValueError("Use letras minúsculas, números e hífen.")
+        return slug
+
+    @field_validator("contact_email")
+    @classmethod
+    def optional_email(cls, value: str) -> str:
+        if not value:
+            return ""
+        if "@" not in value or "." not in value.split("@")[-1]:
+            raise ValueError("Informe um e-mail de contato válido.")
+        return value.lower()
+
+    @field_validator("github")
+    @classmethod
+    def github_host(cls, value: str) -> str:
+        return _social_link(value, {"github.com", "www.github.com"}, "GitHub")
+
+    @field_validator("linkedin")
+    @classmethod
+    def linkedin_host(cls, value: str) -> str:
+        return _social_link(value, {"linkedin.com", "www.linkedin.com"}, "LinkedIn")
+
+
+def _social_link(value: str, hosts: set[str], label: str) -> str:
+    if not value:
+        return ""
+    raw = value.strip()
+    if "://" not in raw:
+        if re.fullmatch(r"@?[A-Za-z0-9][A-Za-z0-9\-_/]*", raw):
+            return raw.lstrip("@")
+        raise ValueError(f"Informe um usuário ou URL de {label}.")
+    parsed = urlparse(raw)
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme not in ("http", "https") or host not in hosts:
+        raise ValueError(f"Use um endereço de {label}.")
+    return raw
+
+
+class UpdateProfileRequest(BaseModel):
+    full_name: str = Field(min_length=2, max_length=160)
+
+    @field_validator("full_name")
+    @classmethod
+    def strip_name(cls, value: str) -> str:
+        cleaned = value.strip()
+        if len(cleaned) < 2:
+            raise ValueError("Informe um nome válido com ao menos 2 caracteres.")
+        return cleaned
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+class UpdateConsentsRequest(BaseModel):
+    allow_public_certificate_name: bool
 
 
 class AuthResponse(BaseModel):

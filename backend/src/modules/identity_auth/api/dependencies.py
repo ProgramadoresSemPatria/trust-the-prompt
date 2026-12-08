@@ -31,12 +31,19 @@ def get_current_user(
         ) from exc
 
     user = db.scalar(
-        select(User).options(selectinload(User.consents)).where(User.id == claims["sub"])
+        select(User)
+        .options(selectinload(User.consents), selectinload(User.profile))
+        .where(User.id == claims["sub"])
     )
     if not user or user.status != UserStatus.ACTIVE.value:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Usuário não autenticado ou inativo.",
+        )
+    if int(claims.get("ver") or 0) != int(getattr(user, "token_version", 0) or 0):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Sessão encerrada. Entre de novo.",
         )
     return user
 

@@ -1,7 +1,7 @@
 from datetime import datetime
 from enum import Enum
 
-from sqlalchemy import DateTime, ForeignKey, String
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.platform.database.base import Base, TimestampMixin, UUIDPrimaryKeyMixin, utc_now
@@ -34,11 +34,17 @@ class User(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     role: Mapped[str] = mapped_column(String(32), default=UserRole.CANDIDATE.value, nullable=False)
     status: Mapped[str] = mapped_column(String(32), default=UserStatus.ACTIVE.value, nullable=False)
+    token_version: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     anonymized_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     consents: Mapped[list["UserConsent"]] = relationship(
         back_populates="user",
         cascade="all, delete-orphan",
+    )
+    profile: Mapped["Profile | None"] = relationship(
+        back_populates="user",
+        cascade="all, delete-orphan",
+        uselist=False,
     )
 
 
@@ -62,3 +68,26 @@ class UserConsent(Base, UUIDPrimaryKeyMixin):
     ip_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
     user: Mapped[User] = relationship(back_populates="consents")
+
+
+class Profile(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+    __tablename__ = "profiles"
+
+    user_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        unique=True,
+        index=True,
+        nullable=False,
+    )
+    slug: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
+    headline: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    github: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    linkedin: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    contact_email: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    is_public: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    show_contact: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    avatar_path: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    cv_path: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+
+    user: Mapped[User] = relationship(back_populates="profile")

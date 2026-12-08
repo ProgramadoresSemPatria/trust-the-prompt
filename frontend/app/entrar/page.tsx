@@ -1,0 +1,147 @@
+"use client";
+
+import { Suspense, useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { API_BASE, accessAlive, safeNext, saveSession } from "@/lib/auth";
+
+function statusFromDetail(detail: unknown): string {
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) {
+    const parts = detail
+      .map((item) => (item && typeof item === "object" && "msg" in item ? String((item as { msg: string }).msg) : ""))
+      .filter(Boolean);
+    if (parts.length) return parts.join(" ");
+  }
+  return "Não foi possível entrar.";
+}
+
+function EnterForm() {
+  const router = useRouter();
+  const next = safeNext(useSearchParams().get("next"), "/avaliacao");
+  const [mode, setMode] = useState<"login" | "register">("login");
+  const [status, setStatus] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [fullName, setFullName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [allowName, setAllowName] = useState(true);
+
+  useEffect(() => {
+    if (accessAlive()) router.replace(next);
+  }, [next, router]);
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    if (mode === "register" && password !== confirm) {
+      setStatus("As senhas não conferem.");
+      return;
+    }
+    setBusy(true);
+    setStatus("");
+    try {
+      const path = mode === "login" ? "/api/v1/auth/login" : "/api/v1/auth/register";
+      const body =
+        mode === "login"
+          ? { email, password }
+          : {
+              full_name: fullName,
+              email,
+              password,
+              password_confirm: confirm,
+              accept_terms: true,
+              accept_privacy_lgpd: true,
+              accept_ai_processing: true,
+              allow_public_certificate_name: allowName,
+            };
+      const response = await fetch(`${API_BASE}${path}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const payload = await response.json();
+      if (!response.ok) {
+        setStatus(statusFromDetail(payload.detail));
+        return;
+      }
+      saveSession(payload.tokens, payload.user);
+      router.replace(next);
+    } catch {
+      setStatus("A API não respondeu. Suba o backend na porta 8000.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <main className="flow exam">
+      <header className="exam-bar">
+        <div className="wrap exam-bar-inner">
+          <a className="logo" href="/home">
+            <img src="/images/brand/lantern.svg" alt="" width={22} height={22} />
+            Trust the Prompt
+          </a>
+          <p>Conta</p>
+        </div>
+      </header>
+      <div className="wrap exam-grid">
+        <div className="exam-copy">
+          <p className="kicker">Acesso</p>
+          <h1>{mode === "login" ? "Entre para fazer a prova." : "Crie a conta da prova."}</h1>
+          <p className="lead">A prova, a nota e o certificado ficam nesta conta. Sem spawn de processo: um backend só, na porta 8000.</p>
+        </div>
+        <form className="exam-card" onSubmit={submit}>
+          <p className="exam-card-kicker">{mode === "login" ? "Login" : "Cadastro"}</p>
+          {mode === "register" && (
+            <label>
+              Nome
+              <input value={fullName} onChange={(event) => setFullName(event.target.value)} required minLength={2} />
+            </label>
+          )}
+          <label>
+            E-mail
+            <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} required />
+          </label>
+          <label>
+            Senha
+            <input type="password" value={password} onChange={(event) => setPassword(event.target.value)} required minLength={8} />
+          </label>
+          {mode === "register" && (
+            <>
+              <label>
+                Confirmar senha
+                <input type="password" value={confirm} onChange={(event) => setConfirm(event.target.value)} required minLength={8} />
+              </label>
+              <p className="quiz-note">Ao criar a conta você aceita termos, LGPD e o uso de IA na correção.</p>
+              <label className="choice">
+                <input type="checkbox" checked={allowName} onChange={(event) => setAllowName(event.target.checked)} />
+                Mostrar meu nome no certificado
+              </label>
+            </>
+          )}
+          <p className="status">{status}</p>
+          <div className="flow-actions">
+            <button className="btn btn-primary" type="submit" disabled={busy}>
+              {busy ? "Enviando" : mode === "login" ? "Entrar" : "Criar conta"}
+            </button>
+            <button
+              className="btn btn-line"
+              type="button"
+              onClick={() => setMode(mode === "login" ? "register" : "login")}
+            >
+              {mode === "login" ? "Não tenho conta" : "Já tenho conta"}
+            </button>
+          </div>
+        </form>
+      </div>
+    </main>
+  );
+}
+
+export default function EnterPage() {
+  return (
+    <Suspense fallback={<main className="flow" />}>
+      <EnterForm />
+    </Suspense>
+  );
+}

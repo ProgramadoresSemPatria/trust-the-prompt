@@ -1,6 +1,9 @@
 from functools import lru_cache
-from pydantic import field_validator
+
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+DEFAULT_JWT_SECRET = "dev-secret-change-me-in-production-min-32-chars"
 
 
 class Settings(BaseSettings):
@@ -22,9 +25,9 @@ class Settings(BaseSettings):
 
     database_url: str = "sqlite:///./trust_the_prompt_dev.db"
 
-    jwt_secret_key: str = "dev-secret-change-me-in-production-min-32-chars"
+    jwt_secret_key: str = DEFAULT_JWT_SECRET
     jwt_algorithm: str = "HS256"
-    jwt_access_token_expire_minutes: int = 30
+    jwt_access_token_expire_minutes: int = 180
     jwt_refresh_token_expire_days: int = 7
 
     terms_policy_version: str = "1.0"
@@ -41,6 +44,13 @@ class Settings(BaseSettings):
             if value.startswith("postgresql://"):
                 return value.replace("postgresql://", "postgresql+psycopg://", 1)
         return value
+
+    @model_validator(mode="after")
+    def refuse_default_secret_outside_dev(self):
+        if self.app_env != "development":
+            if self.jwt_secret_key == DEFAULT_JWT_SECRET or len(self.jwt_secret_key) < 32:
+                raise ValueError("JWT_SECRET_KEY precisa ser definido em produção, com ao menos 32 caracteres.")
+        return self
 
 
 @lru_cache
