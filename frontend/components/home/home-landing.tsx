@@ -83,6 +83,7 @@ export function HomeLanding() {
             <a href="#trilhas">Trilhas</a>
             <a href="#como">Como funciona</a>
             <a href="/ranking">Ranking</a>
+            <a href="/trilha">Trilhas</a>
           </nav>
 
           <div className="actions">
@@ -114,6 +115,9 @@ export function HomeLanding() {
         </a>
         <a href="/ranking" onClick={closeMenu}>
           Ranking
+        </a>
+        <a href="/trilha" onClick={closeMenu}>
+          Trilhas
         </a>
         <div onClick={closeMenu}>
           <AccountBar compact />
