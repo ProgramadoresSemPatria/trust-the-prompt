@@ -1,7 +1,9 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
+import { NoCopy } from "@/components/no-copy";
+import { PhaseGate } from "@/components/phase-gate";
 import { preloadLab } from "@/lib/lab-preload";
 import { userId } from "@/lib/user-id";
 
@@ -28,11 +30,14 @@ function ProjectScreen() {
   const quizId = params.get("quiz") || "";
   const [status, setStatus] = useState("Abrindo o laboratório.");
   const [change, setChange] = useState("");
-  const [defense, setDefense] = useState<{ id: string; ask: string; kind?: string; cite?: string; context?: string; file?: string; options?: { id: string; text: string }[] }[]>([]);
+  const [defense, setDefense] = useState<{ id: string; ask: string; kind?: string; cite?: string; context?: string; prompt?: string; marked?: string; snippet?: string; file?: string; options?: { id: string; text: string }[] }[]>([]);
   const [defenseStep, setDefenseStep] = useState(0);
+  const [defenseGate, setDefenseGate] = useState(false);
+  const [defenseAccepted, setDefenseAccepted] = useState(false);
+  const defenseLoad = useRef<Promise<void> | null>(null);
   const [picks, setPicks] = useState<Record<string, string>>({});
   const [tokens, setTokens] = useState(0);
-  const [tokenLimit, setTokenLimit] = useState(5000);
+  const [tokenLimit, setTokenLimit] = useState(7000);
   const [busy, setBusy] = useState(false);
   const [project, setProject] = useState<Project | null>(null);
   const [files, setFiles] = useState<Source[]>([]);
@@ -69,7 +74,7 @@ function ProjectScreen() {
         setChat(payload.chat || []);
         setChange(payload.change || "");
         setTokens(payload.tokens || 0);
-        setTokenLimit(payload.tokenLimit || 5000);
+        setTokenLimit(payload.tokenLimit || 7000);
         if (Array.isArray(payload.files) && payload.files.length) {
           setFiles(payload.files);
           setOpen(0);
@@ -155,6 +160,39 @@ function ProjectScreen() {
     }
   }
 
+  function loadDefense() {
+    if (defense.length || defenseLoad.current) return defenseLoad.current || Promise.resolve();
+    const request = fetch("/api/project/save", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ quizId, userId: userId(), files, final: true }),
+    })
+      .then((response) => response.json().then((payload) => ({ ok: response.ok, payload })))
+      .then(({ ok, payload }) => {
+        if (!ok || payload.error) {
+          defenseLoad.current = null;
+          setStatus(payload.error || "Não foi possível montar a defesa.");
+          return;
+        }
+        if (Array.isArray(payload.defense)) {
+          setDefense(payload.defense);
+          setDefenseStep(0);
+          setStatus("");
+        }
+      })
+      .catch(() => {
+        defenseLoad.current = null;
+        setStatus("Não foi possível montar a defesa.");
+      });
+    defenseLoad.current = request;
+    return request;
+  }
+
+  useEffect(() => {
+    if (!quizId || !change || change === "O plano mudou.") return;
+    void loadDefense();
+  }, [quizId, change]);
+
   async function deliver() {
     setBusy(true);
     try {
@@ -212,6 +250,7 @@ function ProjectScreen() {
             option: item.kind === "text" ? "" : picks[item.id],
             text: item.kind === "text" ? picks[item.id] : "",
           })),
+          log,
         }),
       });
       const payload = await response.json();
@@ -227,7 +266,30 @@ function ProjectScreen() {
     }
   }
 
-  const defenseQuestion = defense[defenseStep];
+  const defenseQuestion = defenseAccepted ? defense[defenseStep] : undefined;
+
+  if (defenseGate && !(defenseAccepted && defense.length)) {
+    return (
+      <PhaseGate
+        step="Próxima fase · Defesa"
+        kicker="Defesa"
+        title="Como vai ser a defesa."
+        lead=""
+        points={[
+          "São várias perguntas, não uma. Cada uma olha um pedaço da prova.",
+          "O quiz entra: o que você marcou e por que, sobretudo onde errou.",
+          "O debug entra: o que você mudou no código e o que deixou passar.",
+          "O laboratório entra: o arquivo que você escreveu e a mudança de plano.",
+          "A resposta é escrita. Não tem alternativa para marcar.",
+        ]}
+        accepted={defenseAccepted}
+        pending={!defense.length}
+        error={status}
+        loadingText="A defesa está sendo montada com o quiz, o debug e o laboratório."
+        onAgree={() => setDefenseAccepted(true)}
+      />
+    );
+  }
 
   return (
     <main className="flow lab-page">
@@ -236,55 +298,95 @@ function ProjectScreen() {
         {!defenseQuestion && <h1>{project?.title || "Monte as peças."}</h1>}
         {!project && <p className="lead">{status}</p>}
         {defenseQuestion && (
-          <section className="defense">
-            <p className="defense-file">{defenseQuestion.file || "arquivo"}</p>
-            {(defenseQuestion.context || defenseQuestion.cite) && (
-              <pre className="defense-cite">{defenseQuestion.context || defenseQuestion.cite}</pre>
-            )}
-            <h1>{defenseQuestion.ask}</h1>
-            {defenseQuestion.kind === "text" ? (
-              <textarea
-                className="defense-input"
-                placeholder="Defenda essa escolha."
-                value={picks[defenseQuestion.id] || ""}
-                onChange={(event) => setPicks((current) => ({ ...current, [defenseQuestion.id]: event.target.value }))}
-              />
-            ) : (
-              <div className="lab-options">
-                {(defenseQuestion.options || []).map((option) => (
+          <NoCopy className="plea" as="section">
+            <aside className="plea-q">
+              <p className="exam-card-kicker">Defesa</p>
+              <p className="plea-index">{String(defenseStep + 1).padStart(2, "0")}<span> / {String(defense.length).padStart(2, "0")}</span></p>
+              <h1>{defenseQuestion.ask}</h1>
+              <p className="plea-file">{defenseQuestion.file || "a prova inteira"}</p>
+              <div className="plea-map">
+                {defense.map((item, index) => (
                   <button
-                    key={option.id}
+                    key={item.id}
                     type="button"
-                    className={picks[defenseQuestion.id] === option.id ? "is-on" : ""}
-                    onClick={() => setPicks((current) => ({ ...current, [defenseQuestion.id]: option.id }))}
+                    className={index === defenseStep ? "is-on" : picks[item.id] ? "is-done" : ""}
+                    onClick={() => setDefenseStep(index)}
                   >
-                    {option.text}
+                    {String(index + 1).padStart(2, "0")}
                   </button>
                 ))}
               </div>
-            )}
-            <p className="status">{status}</p>
-            <div className="flow-actions">
-              <button className="btn btn-primary" type="button" onClick={finishDefense} disabled={busy}>
-                {defenseStep < defense.length - 1 ? "Próxima" : "Encerrar defesa"} <span aria-hidden="true">→</span>
-              </button>
+            </aside>
+            <div className="plea-a">
+              {(defenseQuestion.prompt || defenseQuestion.marked) && (
+                <div className="plea-origin">
+                  {defenseQuestion.prompt && (
+                    <>
+                      <p className="exam-card-kicker">Questão</p>
+                      <p>{defenseQuestion.prompt}</p>
+                    </>
+                  )}
+                  {defenseQuestion.marked && (
+                    <>
+                      <p className="exam-card-kicker">Você marcou</p>
+                      <p>{defenseQuestion.marked}</p>
+                    </>
+                  )}
+                </div>
+              )}
+              {defenseQuestion.snippet && (
+                <pre className="plea-cite">{defenseQuestion.snippet}</pre>
+              )}
+              {defenseQuestion.kind === "text" ? (
+                <textarea
+                  className="plea-input"
+                  placeholder="Escreva o que você decidiu e por quê."
+                  value={picks[defenseQuestion.id] || ""}
+                  onChange={(event) => setPicks((current) => ({ ...current, [defenseQuestion.id]: event.target.value }))}
+                />
+              ) : (
+                <div className="plea-options">
+                  {(defenseQuestion.options || []).map((option) => (
+                    <button
+                      key={option.id}
+                      type="button"
+                      className={picks[defenseQuestion.id] === option.id ? "is-on" : ""}
+                      onClick={() => setPicks((current) => ({ ...current, [defenseQuestion.id]: option.id }))}
+                    >
+                      {option.text}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <p className="status">{status}</p>
+              <div className="flow-actions">
+                <button className="btn btn-line" type="button" disabled={defenseStep === 0} onClick={() => setDefenseStep((step) => Math.max(0, step - 1))}>
+                  Anterior
+                </button>
+                <button className="btn btn-primary" type="button" onClick={finishDefense} disabled={busy}>
+                  {defenseStep < defense.length - 1 ? "Próxima" : "Encerrar defesa"} <span aria-hidden="true">→</span>
+                </button>
+              </div>
             </div>
-          </section>
+          </NoCopy>
         )}
         {project && !defenseQuestion && (
-          <div className="lab">
-            <div className="lab-work">
-              <section className={change ? "lab-card lab-change" : "lab-card"}>
-                <p className="exam-card-kicker">{change ? "O plano mudou" : "Cenário"}</p>
-                {change ? <p className="lab-scenario">{change}</p> : (
-                  <>
-                    {project.scenario && <p className="lab-scenario">{project.scenario}</p>}
-                    <p>{project.brief}</p>
-                  </>
-                )}
-              </section>
-              {!change && !!project.pieces?.length && (
-                <ol className="lab-pieces">
+          <div className="bench">
+            <NoCopy className="bench-brief" as="aside">
+              <p className="exam-card-kicker">O que entregar</p>
+              <p className="bench-lead">
+                Escreva o código no campo escuro. Peça ajuda na faixa de baixo se quiser. Rode no terminal antes de seguir. Um arquivo vazio não conta.
+              </p>
+              {project.scenario && <p>{project.scenario}</p>}
+              <p>{project.brief}</p>
+              {change && change !== "O plano mudou." && (
+                <div className="bench-change">
+                  <p className="exam-card-kicker">O plano mudou</p>
+                  <p>{change}</p>
+                </div>
+              )}
+              {!!project.pieces?.length && (
+                <ol className="bench-pieces">
                   {project.pieces.map((piece, index) => (
                     <li key={piece.name}>
                       <span>{String(index + 1).padStart(2, "0")}</span>
@@ -301,24 +403,23 @@ function ProjectScreen() {
                   ))}
                 </ol>
               )}
-              {!change && (
-                <ul className="lab-checks">
-                  {project.acceptance.map((item) => (
-                    <li key={item}>{item}</li>
-                  ))}
-                </ul>
-              )}
-              <section className="lab-editor">
+              <ul className="bench-checks">
+                {project.acceptance.map((item) => (
+                  <li key={item}>{item}</li>
+                ))}
+              </ul>
+            </NoCopy>
+            <section className="bench-stage">
                 <div className="ide-bar">
                   <span>Montagem</span>
                   <span>{files.length ? `${files.length} arquivos` : (project.languages || []).join(" · ")}</span>
                 </div>
-                <div className="lab-tabs" role="tablist">
+                <div className="bench-tabs" role="tablist">
                   {files.map((file, index) =>
                     editing === index ? (
                       <input
                         key={`edit-${index}`}
-                        className="lab-rename"
+                        className="bench-rename"
                         value={rename}
                         autoFocus
                         aria-label="Novo nome"
@@ -349,7 +450,7 @@ function ProjectScreen() {
                         {file.name}
                         {index === open && (
                           <span
-                            className="lab-x"
+                            className="bench-x"
                             onClick={(event) => {
                               event.stopPropagation();
                               setFiles((current) => current.filter((_, item) => item !== index));
@@ -376,7 +477,7 @@ function ProjectScreen() {
                   </button>
                 </div>
                 <textarea
-                  className="codepad"
+                  className="bench-code copy-ok"
                   spellCheck={false}
                   value={files[open]?.code || ""}
                   placeholder=""
@@ -388,8 +489,8 @@ function ProjectScreen() {
                     });
                   }}
                 />
-                <div className="terminal">
-                  <p>terminal · python, node ou go, e o arquivo</p>
+                <div className="bench-terminal copy-ok">
+                  <p className="bench-terminal-label">Terminal</p>
                   <div className="terminal-log">
                     {log.length === 0 && <p className="terminal-hint">A saída de cada comando aparece aqui.</p>}
                     {log.map((line, index) => (
@@ -418,22 +519,33 @@ function ProjectScreen() {
                     </button>
                   </form>
                 </div>
-              </section>
               <p className="status">{status}</p>
-              <div className="flow-actions">
-                <button className="btn btn-primary" type="button" onClick={deliver} disabled={busy}>
+              <div className="flow-actions bench-go">
+                <button
+                  className="btn btn-primary"
+                  type="button"
+                  onClick={() => {
+                    if (change && change !== "O plano mudou.") {
+                      setDefenseGate(true);
+                      void loadDefense();
+                      return;
+                    }
+                    void deliver();
+                  }}
+                  disabled={busy}
+                >
                   {change && change !== "O plano mudou." ? "Ir para a defesa" : "Continuar"} <span aria-hidden="true">→</span>
                 </button>
               </div>
-            </div>
-            <aside className="lab-chat" aria-label="IA do laboratório">
-              <div className="ide-bar">
+            </section>
+            <NoCopy className="bench-chat" as="aside" aria-label="IA do laboratório">
+              <div className="bench-ask-head">
                 <span>IA</span>
-                <span>{Math.min(tokens, tokenLimit).toLocaleString("pt-BR")} / {tokenLimit.toLocaleString("pt-BR")} tokens</span>
+                <span>{Math.min(tokens, tokenLimit).toLocaleString("pt-BR")} / {tokenLimit.toLocaleString("pt-BR")}</span>
               </div>
               <div className="helper-log">
                 {chat.length === 0 && !asking && (
-                  <p className="helper-line">Manda uma ideia. Ela faz e sugere o próximo passo.</p>
+                  <p className="helper-line">Peça uma peça. A resposta vem curta.</p>
                 )}
                 {chat.map((line, index) => (
                   <p className={line.role === "user" ? "helper-line is-you" : "helper-line"} key={`${line.role}-${index}`}>
@@ -445,7 +557,7 @@ function ProjectScreen() {
               {asking && <p className="lab-wait">{WAITING[waitIndex]}</p>}
               {tokens >= tokenLimit && <p className="lab-wait">Limite atingido. Você perdeu o uso da IA nesta prova.</p>}
               <form
-                className="helper-compose"
+                className="bench-compose copy-ok"
                 onSubmit={(event) => {
                   event.preventDefault();
                   ask();
@@ -467,7 +579,7 @@ function ProjectScreen() {
                   {asking ? "..." : "Pedir"}
                 </button>
               </form>
-            </aside>
+            </NoCopy>
           </div>
         )}
       </div>
