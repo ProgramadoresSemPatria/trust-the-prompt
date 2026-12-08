@@ -967,3 +967,30 @@ começa pelo framework. Ele desenha o estado do recurso e as transições. Ele
 cita um teste do caminho triste. Se a pessoa só descreve componente e não
 descreve o 409, ainda não fechou o fluxo. A profundidade aparece na falha, não
 no tutorial.
+
+## OpenAPI no CI
+O spec é gerado do código ou o código é gerado do spec. Os dois fontes
+divergem se ninguém compara. O CI quebra quando o JSON real não bate com o
+spec. A pegadinha é spec escrito à mão e desatualizado, usado como
+documentação falsa. Cliente gerado no commit evita a tela mandar campo que o
+servidor já renomeou. Exemplo do spec inclui o erro, não só o 200.
+
+## Logs de auditoria e LGPD
+Dado pessoal tem base legal, prazo e um jeito de apagar ou anonimizar. A
+pegadinha é backup eterno que desfaz o apagamento, ou log que guarda o CPF
+depois da conta sumir. O apagamento percorre banco, cache, busca e fila morta.
+Sem mapa de onde o dado mora, o pedido do titular não fecha. Máscara em
+ambiente de teste não é opcional.
+
+## Webhooks de saída
+Quando você chama o cliente, o timeout é curto e o retry é idempotente do lado
+dele. Você manda um id de evento. A pegadinha é retry imediato que derruba o
+cliente, ou assinar com segredo que está no repositório. A fila de saída tem
+dead-letter. O painel mostra o último status. Sem isso, o parceiro diz que não
+recebeu e você não tem prova.
+
+## Sessão e várias abas
+Duas abas salvam o mesmo formulário. Sem versão, a segunda apaga a primeira. A
+pegadinha é estado só no React e o refresh perder, ou estado no servidor sem
+ETag. Avise o conflito. Não mostre sucesso silencioso. O id da sessão não vai
+na URL, porque vaza em referer e em print de suporte.
