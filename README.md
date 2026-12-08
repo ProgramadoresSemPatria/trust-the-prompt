@@ -51,7 +51,7 @@ uvicorn src.app.main:app --reload --port 8000
 
 Health em http://localhost:8000/health. Swagger em http://localhost:8000/docs.
 
-A prova não tem servidor próprio. O site chama `python cli.py` dentro de `backend/assessment`. A chave do modelo fica no `.env` da raiz, na variável `GEMINI_API_KEY`.
+A prova não tem servidor próprio. O site chama `python cli.py` dentro de `backend/assessment`. A chave do modelo fica no `.env` da raiz, na variável `GROK_API_KEY`. O uso desconta do crédito da API do Grok, em console.x.ai.
 
 Testes da API:
 
