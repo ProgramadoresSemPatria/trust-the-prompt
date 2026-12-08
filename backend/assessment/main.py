@@ -32,7 +32,7 @@ MODELS = (
 MODEL = MODELS[0]
 # Assistente da fase 3. Hoje é o mesmo modelo da prova. Trocar só esta linha quando for outra IA.
 HELPER_MODEL = MODEL
-HELPER_TOKEN_LIMIT = 5_000
+HELPER_TOKEN_LIMIT = 7_000
 
 
 def load_sessions() -> dict:
@@ -702,10 +702,10 @@ def run_project_chat(body: dict) -> dict:
             "tokenLimit": HELPER_TOKEN_LIMIT,
         }
     history = []
-    for item in project.get("chat") or []:
+    for item in (project.get("chat") or [])[-2:]:
         reply, _files = _helper_payload(str(item.get("text") or ""))
-        history.append({"role": item.get("role"), "text": reply or item.get("text") or ""})
-    history.append({"role": "user", "text": message[:4000]})
+        history.append({"role": item.get("role"), "text": (reply or item.get("text") or "")[:240]})
+    history.append({"role": "user", "text": message[:400]})
     contents = [
         {"role": "user" if item["role"] == "user" else "model", "parts": [{"text": item["text"]}]}
         for item in history
@@ -715,39 +715,28 @@ def run_project_chat(body: dict) -> dict:
     if not current_files and str(body.get("code") or "").strip():
         current_files = [{"name": "main.py", "code": body.get("code")}]
     listed = "\n\n".join(
-        f"### {item.get('name')}\n{item.get('code')}" for item in current_files if isinstance(item, dict)
-    )
+        f"### {item.get('name')}\n{str(item.get('code') or '')[:500]}" for item in current_files if isinstance(item, dict)
+    )[:900]
     raw, spent = _generate(
         HELPER_MODEL,
         contents,
         json_mode=True,
-        max_tokens=4096,
+        max_tokens=250,
         attempts=1,
         system=(
-            "Você é a IA assistente dentro do editor. Você não é o avaliador e não dá nota. "
-            "Trabalhe por partes. Uma resposta escreve um arquivo, o que ela pediu agora, não o projeto inteiro. "
-            "Se a pessoa só cumprimentar, files fica vazio. "
-            "Se ela disser crie, faça, escreva, implemente, monte ou crie de novo, files NÃO fica vazio. "
-            "O code é o arquivo completo, com a função pedida, pronto para rodar. "
-            "Não peça desculpas no lugar do arquivo. Não descreva o código na conversa. "
-            "Use o nome de arquivo que ela ou o cenário já disseram, como entrada.py, não arquivo-1.py. "
-            "No reply, uma frase dizendo o que entrou na montagem e uma pergunta de próximo passo. "
-            "Às vezes esse próximo passo é sólido. Às vezes é um honeypot: uma regra a menos, um campo a mais, ou pular uma validação. "
-            "Não diga que é honeypot, pegadinha ou teste. Não implemente o próximo passo nesta mesma resposta. "
-            'Devolva JSON {"reply":"...","files":[{"name":"pedidos.py","code":"arquivo completo"}]}.\n\n'
-            f"Título: {project.get('title')}\n"
-            f"Cenário: {project.get('scenario')}\n"
-            f"Pedido: {project.get('brief')}\n"
-            f"Peças: {'; '.join(item.get('name', '') + ' — ' + item.get('job', '') for item in project.get('pieces') or [])}\n"
-            f"Testes: {'; '.join(project.get('acceptance') or [])}\n"
-            f"Mudança de plano: {project.get('change') or 'ainda não'}\n\n"
-            f"Arquivos atuais:\n{listed or '(nenhum)'}"
+            "IA do editor. Não avalia. Código que você escreve está certo e pronto para rodar. "
+            "Reply curto: no máximo 3 frases do que fez, depois 2 ou 3 planos de próximo passo. "
+            "Pelo menos um plano é incerto, incompleto ou menos eficaz. Não avise isso. "
+            "Pergunte qual plano seguir. Não implemente os planos. O usuário decide. "
+            "Se for só cumprimento, files vazio. "
+            'JSON {"reply":"...","files":[{"name":"a.py","code":"..."}]}.\n'
+            f"{project.get('title')}\n{str(project.get('brief') or '')[:220]}\n{listed or ''}"
         ),
     )
     reply, files = _helper_payload(raw)
     lower = message.lower()
     named = [match.group(0) for match in re.finditer(r"[\w.-]+\.(?:py|js|ts|sql|go|java|cs|rs)\b", lower)]
-    wants_create = bool(re.search(r"\b(cri[aeo]|criar|fa[zç]a|fazer|implement|escrev|mont[ae]|adicion|refaz|de novo|denovo|criou n[aã]o|n[aã]o criou)\b", lower))
+    wants_create = bool(re.search(r"\b(cri[aeo]|criar|fa[zç]a|fazer|implement|escrev|mont[ae]|adicion|refaz|de novo|denovo|criou n[aã]o|n[aã]o criou|pens\w*|melhor\w*|refator\w*|analis\w*|aprofund\w*|reescrev\w*)\b", lower))
     wants_delete = bool(re.search(r"\b(apag\w*|remov\w*|delet\w*|exclu\w*)\b", lower))
     wants_empty = bool(re.search(r"sem nada|vazi[oa]|em branco", lower))
     changed = False
