@@ -12,6 +12,8 @@ const TRACK_LABEL: Record<string, string> = {
   "ai-engineer": "AI Engineer",
 };
 
+const DEFAULT_AVATAR = "/images/brand/avatar-default.svg";
+
 type PublicCard = {
   slug: string;
   name: string;
@@ -104,6 +106,9 @@ function PublicScreen() {
     };
   }, [slug]);
 
+  const github = card ? githubHref(card.github) : "";
+  const linkedin = card ? linkedinHref(card.linkedin) : "";
+
   return (
     <main className="flow exam">
       <header className="exam-bar">
@@ -115,69 +120,65 @@ function PublicScreen() {
           <AccountBar compact />
         </div>
       </header>
-      <div className="wrap account-grid">
+      <div className="wrap account-page">
         {!card && (
-          <div className="exam-copy">
-            <p className="kicker">Perfil</p>
-            <h1>{status === "Abrindo o perfil." ? "Abrindo." : status === "Não foi possível abrir o perfil." ? "Não foi possível abrir." : "Perfil não encontrado."}</h1>
-            <p className="lead">{status}</p>
-          </div>
+          <section className="account-hero">
+            <div className="account-hero-copy">
+              <p className="kicker">Perfil</p>
+              <h1>{status === "Abrindo o perfil." ? "Abrindo." : "Perfil não encontrado."}</h1>
+              <p className="lead">{status}</p>
+            </div>
+          </section>
         )}
         {card && (
           <>
-            <div className="exam-copy">
-              <p className="kicker">Perfil público</p>
-              <h1>{card.name}</h1>
-              <p className="lead">{card.headline || "Candidato da Trust the Prompt."}</p>
-              {card.joined_at && <p className="quiz-note">Entrou em {formatWhen(card.joined_at)}</p>}
-            </div>
-            <section className="exam-card">
-              <p className="exam-card-kicker">Cartão</p>
-              <div className="account-avatar-row">
-                {card.has_avatar ? (
-                  <img className="account-photo" src={publicAvatarUrl(card.slug)} alt="" />
-                ) : (
-                  <span className="account-photo account-photo-empty" />
-                )}
-                <div>
-                  <h2>{card.name}</h2>
-                  <p>{card.headline || "Sem descrição ainda."}</p>
+            <section className="account-hero">
+              <div className="profile-hero">
+                <img
+                  className="account-photo"
+                  src={card.has_avatar ? publicAvatarUrl(card.slug) : DEFAULT_AVATAR}
+                  alt=""
+                />
+                <div className="account-hero-copy">
+                  <p className="kicker">Perfil público</p>
+                  <h1>{card.name}</h1>
+                  <p className="lead">{card.headline || "Candidato da Trust the Prompt."}</p>
+                  <div className="account-hero-meta">
+                    {card.joined_at ? <span>Entrou em {formatWhen(card.joined_at)}</span> : null}
+                    <span>/u/{card.slug}</span>
+                  </div>
+                  <ul className="profile-pills">
+                    {github ? (
+                      <li>
+                        <a href={github} target="_blank" rel="noreferrer">
+                          GitHub
+                        </a>
+                      </li>
+                    ) : null}
+                    {linkedin ? (
+                      <li>
+                        <a href={linkedin} target="_blank" rel="noreferrer">
+                          LinkedIn
+                        </a>
+                      </li>
+                    ) : null}
+                    {card.show_contact && card.contact_email ? (
+                      <li>
+                        <a href={`mailto:${card.contact_email}`}>{card.contact_email}</a>
+                      </li>
+                    ) : null}
+                    {card.has_cv ? (
+                      <li>
+                        <a href={publicCvUrl(card.slug)}>Currículo</a>
+                      </li>
+                    ) : null}
+                  </ul>
                 </div>
               </div>
-              <ul className="profile-links">
-                {githubHref(card.github) && (
-                  <li>
-                    <a href={githubHref(card.github)} target="_blank" rel="noreferrer">
-                      GitHub
-                    </a>
-                  </li>
-                )}
-                {linkedinHref(card.linkedin) && (
-                  <li>
-                    <a href={linkedinHref(card.linkedin)} target="_blank" rel="noreferrer">
-                      LinkedIn
-                    </a>
-                  </li>
-                )}
-                {card.show_contact && card.contact_email && (
-                  <li>
-                    <a href={`mailto:${card.contact_email}`}>{card.contact_email}</a>
-                  </li>
-                )}
-                {card.has_cv && (
-                  <li>
-                    <a href={publicCvUrl(card.slug)}>Currículo</a>
-                  </li>
-                )}
-              </ul>
-            </section>
-            <section className="exam-card">
-              <p className="exam-card-kicker">Provas</p>
-              <h2>Números</h2>
-              <ul className="account-stats">
+              <ul className="account-hero-stats">
                 <li>
                   <strong>{card.stats.completed}</strong>
-                  <span>Provas concluídas</span>
+                  <span>Provas</span>
                 </li>
                 <li>
                   <strong>{scoreLabel(card.stats.average)}</strong>
@@ -193,7 +194,7 @@ function PublicScreen() {
                 </li>
               </ul>
             </section>
-            {card.stats.certificates.length > 0 && (
+            {card.stats.certificates.length > 0 ? (
               <section className="exam-card exam-card-wide">
                 <p className="exam-card-kicker">Certificados</p>
                 <h2>O que já foi emitido</h2>
@@ -214,7 +215,7 @@ function PublicScreen() {
                   ))}
                 </ul>
               </section>
-            )}
+            ) : null}
           </>
         )}
       </div>

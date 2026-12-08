@@ -9,7 +9,6 @@ import {
   listAssessments,
   progress,
   updateCard,
-  updateConsents,
   updateMe,
   updatePassword,
   deleteAvatar,
@@ -27,6 +26,8 @@ const TRACK_LABEL: Record<string, string> = {
   "ai-engineer": "AI Engineer",
 };
 
+const DEFAULT_AVATAR = "/images/brand/avatar-default.svg";
+
 type Attempt = {
   quiz_id: string;
   track: string;
@@ -37,13 +38,6 @@ type Attempt = {
   level?: string | null;
   certificate_id?: string | null;
 };
-
-function publicNameOn(user: Profile | null) {
-  const rows = user?.consents?.filter((item) => item.consent_type === "PUBLIC_CERTIFICATE_NAME") || [];
-  if (!rows.length) return false;
-  const latest = [...rows].sort((left, right) => String(left.accepted_at).localeCompare(String(right.accepted_at))).at(-1);
-  return !latest?.revoked_at;
-}
 
 function formatWhen(value?: string | null) {
   if (!value) return "";
@@ -62,7 +56,6 @@ export default function ContaPage() {
   const [name, setName] = useState("");
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
-  const [allowName, setAllowName] = useState(true);
   const [headline, setHeadline] = useState("");
   const [github, setGithub] = useState("");
   const [linkedin, setLinkedin] = useState("");
@@ -81,7 +74,6 @@ export default function ContaPage() {
     saveProfile(payload);
     setUser(payload);
     setName(payload.full_name);
-    setAllowName(publicNameOn(payload));
     setHeadline(payload.card?.headline || "");
     setGithub(payload.card?.github || "");
     setLinkedin(payload.card?.linkedin || "");
@@ -98,9 +90,7 @@ export default function ContaPage() {
       return;
     }
     const stored = currentUser();
-    if (stored) {
-      applyUser(stored);
-    }
+    if (stored) applyUser(stored);
     fetchMe().then((payload) => {
       if (payload.error) {
         setStatus(payload.error);
@@ -153,21 +143,6 @@ export default function ContaPage() {
     setStatus("Senha atualizada.");
   }
 
-  async function saveConsent(next: boolean) {
-    setAllowName(next);
-    setBusy("consent");
-    setStatus("");
-    const payload = await updateConsents(next);
-    setBusy("");
-    if (payload.error) {
-      setAllowName(!next);
-      setStatus(payload.error);
-      return;
-    }
-    applyUser(payload);
-    setStatus(next ? "O nome entra no próximo certificado." : "Os próximos certificados saem como Candidato.");
-  }
-
   async function savePublicCard(event: React.FormEvent) {
     event.preventDefault();
     setBusy("card");
@@ -207,7 +182,10 @@ export default function ContaPage() {
       return;
     }
     applyUser(payload);
-    setAvatarPreview(URL.createObjectURL(file));
+    setAvatarPreview((current) => {
+      if (current) URL.revokeObjectURL(current);
+      return URL.createObjectURL(file);
+    });
     setStatus("Foto atualizada.");
   }
 
@@ -221,7 +199,10 @@ export default function ContaPage() {
       return;
     }
     applyUser(payload);
-    setAvatarPreview("");
+    setAvatarPreview((current) => {
+      if (current) URL.revokeObjectURL(current);
+      return "";
+    });
     setStatus("Foto removida.");
   }
 
@@ -327,6 +308,8 @@ export default function ContaPage() {
 
   const joined = formatWhen(user?.joined_at || user?.created_at);
   const stats = user?.stats;
+  const published = Boolean(user?.card?.is_public && user.card.slug);
+  const displayName = name.trim() || user?.full_name || "Sua conta";
 
   return (
     <main className="flow exam">
@@ -339,150 +322,52 @@ export default function ContaPage() {
           <AccountBar compact />
         </div>
       </header>
-      <div className="wrap account-grid">
-        <div className="exam-copy">
-          <p className="kicker">Conta</p>
-          <h1>A prova fica nesta pessoa.</h1>
-          <p className="lead">Nome, senha, o cartão público e o histórico das tentativas. O e-mail de login continua privado.</p>
-          <p className="status" role="status">
-            {status}
-          </p>
-        </div>
+      <div className="wrap account-page">
+        {status ? <p className="account-toast" role="status">{status}</p> : null}
 
-        <form className="exam-card" onSubmit={saveName}>
-          <p className="exam-card-kicker">Dados</p>
-          <h2>Quem você é</h2>
-          <label>
-            Nome
-            <input value={name} onChange={(event) => setName(event.target.value)} required minLength={2} />
-          </label>
-          <label>
-            E-mail de login
-            <input value={user?.email || ""} readOnly />
-          </label>
-          {joined && <p className="quiz-note">Entrou em {joined}</p>}
-          <p className="quiz-note">{user?.role === "CANDIDATE" ? "Candidato" : user?.role}</p>
-          <div className="flow-actions">
-            <button className="btn btn-primary" type="submit" disabled={busy === "name"}>
-              {busy === "name" ? "Salvando" : "Salvar nome"}
-            </button>
-          </div>
-        </form>
-
-        <form className="exam-card" onSubmit={savePassword}>
-          <p className="exam-card-kicker">Acesso</p>
-          <h2>Trocar senha</h2>
-          <PasswordField label="Senha atual" value={currentPassword} onChange={setCurrentPassword} required minLength={1} />
-          <PasswordField label="Senha nova" value={newPassword} onChange={setNewPassword} required minLength={8} />
-          <div className="flow-actions">
-            <button className="btn btn-primary" type="submit" disabled={busy === "password"}>
-              {busy === "password" ? "Salvando" : "Atualizar senha"}
-            </button>
-          </div>
-        </form>
-
-        <section className="exam-card">
-          <p className="exam-card-kicker">Certificado</p>
-          <h2>Nome público</h2>
-          <p>
-            <a href="/termos">Termos</a>, <a href="/privacidade">LGPD</a> e <a href="/ia">uso de IA</a> na correção são
-            obrigatórios. Isto aqui só decide se o certificado e a página pública mostram o seu nome.
-          </p>
-          <label className="choice">
-            <input
-              type="checkbox"
-              checked={allowName}
-              onChange={(event) => void saveConsent(event.target.checked)}
-              disabled={busy === "consent"}
-            />
-            Mostrar meu nome no próximo certificado
-          </label>
-        </section>
-
-        <form className="exam-card exam-card-wide" onSubmit={savePublicCard}>
-          <p className="exam-card-kicker">Perfil público</p>
-          <h2>Cartão para quem abre o link</h2>
-          <p>Foto, o que você faz, links e currículo. Só aparece em /u/{slug || "seu-nome"} se o perfil estiver público.</p>
-          <div className="account-avatar-row">
-            {avatarPreview ? <img className="account-photo" src={avatarPreview} alt="" /> : <span className="account-photo account-photo-empty" />}
-            <label className="btn btn-line">
-              {busy === "avatar" ? "Enviando" : "Enviar foto"}
-              <input type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(event) => void onAvatar(event)} disabled={busy === "avatar"} />
-            </label>
-            {avatarPreview ? (
-              <button className="btn btn-line" type="button" onClick={() => void removeAvatar()} disabled={busy === "avatar"}>
-                Remover foto
-              </button>
-            ) : null}
-          </div>
-          <p className="quiz-note">Jpg, png ou webp. No máximo 2 MB.</p>
-          <label>
-            O que faz
-            <textarea value={headline} onChange={(event) => setHeadline(event.target.value)} maxLength={400} rows={4} />
-          </label>
-          <label>
-            GitHub
-            <input value={github} onChange={(event) => setGithub(event.target.value)} placeholder="usuario ou URL" />
-          </label>
-          <label>
-            LinkedIn
-            <input value={linkedin} onChange={(event) => setLinkedin(event.target.value)} placeholder="https://www.linkedin.com/in/..." />
-          </label>
-          <label>
-            Contato público
-            <input type="email" value={contactEmail} onChange={(event) => setContactEmail(event.target.value)} placeholder="opcional, separado do login" />
-          </label>
-          <label>
-            Endereço
-            <input value={slug} onChange={(event) => setSlug(event.target.value.toLowerCase())} required minLength={3} maxLength={40} />
-          </label>
-          <label className="choice">
-            <input type="checkbox" checked={isPublic} onChange={(event) => setIsPublic(event.target.checked)} />
-            Perfil público
-          </label>
-          <label className="choice">
-            <input type="checkbox" checked={showContact} onChange={(event) => setShowContact(event.target.checked)} />
-            Mostrar o contato na página
-          </label>
-          <div className="account-file-row">
-            <label className="btn btn-line">
-              {busy === "cv" ? "Enviando" : hasCv ? "Trocar currículo" : "Enviar currículo PDF"}
-              <input type="file" accept="application/pdf" hidden onChange={(event) => void onCv(event)} disabled={busy === "cv"} />
-            </label>
-            {hasCv && (
-              <>
-                <button className="btn btn-line" type="button" onClick={() => void downloadCv()}>
-                  Baixar PDF
+        <section className="account-hero">
+          <div className="account-hero-top">
+            <div className="account-photo-edit">
+              {avatarPreview ? (
+                <img className="account-photo" src={avatarPreview} alt="" />
+              ) : (
+                <img className="account-photo" src={DEFAULT_AVATAR} alt="" />
+              )}
+              <label>
+                {busy === "avatar" ? "..." : avatarPreview ? "Trocar" : "Foto"}
+                <input type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(event) => void onAvatar(event)} disabled={busy === "avatar"} />
+              </label>
+            </div>
+            <div className="account-hero-copy">
+              <p className="kicker">Conta</p>
+              <h1>{displayName}</h1>
+              <p className="lead">{user?.email || "O e-mail de login continua privado."}</p>
+              <div className="account-hero-meta">
+                <span className={`account-chip${published ? " is-on" : ""}`}>{published ? "Público" : "Privado"}</span>
+                {joined ? <span>Entrou em {joined}</span> : null}
+                {user?.card?.slug ? <span>/u/{user.card.slug}</span> : null}
+              </div>
+              <div className="account-hero-actions">
+                {published ? (
+                  <a className="btn btn-line" href={`/u/${user?.card?.slug}`}>
+                    Ver perfil
+                  </a>
+                ) : null}
+                <button className="btn btn-line" type="button" onClick={() => void copyLink()}>
+                  Copiar link
                 </button>
-                <button className="btn btn-line" type="button" onClick={() => void removeCv()} disabled={busy === "cv"}>
-                  Remover PDF
-                </button>
-              </>
-            )}
+                {avatarPreview ? (
+                  <button className="btn btn-line" type="button" onClick={() => void removeAvatar()} disabled={busy === "avatar"}>
+                    Remover foto
+                  </button>
+                ) : null}
+              </div>
+            </div>
           </div>
-          <p className="quiz-note">Currículo em PDF. No máximo 5 MB.</p>
-          <div className="flow-actions">
-            <button className="btn btn-primary" type="submit" disabled={busy === "card"}>
-              {busy === "card" ? "Salvando" : "Salvar perfil"}
-            </button>
-            {user?.card?.is_public && user.card.slug ? (
-              <a className="btn btn-line" href={`/u/${user.card.slug}`}>
-                Ver perfil
-              </a>
-            ) : null}
-            <button className="btn btn-line" type="button" onClick={() => void copyLink()}>
-              Copiar link
-            </button>
-          </div>
-        </form>
-
-        <section className="exam-card exam-card-wide">
-          <p className="exam-card-kicker">Provas</p>
-          <h2>Números desta conta</h2>
-          <ul className="account-stats">
+          <ul className="account-hero-stats">
             <li>
               <strong>{stats?.completed ?? 0}</strong>
-              <span>Provas concluídas</span>
+              <span>Provas</span>
             </li>
             <li>
               <strong>{scoreLabel(stats?.average)}</strong>
@@ -498,6 +383,98 @@ export default function ContaPage() {
             </li>
           </ul>
         </section>
+
+        <div className="account-split">
+          <form className="exam-card" onSubmit={savePublicCard}>
+            <p className="exam-card-kicker">Presença</p>
+            <h2>Como você aparece.</h2>
+            <p>Quem abre o link vê só o que você publicar. O login nunca entra nessa página.</p>
+            <label className="account-switch">
+              <input type="checkbox" checked={isPublic} onChange={(event) => setIsPublic(event.target.checked)} />
+              <i aria-hidden="true" />
+              Perfil público
+            </label>
+            <label>
+              Endereço
+              <input value={slug} onChange={(event) => setSlug(event.target.value.toLowerCase())} required minLength={3} maxLength={40} />
+            </label>
+            <label>
+              O que faz
+              <textarea value={headline} onChange={(event) => setHeadline(event.target.value)} maxLength={400} rows={4} />
+            </label>
+            <label>
+              GitHub
+              <input value={github} onChange={(event) => setGithub(event.target.value)} placeholder="usuario ou URL" />
+            </label>
+            <label>
+              LinkedIn
+              <input value={linkedin} onChange={(event) => setLinkedin(event.target.value)} placeholder="https://www.linkedin.com/in/..." />
+            </label>
+            <label>
+              Contato público
+              <input type="email" value={contactEmail} onChange={(event) => setContactEmail(event.target.value)} placeholder="opcional, separado do login" />
+            </label>
+            <label className="account-switch">
+              <input type="checkbox" checked={showContact} onChange={(event) => setShowContact(event.target.checked)} />
+              <i aria-hidden="true" />
+              Mostrar o contato na página
+            </label>
+            <div className="account-file-row">
+              <label className="btn btn-line">
+                {busy === "cv" ? "Enviando" : hasCv ? "Trocar currículo" : "Enviar currículo PDF"}
+                <input type="file" accept="application/pdf" hidden onChange={(event) => void onCv(event)} disabled={busy === "cv"} />
+              </label>
+              {hasCv ? (
+                <>
+                  <button className="btn btn-line" type="button" onClick={() => void downloadCv()}>
+                    Baixar PDF
+                  </button>
+                  <button className="btn btn-line" type="button" onClick={() => void removeCv()} disabled={busy === "cv"}>
+                    Remover PDF
+                  </button>
+                </>
+              ) : null}
+            </div>
+            <p className="quiz-note">Foto até 2 MB. Currículo em PDF até 5 MB.</p>
+            <div className="flow-actions">
+              <button className="btn btn-primary" type="submit" disabled={busy === "card"}>
+                {busy === "card" ? "Salvando" : "Salvar perfil"}
+              </button>
+            </div>
+          </form>
+
+          <div className="account-stack">
+            <form className="exam-card" onSubmit={saveName}>
+              <p className="exam-card-kicker">Dados</p>
+              <h2>Conta</h2>
+              <label>
+                Nome
+                <input value={name} onChange={(event) => setName(event.target.value)} required minLength={2} />
+              </label>
+              <label>
+                E-mail de login
+                <input value={user?.email || ""} readOnly />
+              </label>
+              <div className="flow-actions">
+                <button className="btn btn-primary" type="submit" disabled={busy === "name"}>
+                  {busy === "name" ? "Salvando" : "Salvar nome"}
+                </button>
+              </div>
+            </form>
+
+            <form className="exam-card" onSubmit={savePassword}>
+              <p className="exam-card-kicker">Acesso</p>
+              <h2>Senha</h2>
+              <PasswordField label="Senha atual" value={currentPassword} onChange={setCurrentPassword} required minLength={1} />
+              <PasswordField label="Senha nova" value={newPassword} onChange={setNewPassword} required minLength={8} />
+              <div className="flow-actions">
+                <button className="btn btn-primary" type="submit" disabled={busy === "password"}>
+                  {busy === "password" ? "Salvando" : "Atualizar senha"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
 
         <section className="exam-card exam-card-wide">
           <p className="exam-card-kicker">Histórico</p>
@@ -540,17 +517,21 @@ export default function ContaPage() {
                         Resultado
                       </a>
                     ) : null}
-                    {attempt.certificate_id && (
+                    {attempt.certificate_id ? (
                       <a className="btn btn-line" href={`/verificar/${attempt.certificate_id}`}>
                         Certificado
                       </a>
-                    )}
+                    ) : null}
                   </div>
                 </li>
               ))}
             </ul>
           )}
         </section>
+
+        <p className="account-legal">
+          <a href="/termos">Termos</a> · <a href="/privacidade">Privacidade</a> · <a href="/ia">Uso de IA</a>
+        </p>
       </div>
     </main>
   );
