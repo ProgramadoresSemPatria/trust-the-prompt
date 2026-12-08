@@ -1,6 +1,13 @@
 import Link from "next/link";
 import { tracks } from "@/components/home/content";
 
+const shared = [
+  { n: "01", t: "15 conceitos", d: "Uma escolha em cada. A pergunta sai da trilha, não de um banco genérico." },
+  { n: "02", t: "5 códigos", d: "Você escolhe até cinco linguagens. O debug reparte os códigos entre elas." },
+  { n: "03", t: "Laboratório", d: "Um cenário para montar. A ajuda tem teto de uso e para quando o limite chega." },
+  { n: "04", t: "Defesa", d: "A prova lê o que você escreveu e pede o porquê daquela função, não de um tema solto." },
+];
+
 export default function TrilhasPage() {
   return (
     <main className="flow exam">
@@ -10,7 +17,7 @@ export default function TrilhasPage() {
             <img src="/images/brand/lantern.svg" alt="" width={22} height={22} />
             Trust the Prompt
           </a>
-          <Link href="/avaliacao">Começar avaliação</Link>
+          <Link href="/home">Voltar</Link>
         </div>
       </header>
       <div className="wrap pick">
@@ -18,32 +25,43 @@ export default function TrilhasPage() {
           <p className="kicker">As trilhas</p>
           <div className="section-title">
             <h1>O que cada prova pede.</h1>
-            <p>Conceitos da área, depois cinco códigos. A trilha muda a pergunta. O formato é o mesmo.</p>
+            <p>O formato é o mesmo nas três. Muda o domínio, a stack e o tipo de erro que a prova espera que você veja.</p>
           </div>
         </div>
-        <div className="trail-list">
+
+        <ol className="pick-shared">
+          {shared.map((item) => (
+            <li key={item.n}>
+              <span>{item.n}</span>
+              <strong>{item.t}</strong>
+              <p>{item.d}</p>
+            </li>
+          ))}
+        </ol>
+
+        <div className="pick-grid">
           {tracks.map((track) => (
-            <article className="trail" key={track.slug}>
-              <div className="track-mark" aria-hidden="true">
-                {track.mark}
+            <article className="pick-card" key={track.slug}>
+              <div className="track-top">
+                <span className="track-mark">{track.mark}</span>
+                <span className="track-no">{track.meta}</span>
               </div>
-              <div>
-                <p className="meta">{track.meta}</p>
-                <h2>{track.name}</h2>
-                <p className="trail-ask">{track.asks}</p>
-                <p>{track.text}</p>
-                <h3>No quiz</h3>
-                <ul>
-                  {track.concepts.map((item) => (
-                    <li key={item}>{item}</li>
-                  ))}
-                </ul>
-                <h3>No código</h3>
-                <p>{track.code}</p>
-                <a className="btn btn-primary" href={`/prova?trilha=${track.slug}`}>
-                  Começar {track.name} <span aria-hidden="true">→</span>
-                </a>
-              </div>
+              <h2>{track.name}</h2>
+              <p className="pick-ask">{track.asks}</p>
+              <p>{track.text}</p>
+              <p className="pick-stack">{track.topics}</p>
+              <p className="pick-stack">{track.stack}</p>
+              <h3>No quiz</h3>
+              <ul>
+                {track.concepts.map((item) => (
+                  <li key={item}>{item}</li>
+                ))}
+              </ul>
+              <h3>No código</h3>
+              <p>{track.code}</p>
+              <a className="track-go" href={`/prova?trilha=${track.slug}`}>
+                Começar {track.name} <span aria-hidden="true">→</span>
+              </a>
             </article>
           ))}
         </div>
