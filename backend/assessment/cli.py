@@ -4,7 +4,7 @@ import json
 import re
 import sys
 
-from main import run_debug, run_defense, run_fixes, run_grade, run_project, run_project_chat, run_project_save, run_quiz
+from main import run_debug, run_defense, run_fixes, run_grade, run_project, run_project_chat, run_project_save, run_quiz, run_score
 from runner import run_code, run_files
 
 
@@ -23,7 +23,7 @@ def _quota_label(quota_id: str) -> str:
 
 def explain_model_error(text: str) -> str:
     code = ""
-    match = re.search(r"Gemini HTTP (\d+)", text)
+    match = re.search(r"(?:Gemini|Modelo) HTTP (\d+)", text)
     if match:
         code = match.group(1)
     quotas = re.findall(r'"quotaId"\s*:\s*"([^"]+)"', text)
@@ -48,6 +48,8 @@ def explain_model_error(text: str) -> str:
         return f"O modelo recusou a chamada{f' ({code})' if code else ''}: {message[:280]}"
     if "ilegível" in text.lower():
         return "O modelo respondeu, mas o JSON veio ilegível."
+    if "ausente" in text.lower():
+        return "A chave GROK_API_KEY não está no .env."
     return "Não foi possível falar com o modelo agora. Tente de novo."
 
 
@@ -69,6 +71,8 @@ def main() -> None:
             payload = run_project_chat(json.loads(sys.stdin.read() or "{}"))
         elif command == "defense":
             payload = run_defense(json.loads(sys.stdin.read() or "{}"))
+        elif command == "score":
+            payload = run_score(json.loads(sys.stdin.read() or "{}"))
         elif command == "project-save":
             payload = run_project_save(json.loads(sys.stdin.read() or "{}"))
         elif command == "run":
