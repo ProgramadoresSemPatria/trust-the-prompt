@@ -1,24 +1,19 @@
-"""Grok escolhe módulos só entre slugs do catálogo. Sem chave, a montagem determinística vale."""
+"""O LLM escolhe módulos só entre slugs do catálogo. Sem chave, vale a montagem determinística."""
 
 from __future__ import annotations
 
 import json
-import os
+import logging
 import urllib.error
 import urllib.request
-from pathlib import Path
+
+from src.config.llm import LLM_USER_AGENT, load_llm_config, sanitize_llm_error_body
+
+logger = logging.getLogger(__name__)
 
 
 def _api_key() -> str:
-    if os.environ.get("GROK_API_KEY"):
-        return os.environ["GROK_API_KEY"]
-    env = Path(__file__).resolve().parents[4] / ".env"
-    if env.exists():
-        for line in env.read_text(encoding="utf-8").splitlines():
-            name, _, value = line.partition("=")
-            if name.strip() == "GROK_API_KEY" and value.strip():
-                return value.strip().strip('"').strip("'")
-    return ""
+    return load_llm_config().api_key
 
 
 def refine_trail(areas: list[dict], catalog: list[dict], weekly_hours: int) -> str | None:
@@ -35,8 +30,9 @@ def refine_trail(areas: list[dict], catalog: list[dict], weekly_hours: int) -> s
         {"areas": areas, "weekly_hours": weekly_hours, "catalog": catalog[:180]},
         ensure_ascii=False,
     )
+    config = load_llm_config()
     body = {
-        "model": "grok-3",
+        "model": config.study_path_model,
         "temperature": 0.2,
         "max_tokens": 2500,
         "response_format": {"type": "json_object"},
@@ -46,14 +42,23 @@ def refine_trail(areas: list[dict], catalog: list[dict], weekly_hours: int) -> s
         ],
     }
     request = urllib.request.Request(
-        "https://api.x.ai/v1/chat/completions",
+        config.chat_completions_url,
         data=json.dumps(body).encode(),
-        headers={"Content-Type": "application/json", "Authorization": f"Bearer {key}"},
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {key}",
+            "User-Agent": LLM_USER_AGENT,
+        },
         method="POST",
     )
     try:
         with urllib.request.urlopen(request, timeout=45) as response:
             data = json.load(response)
         return str(data["choices"][0]["message"].get("content") or "").strip() or None
-    except (urllib.error.URLError, urllib.error.HTTPError, KeyError, TimeoutError, json.JSONDecodeError):
+    except urllib.error.HTTPError as error:
+        detail = error.read().decode("utf-8", errors="replace")
+        safe_detail = sanitize_llm_error_body(detail, key, body.get("messages"))
+        logger.warning("LLM provider HTTP error status=%s body=%s", error.code, safe_detail)
+        return None
+    except (urllib.error.URLError, KeyError, TimeoutError, json.JSONDecodeError):
         return None

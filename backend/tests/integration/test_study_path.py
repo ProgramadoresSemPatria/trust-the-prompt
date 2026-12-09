@@ -1,4 +1,6 @@
 from datetime import datetime, timezone
+import io
+import json
 
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
@@ -121,3 +123,34 @@ def test_member_gets_catalog_only_trail_and_checkpoint_gate(client: TestClient, 
     opened = client.get("/api/v1/study-trail", headers=headers)
     learn_open = [item for item in opened.json()["modules"] if item["kind"] == "learn"]
     assert learn_open[1]["status"] != "locked"
+
+
+def test_study_path_llm_uses_configured_helper_model_and_base_url(monkeypatch) -> None:
+    from src.modules.study_path.application import llm
+
+    monkeypatch.setenv("LLM_API_KEY", "chave-teste")
+    monkeypatch.setenv("LLM_BASE_URL", "https://llm.example/v1")
+    monkeypatch.setenv("LLM_MODEL", "modelo-principal")
+    monkeypatch.setenv("LLM_HELPER_MODEL", "modelo-trilha")
+
+    captured: dict[str, object] = {}
+
+    class Response(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            self.close()
+
+    def fake_urlopen(request, timeout):
+        captured["url"] = request.full_url
+        captured["body"] = json.loads(request.data.decode("utf-8"))
+        captured["user_agent"] = request.get_header("User-agent")
+        captured["timeout"] = timeout
+        return Response(b'{"choices":[{"message":{"content":"{\\"modules\\":[]}"}}]}')
+
+    monkeypatch.setattr(llm.urllib.request, "urlopen", fake_urlopen)
+    assert llm.refine_trail([], [], 4) == '{"modules":[]}'
+    assert captured["url"] == "https://llm.example/v1/chat/completions"
+    assert captured["body"]["model"] == "modelo-trilha"
+    assert captured["user_agent"] == "trust-the-prompt/1.0"

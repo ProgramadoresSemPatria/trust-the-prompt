@@ -1,3 +1,5 @@
+import logging
+import re
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -43,11 +45,35 @@ from src.modules.identity_auth.api.dependencies import get_current_user, require
 from src.modules.identity_auth.application.service import public_name_allowed
 from src.modules.identity_auth.application.plans import has_study_path, wait_days_for
 from src.modules.identity_auth.domain.models import User, UserRole
+from src.config.llm import load_llm_config
 from src.modules.tracks_catalog.domain.models import Track
 from src.platform.database.session import get_db
 
 router = APIRouter(prefix="/assessments", tags=["Prova"])
 verify_router = APIRouter(tags=["Certificado"])
+logger = logging.getLogger(__name__)
+
+
+def _sanitized_engine_error(exc: RuntimeError) -> str:
+    message = str(exc)
+    api_key = load_llm_config().api_key
+    if api_key:
+        message = message.replace(api_key, "[chave redigida]")
+    # HTTP errors can carry a provider response body; omit it to avoid logging
+    # echoed prompt content. Keep transport diagnostics such as invalid URLs.
+    message = re.sub(
+        r"(Modelo HTTP \d+: )(?!falha de conexão).*",
+        r"\1[detalhes do provedor omitidos]",
+        message,
+        flags=re.IGNORECASE | re.DOTALL,
+    )
+    message = re.sub(
+        r"(?i)(authorization\s*[:=]\s*(?:bearer\s+)?)[^\s,;\"']+",
+        r"\1[redigido]",
+        message,
+    )
+    message = re.sub(r"(?i)bearer\s+[A-Za-z0-9._~+/=-]+", "Bearer [redigido]", message)
+    return message
 
 
 def _ok(payload: dict):
@@ -60,9 +86,14 @@ def _call_engine(fn, body: dict):
     try:
         return _ok(fn(body))
     except RuntimeError as exc:
+        logger.error(
+            "Falha no motor de avaliação (%s): %s",
+            type(exc).__name__,
+            _sanitized_engine_error(exc),
+        )
         message = str(exc)
-        if "GROK_API_KEY" in message:
-            detail = "Serviço de IA não configurado no servidor."
+        if "LLM_API_KEY" in message or "GROK_API_KEY" in message:
+            detail = "Configure LLM_API_KEY ou GROK_API_KEY no ambiente do servidor."
         elif "ocupada" in message.lower():
             detail = "A sessão da prova está ocupada. Tente novamente em instantes."
         else:
