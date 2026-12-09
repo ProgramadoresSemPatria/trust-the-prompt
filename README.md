@@ -97,6 +97,10 @@ docker compose up -d
 
 Ajuste `DATABASE_URL` no `.env` para o Postgres e rode `alembic upgrade head`.
 
+### Contexto compartilhado da tentativa
+
+No início da tentativa, a recuperação busca até 10 chunks (dois por tema) e os salva na sessão. Quiz, debugger, laboratório, defesa e nota reutilizam esse contexto; o debugger gera cinco códigos na hora, um por tema, com uma chamada à LLM.
+
 ### Testes da API
 
 ```bash
