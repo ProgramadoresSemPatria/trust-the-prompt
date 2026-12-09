@@ -288,6 +288,36 @@ export function deleteCv() {
   return request("/api/v1/me/cv", undefined, "DELETE");
 }
 
+export async function readPrivateFile(
+  path: string,
+): Promise<{ blob: Blob; error?: never } | { blob?: never; error: string }> {
+  async function read(retried: boolean): Promise<{ blob: Blob; error?: never } | { blob?: never; error: string }> {
+    const token = accessToken();
+    if (!token && typeof window !== "undefined") {
+      window.location.href = loginUrl(window.location.pathname + window.location.search);
+      return { error: "Entre na conta para continuar." };
+    }
+
+    const response = await fetch(`${API_BASE}${path}`, {
+      method: "GET",
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (response.status === 401 && typeof window !== "undefined") {
+      if (!retried && (await tryRefresh())) return read(true);
+      clearSession();
+      window.location.href = loginUrl(window.location.pathname + window.location.search);
+      return { error: "Sessão expirada. Entre de novo." };
+    }
+    if (!response.ok) {
+      const payload = await response.json().catch(() => ({}));
+      return { error: detail(payload, "Não foi possível carregar o arquivo.") };
+    }
+    return { blob: await response.blob() };
+  }
+
+  return read(false);
+}
+
 export function publicAvatarUrl(slug: string) {
   return `${API_BASE}/api/v1/u/${encodeURIComponent(slug)}/avatar`;
 }
