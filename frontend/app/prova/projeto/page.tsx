@@ -203,11 +203,6 @@ function ProjectScreen() {
     return request;
   }
 
-  useEffect(() => {
-    if (!quizId || !change || change === "O plano mudou.") return;
-    void loadDefense();
-  }, [quizId, change]);
-
   async function finishDefense() {
     const current = defense[defenseStep];
     const written = (picks[current.id] || "").trim();
