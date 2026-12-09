@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import json
+import logging
 import urllib.error
 import urllib.request
 
-from src.config.llm import load_llm_config
+from src.config.llm import LLM_USER_AGENT, load_llm_config, sanitize_llm_error_body
+
+logger = logging.getLogger(__name__)
 
 
 def _api_key() -> str:
@@ -41,12 +44,21 @@ def refine_trail(areas: list[dict], catalog: list[dict], weekly_hours: int) -> s
     request = urllib.request.Request(
         config.chat_completions_url,
         data=json.dumps(body).encode(),
-        headers={"Content-Type": "application/json", "Authorization": f"Bearer {key}"},
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {key}",
+            "User-Agent": LLM_USER_AGENT,
+        },
         method="POST",
     )
     try:
         with urllib.request.urlopen(request, timeout=45) as response:
             data = json.load(response)
         return str(data["choices"][0]["message"].get("content") or "").strip() or None
-    except (urllib.error.URLError, urllib.error.HTTPError, KeyError, TimeoutError, json.JSONDecodeError):
+    except urllib.error.HTTPError as error:
+        detail = error.read().decode("utf-8", errors="replace")
+        safe_detail = sanitize_llm_error_body(detail, key, body.get("messages"))
+        logger.warning("LLM provider HTTP error status=%s body=%s", error.code, safe_detail)
+        return None
+    except (urllib.error.URLError, KeyError, TimeoutError, json.JSONDecodeError):
         return None

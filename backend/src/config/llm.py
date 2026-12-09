@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import os
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -10,6 +12,47 @@ DEFAULT_LLM_BASE_URL = "https://api.x.ai/v1"
 DEFAULT_LLM_MODEL = "grok-4"
 DEFAULT_STUDY_PATH_MODEL = "grok-3"
 DEFAULT_LLM_MODELS = ("grok-4", "grok-3")
+LLM_USER_AGENT = "trust-the-prompt/1.0"
+
+
+def sanitize_llm_error_body(body: str, api_key: str, messages: object) -> str:
+    """Remove credentials and request message content before logging provider errors."""
+    try:
+        parsed = json.loads(body)
+    except (TypeError, json.JSONDecodeError):
+        sanitized = body
+    else:
+        def redact_content(value):
+            if isinstance(value, dict):
+                return {
+                    key: "[redigido]" if key.lower() in {"authorization", "api_key"}
+                    else "[conteúdo omitido]" if key.lower() in {"messages", "prompt", "content"}
+                    else redact_content(item)
+                    for key, item in value.items()
+                }
+            if isinstance(value, list):
+                return [redact_content(item) for item in value]
+            return value
+
+        sanitized = json.dumps(redact_content(parsed), ensure_ascii=False)
+
+    if api_key:
+        sanitized = sanitized.replace(api_key, "[chave redigida]")
+    sanitized = re.sub(
+        r"(?i)(authorization\s*[:=]\s*(?:bearer\s+)?)[^\s,;\"']+",
+        r"\1[redigido]",
+        sanitized,
+    )
+    sanitized = re.sub(r"(?i)bearer\s+[A-Za-z0-9._~+/=-]+", "Bearer [redigido]", sanitized)
+
+    if isinstance(messages, list):
+        for item in messages:
+            if not isinstance(item, dict) or item.get("role") != "user":
+                continue
+            content = item.get("content")
+            if isinstance(content, str) and content:
+                sanitized = sanitized.replace(content, "[mensagem do usuário omitida]")
+    return sanitized[:300]
 
 
 @dataclass(frozen=True)

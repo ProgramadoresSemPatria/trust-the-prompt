@@ -145,6 +145,7 @@ def test_study_path_llm_uses_configured_helper_model_and_base_url(monkeypatch) -
     def fake_urlopen(request, timeout):
         captured["url"] = request.full_url
         captured["body"] = json.loads(request.data.decode("utf-8"))
+        captured["user_agent"] = request.get_header("User-agent")
         captured["timeout"] = timeout
         return Response(b'{"choices":[{"message":{"content":"{\\"modules\\":[]}"}}]}')
 
@@ -152,3 +153,4 @@ def test_study_path_llm_uses_configured_helper_model_and_base_url(monkeypatch) -
     assert llm.refine_trail([], [], 4) == '{"modules":[]}'
     assert captured["url"] == "https://llm.example/v1/chat/completions"
     assert captured["body"]["model"] == "modelo-trilha"
+    assert captured["user_agent"] == "trust-the-prompt/1.0"

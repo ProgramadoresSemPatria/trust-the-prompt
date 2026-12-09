@@ -3,6 +3,7 @@
 import hashlib
 import hmac
 import json
+import logging
 import os
 import random
 import re
@@ -20,12 +21,18 @@ BACKEND_ROOT = Path(__file__).resolve().parents[1]
 if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
-from src.config.llm import load_llm_config, require_llm_api_key  # noqa: E402
+from src.config.llm import (  # noqa: E402
+    LLM_USER_AGENT,
+    load_llm_config,
+    require_llm_api_key,
+    sanitize_llm_error_body,
+)
 from attempt_db import drop_session_prefix, load_session_map, save_defense, save_session_map, sync_attempt  # noqa: E402
 from knowledge import CATALOG, LABELS  # noqa: E402
 
 SESSIONS = Path(__file__).resolve().parents[1] / "var" / "sessions.json"
 LOCK = SESSIONS.with_suffix(".lock")
+logger = logging.getLogger(__name__)
 _LLM_CONFIG = load_llm_config(__file__)
 MODELS = _LLM_CONFIG.models
 MODEL = _LLM_CONFIG.model
@@ -230,6 +237,7 @@ def _generate(model: str, contents: list, *, json_mode: bool, system: str = "", 
                 headers={
                     "Content-Type": "application/json",
                     "Authorization": f"Bearer {api_key}",
+                    "User-Agent": LLM_USER_AGENT,
                 },
                 method="POST",
             )
@@ -242,8 +250,9 @@ def _generate(model: str, contents: list, *, json_mode: bool, system: str = "", 
                 return text, tokens
             except urllib.error.HTTPError as error:
                 detail = error.read().decode("utf-8", errors="replace")
-                detail = detail.replace(api_key, "[redigida]")
-                last_error = f"Modelo HTTP {error.code}: {detail[:2000]}"
+                safe_detail = sanitize_llm_error_body(detail, api_key, body.get("messages"))
+                logger.warning("LLM provider HTTP error status=%s body=%s", error.code, safe_detail)
+                last_error = f"Modelo HTTP {error.code}: {safe_detail}"
                 if error.code in (429, 503, 529) and retries < 1:
                     retries += 1
                     time.sleep(1.5)

@@ -212,13 +212,16 @@ def test_generate_converts_url_error_to_runtime_error(monkeypatch: pytest.Monkey
     monkeypatch.delenv("LLM_API_KEY", raising=False)
     monkeypatch.setenv("GROK_API_KEY", "chave-teste")
     monkeypatch.setattr(exam_main.time, "sleep", lambda _s: None)
+    captured: list[str | None] = []
 
-    def broken_urlopen(*args, **kwargs):
+    def broken_urlopen(request, **kwargs):
+        captured.append(request.get_header("User-agent"))
         raise urllib.error.URLError("sem dns")
 
     monkeypatch.setattr(exam_main.urllib.request, "urlopen", broken_urlopen)
     with pytest.raises(RuntimeError, match="falha de conexão"):
         exam_main._generate("grok-4", [{"role": "user", "parts": [{"text": "oi"}]}], json_mode=False)
+    assert captured and set(captured) == {"trust-the-prompt/1.0"}
 
 
 def test_start_assessment_returns_503_when_ai_unavailable(
