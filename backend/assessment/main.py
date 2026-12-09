@@ -1871,7 +1871,7 @@ def run_project_save(body: dict) -> dict:
         sync_attempt(sessions, quiz_id, str(body.get("userId") or ""))
         return {
             "saved": True,
-            "change": brief["change"],
+            "change": str(brief.get("change") or ""),
             "passedTests": passed_n,
             "totalTests": total_n,
             "tries": int(brief.get("lab_tries") or 0),
