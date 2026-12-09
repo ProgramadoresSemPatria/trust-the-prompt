@@ -7,6 +7,7 @@ import os
 import random
 import re
 import secrets
+import sys
 import threading
 import time
 import urllib.error
@@ -14,18 +15,20 @@ import urllib.request
 from pathlib import Path
 from uuid import uuid4
 
-from attempt_db import drop_session_prefix, load_session_map, save_defense, save_session_map, sync_attempt
-from knowledge import CATALOG, LABELS
+BACKEND_ROOT = Path(__file__).resolve().parents[1]
+if str(BACKEND_ROOT) not in sys.path:
+    sys.path.insert(0, str(BACKEND_ROOT))
+
+from src.config.llm import load_llm_config, require_llm_api_key  # noqa: E402
+from attempt_db import drop_session_prefix, load_session_map, save_defense, save_session_map, sync_attempt  # noqa: E402
+from knowledge import CATALOG, LABELS  # noqa: E402
 
 SESSIONS = Path(__file__).resolve().parents[1] / "var" / "sessions.json"
 LOCK = SESSIONS.with_suffix(".lock")
-MODELS = (
-    "grok-4",
-    "grok-3",
-)
-MODEL = MODELS[0]
-# Assistente da fase 3. Hoje é o mesmo modelo da prova. Trocar só esta linha quando for outra IA.
-HELPER_MODEL = MODEL
+_LLM_CONFIG = load_llm_config(__file__)
+MODELS = _LLM_CONFIG.models
+MODEL = _LLM_CONFIG.model
+HELPER_MODEL = _LLM_CONFIG.helper_model
 HELPER_TOKEN_LIMIT = 7_000
 DEBUG_TRY_LIMIT = 3
 LAB_TRY_LIMIT = 4
@@ -174,18 +177,7 @@ def _used_prompts(user_id: str, kind: str) -> str:
 
 
 def _api_key() -> str:
-    import os
-    if os.environ.get("GROK_API_KEY"):
-        return os.environ["GROK_API_KEY"]
-    here = Path(__file__).resolve()
-    for env in (here.parents[1] / ".env", here.parents[2] / ".env"):
-        if not env.exists():
-            continue
-        for line in env.read_text(encoding="utf-8").splitlines():
-            name, _, value = line.partition("=")
-            if name.strip() == "GROK_API_KEY" and value.strip():
-                return value.strip().strip('"').strip("'")
-    raise RuntimeError("GROK_API_KEY ausente")
+    return require_llm_api_key(__file__)
 
 
 def _messages(contents: list) -> list[dict[str, str]]:
@@ -230,12 +222,13 @@ def _generate(model: str, contents: list, *, json_mode: bool, system: str = "", 
         body["model"] = candidate
         retries = 0
         while True:
+            api_key = _api_key()
             request = urllib.request.Request(
-                "https://api.x.ai/v1/chat/completions",
+                load_llm_config(__file__).chat_completions_url,
                 data=json.dumps(body).encode(),
                 headers={
                     "Content-Type": "application/json",
-                    "Authorization": f"Bearer {_api_key()}",
+                    "Authorization": f"Bearer {api_key}",
                 },
                 method="POST",
             )
@@ -248,6 +241,7 @@ def _generate(model: str, contents: list, *, json_mode: bool, system: str = "", 
                 return text, tokens
             except urllib.error.HTTPError as error:
                 detail = error.read().decode("utf-8", errors="replace")
+                detail = detail.replace(api_key, "[redigida]")
                 last_error = f"Modelo HTTP {error.code}: {detail[:2000]}"
                 if error.code in (429, 503, 529) and retries < 1:
                     retries += 1
@@ -256,7 +250,7 @@ def _generate(model: str, contents: list, *, json_mode: bool, system: str = "", 
                 if error.code in (429, 503, 529):
                     time.sleep(1.5)
                     break
-                raise RuntimeError(last_error) from error
+                raise RuntimeError(last_error) from None
             except (KeyError, IndexError, ValueError, json.JSONDecodeError) as error:
                 raise RuntimeError(f"Resposta do modelo ilegível: {error}") from error
             except (TimeoutError, urllib.error.URLError, OSError) as error:

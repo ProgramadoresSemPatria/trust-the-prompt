@@ -61,8 +61,8 @@ def _call_engine(fn, body: dict):
         return _ok(fn(body))
     except RuntimeError as exc:
         message = str(exc)
-        if "GROK_API_KEY" in message:
-            detail = "Serviço de IA não configurado no servidor."
+        if "LLM_API_KEY" in message or "GROK_API_KEY" in message:
+            detail = "Configure LLM_API_KEY ou GROK_API_KEY no ambiente do servidor."
         elif "ocupada" in message.lower():
             detail = "A sessão da prova está ocupada. Tente novamente em instantes."
         else:

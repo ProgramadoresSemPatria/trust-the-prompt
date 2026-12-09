@@ -39,6 +39,8 @@ def explain_model_error(text: str) -> str:
     match = re.search(r"(?:Gemini|Modelo) HTTP (\d+)", text)
     if match:
         code = match.group(1)
+    if "LLM_API_KEY" in text or "GROK_API_KEY" in text:
+        return "Configure LLM_API_KEY ou GROK_API_KEY no ambiente do servidor."
     quotas = re.findall(r'"quotaId"\s*:\s*"([^"]+)"', text)
     if not quotas:
         quotas = re.findall(r'"quotaMetric"\s*:\s*"([^"]+)"', text)

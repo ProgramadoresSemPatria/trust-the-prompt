@@ -121,14 +121,95 @@ def test_api_key_reads_backend_dotenv(tmp_path: Path, monkeypatch: pytest.Monkey
     fake_assessment.mkdir(parents=True)
     (fake_backend / ".env").write_text('GROK_API_KEY="chave-do-backend"\n', encoding="utf-8")
 
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
     monkeypatch.delenv("GROK_API_KEY", raising=False)
     monkeypatch.setattr(exam_main, "__file__", str(fake_assessment / "main.py"))
     assert exam_main._api_key() == "chave-do-backend"
 
 
+def test_llm_config_preserves_grok_defaults_and_uses_configured_models(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.config.llm import DEFAULT_LLM_BASE_URL, load_llm_config
+
+    fake_backend = tmp_path / "backend"
+    fake_assessment = fake_backend / "assessment"
+    fake_assessment.mkdir(parents=True)
+    anchor = fake_assessment / "main.py"
+    anchor.touch()
+
+    for name in ("LLM_API_KEY", "GROK_API_KEY", "LLM_BASE_URL", "LLM_MODEL", "LLM_HELPER_MODEL"):
+        monkeypatch.delenv(name, raising=False)
+    defaults = load_llm_config(anchor)
+    assert defaults.base_url == DEFAULT_LLM_BASE_URL
+    assert defaults.model == "grok-4"
+    assert defaults.helper_model == "grok-4"
+    assert defaults.study_path_model == "grok-3"
+    assert defaults.models == ("grok-4", "grok-3")
+
+    monkeypatch.setenv("LLM_MODEL", "modelo-configurado")
+    configured = load_llm_config(anchor)
+    assert configured.model == "modelo-configurado"
+    assert configured.helper_model == "modelo-configurado"
+    assert configured.study_path_model == "modelo-configurado"
+    assert configured.models == ("modelo-configurado",)
+
+    monkeypatch.setenv("LLM_HELPER_MODEL", "modelo-auxiliar")
+    helper_configured = load_llm_config(anchor)
+    assert helper_configured.model == "modelo-configurado"
+    assert helper_configured.helper_model == "modelo-auxiliar"
+    assert helper_configured.study_path_model == "modelo-auxiliar"
+
+
+def test_llm_key_precedence_and_missing_key_message(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.config.llm import load_llm_config, require_llm_api_key
+
+    fake_backend = tmp_path / "backend"
+    fake_assessment = fake_backend / "assessment"
+    fake_assessment.mkdir(parents=True)
+    anchor = fake_assessment / "main.py"
+    anchor.touch()
+    (fake_backend / ".env").write_text("LLM_API_KEY=chave-do-arquivo\n", encoding="utf-8")
+
+    monkeypatch.setenv("GROK_API_KEY", "chave-legada")
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
+    # Variável do processo vence o arquivo; a chave nova vence a legada no processo.
+    assert load_llm_config(anchor).api_key == "chave-legada"
+    monkeypatch.setenv("LLM_API_KEY", "chave-nova")
+    config = load_llm_config(anchor)
+    assert config.api_key == "chave-nova"
+    assert "chave-nova" not in repr(config)
+
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
+    monkeypatch.delenv("GROK_API_KEY", raising=False)
+    (fake_backend / ".env").unlink()
+    with pytest.raises(RuntimeError, match="LLM_API_KEY ou GROK_API_KEY"):
+        require_llm_api_key(anchor)
+
+
+def test_missing_llm_key_api_error_names_configuration_variables() -> None:
+    from fastapi import HTTPException
+    from src.modules.assessments.api.router import _call_engine
+    from cli import explain_model_error
+
+    def missing_key(_body: dict):
+        raise RuntimeError("Configure LLM_API_KEY ou GROK_API_KEY no ambiente do servidor.")
+
+    with pytest.raises(HTTPException) as captured:
+        _call_engine(missing_key, {})
+    assert captured.value.status_code == 503
+    assert captured.value.detail == "Configure LLM_API_KEY ou GROK_API_KEY no ambiente do servidor."
+    assert explain_model_error("Configure LLM_API_KEY ou GROK_API_KEY no ambiente do servidor.") == captured.value.detail
+
+
 def test_generate_converts_url_error_to_runtime_error(monkeypatch: pytest.MonkeyPatch) -> None:
     import main as exam_main
 
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
     monkeypatch.setenv("GROK_API_KEY", "chave-teste")
     monkeypatch.setattr(exam_main.time, "sleep", lambda _s: None)
 
