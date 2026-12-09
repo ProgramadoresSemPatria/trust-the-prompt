@@ -80,7 +80,7 @@ export function HomeLanding() {
           </a>
 
           <nav className="nav" aria-label="Seções">
-            <a href="#trilhas">Trilhas</a>
+            <a href="#trilhas">Tipos</a>
             <a href="#como">Como funciona</a>
             <a href="/ranking">Ranking</a>
             <a href="/trilha">Trilhas</a>
@@ -108,7 +108,7 @@ export function HomeLanding() {
 
       <div className="sheet" id="sheet" hidden={!menuOpen}>
         <a href="#trilhas" onClick={closeMenu}>
-          Trilhas
+          Tipos
         </a>
         <a href="#como" onClick={closeMenu}>
           Como funciona
