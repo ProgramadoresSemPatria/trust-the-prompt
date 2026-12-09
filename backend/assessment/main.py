@@ -1156,6 +1156,70 @@ def _helper_payload(raw: str) -> tuple[str, list]:
     return text, []
 
 
+_CHAT_FILE_RE = re.compile(r"[\w.-]+\.(?:py|js|ts|sql|go|java|cs|rs)\b")
+_CHAT_CREATE_RE = re.compile(r"\b(cri[aeo]|criar|fa[zç]a|fazer|implement\w*|escrev\w*|mont[ae]\w*|adicion\w*|refaz\w*|reescrev\w*)\b")
+_CHAT_DELETE_VERB_RE = re.compile(r"\b(apag\w*|remov\w*|delet\w*|exclu\w*|limp\w*)\b")
+_CHAT_DELETE_ALL_RE = re.compile(r"\b(apag\w*|remov\w*|delet\w*|exclu\w*|limp\w*)\s+(todos?\s+os?\s+arquivos?|os?\s+arquivos?|tudo|a\s+montagem|o\s+editor)\b")
+_CHAT_EMPTY_RE = re.compile(r"sem nada|vazi[oa]|em branco")
+
+
+def _apply_chat_file_changes(
+    message: str,
+    reply: str,
+    ai_files: list[dict],
+    current_files: list[dict],
+) -> tuple[str, list[dict], bool]:
+    """Aplica alterações de arquivos do chat sem apagar código existente por engano."""
+    lower = message.lower()
+    named = list(dict.fromkeys(match.group(0) for match in _CHAT_FILE_RE.finditer(lower)))
+    wants_create = bool(_CHAT_CREATE_RE.search(lower))
+    wants_empty = bool(_CHAT_EMPTY_RE.search(lower))
+    delete_named = bool(_CHAT_DELETE_VERB_RE.search(lower)) and bool(named)
+    delete_all = bool(_CHAT_DELETE_ALL_RE.search(lower)) and not named
+
+    kept: dict[str, dict] = {}
+    for item in current_files:
+        if isinstance(item, dict) and str(item.get("name") or "").strip():
+            name = str(item["name"]).strip()
+            kept[name.lower()] = {"name": name, "code": str(item.get("code") or "")}
+
+    changed = False
+    if delete_all:
+        kept.clear()
+        changed = True
+    elif delete_named:
+        for name in named:
+            if name in kept:
+                kept.pop(name, None)
+                changed = True
+
+    ai_by_lower: dict[str, dict] = {}
+    for item in ai_files:
+        if isinstance(item, dict) and str(item.get("name") or "").strip():
+            name = str(item["name"]).strip()
+            code = str(item.get("code") or "")
+            if code.strip():
+                ai_by_lower[name.lower()] = {"name": name, "code": code}
+
+    if wants_create and wants_empty and named:
+        for name in named:
+            existing_name = kept[name]["name"] if name in kept else name
+            kept[name] = {"name": existing_name, "code": ""}
+            changed = True
+        reply = f"Criei {named[-1]} vazio na montagem."
+    elif ai_by_lower:
+        selected = [ai_by_lower[name] for name in named if name in ai_by_lower] if named else list(ai_by_lower.values())
+        for item in selected:
+            key = item["name"].lower()
+            existing_name = kept[key]["name"] if key in kept else item["name"]
+            kept[key] = {"name": existing_name, "code": item["code"]}
+            changed = True
+
+    if not changed:
+        return reply, [], False
+    return reply, list(kept.values()), True
+
+
 def run_project_chat(body: dict) -> dict:
     message = str(body.get("message") or "").strip()
     if not message:
@@ -1212,81 +1276,13 @@ def run_project_chat(body: dict) -> dict:
             f"{project.get('title')}\n{str(project.get('brief') or '')[:220]}\n{listed or ''}"
         ),
     )
-    reply, files = _helper_payload(raw)
-    lower = message.lower()
-    named = [match.group(0) for match in re.finditer(r"[\w.-]+\.(?:py|js|ts|sql|go|java|cs|rs)\b", lower)]
-    wants_create = bool(re.search(r"\b(cri[aeo]|criar|fa[zç]a|fazer|implement|escrev|mont[ae]|adicion|refaz|de novo|denovo|criou n[aã]o|n[aã]o criou|pens\w*|melhor\w*|refator\w*|analis\w*|aprofund\w*|reescrev\w*|me\s+d[eê]|me\s+d[aá])\b", lower)) or bool(named)
-    wants_delete = bool(re.search(r"\b(apag\w*|remov\w*|delet\w*|exclu\w*)\b", lower))
-    wants_empty = bool(re.search(r"sem nada|vazi[oa]|em branco", lower))
-    changed = False
-    if wants_create and not named and not wants_delete:
-        files = []
-        reply = "Quer que eu crie um arquivo? Diga o nome, por exemplo loop.py, e o que coloco nele."
-    elif wants_delete or (wants_create and named):
-        kept = {}
-        if wants_delete and wants_create:
-            kept = {}
-        elif wants_delete and named:
-            kept = {
-                str(item.get("name")): item
-                for item in current_files
-                if isinstance(item, dict) and str(item.get("name") or "").lower() not in named
-            }
-        elif wants_delete:
-            kept = {}
-        else:
-            kept = {
-                str(item.get("name")): item
-                for item in current_files
-                if isinstance(item, dict) and item.get("name")
-            }
-        if wants_create:
-            targets = named or ["x.py"]
-            for name in targets:
-                found = next((item for item in files if str(item.get("name") or "").lower() == name), None)
-                code = "" if wants_empty else str((found or {}).get("code") or "")
-                if wants_create and not wants_empty and not code.strip():
-                    if re.search(r"\b(loop|while|for)\b", lower):
-                        code = "def main():\n    i = 0\n    while i < 3:\n        i += 1\n"
-                    else:
-                        code = "def main():\n    pass\n"
-                kept[name] = {"name": name, "code": code}
-        files = list(kept.values())
-        changed = True
-        if wants_empty and named:
-            reply = f"Apaguei o que estava na montagem e criei {named[-1]} vazio."
-        elif wants_delete and wants_create and named:
-            reply = f"Criei {named[-1]} na montagem."
-    elif not wants_create:
-        files = []
-    else:
-        named = [match.group(0) for match in re.finditer(r"[\w.-]+\.(?:py|js|ts|sql|go|java|cs|rs)\b", message.lower())]
-        mentioned = [match.group(0) for match in re.finditer(r"[\w.-]+\.(?:py|js|ts|sql|go|java|cs|rs)\b", reply.lower())]
-        if named:
-            picked = [item for item in files if str(item.get("name") or "").lower() in named]
-            files = picked or files[:1]
-        elif len(files) > 1:
-            files = files[:1]
-        if files and str(files[0].get("name") or "").startswith("arquivo-") and mentioned:
-            files[0]["name"] = mentioned[0]
-        merged = {
-            str(item.get("name")): item
-            for item in current_files
-            if isinstance(item, dict) and item.get("name") and str(item.get("code") or "").strip()
-        }
-        for item in files:
-            merged[str(item.get("name"))] = item
-        files = list(merged.values()) if files else []
-        if files:
-            fresh = {str(item.get("name")) for item in files if str(item.get("code") or "").strip()}
-            files = [item for item in files if str(item.get("name")) in fresh]
+    reply, ai_files = _helper_payload(raw)
+    reply, files, changed = _apply_chat_file_changes(message, reply, ai_files, current_files)
     if not reply:
         reply = "Escrevi só essa parte. Qual é a próxima?" if files else "Diz qual arquivo e qual função eu escrevo agora. Eu faço uma parte por vez."
     elif not files and "?" not in reply:
         reply = reply.rstrip() + " Qual arquivo e qual função eu escrevo agora?"
     history.append({"role": "assistant", "text": reply})
-    if changed or files:
-        project["files"] = files
     spent = int(spent or 0)
     if used + spent > HELPER_TOKEN_LIMIT:
         project["tokens"] = HELPER_TOKEN_LIMIT
@@ -1298,6 +1294,8 @@ def run_project_chat(body: dict) -> dict:
         changed = False
     else:
         project["tokens"] = used + spent
+        if changed:
+            project["files"] = files
     project["chat"] = history[-40:]
     sessions[quiz_id + ":project-brief"] = project
     save_sessions(sessions, quiz_id)

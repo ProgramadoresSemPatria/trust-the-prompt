@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from src.modules.assessments.domain.models import Assessment
 from src.modules.assessments.engine import run_score
-from main import _code_hash, _score_in_pt, _stdout_matches, abandon_exam, run_debug_check, run_fixes, run_project_save
+from main import _code_hash, _score_in_pt, _stdout_matches, abandon_exam, run_debug_check, run_fixes, run_project_chat, run_project_save
 
 
 def _register(client: TestClient, email: str) -> tuple[dict, dict]:
@@ -247,3 +247,111 @@ def test_score_english_is_rewritten_to_portuguese() -> None:
     assert all("Delivered" not in item for item in cleaned["strengths"])
     assert all("Zero evidence" not in item for item in cleaned["weaknesses"])
     assert "não desistiu" in cleaned["strengths"][0].lower() or "desistiu" in " ".join(cleaned["strengths"]).lower()
+
+
+def test_lab_chat_questions_do_not_wipe_candidate_files(tmp_path: Path, monkeypatch) -> None:
+    import attempt_db
+    import main as exam_main
+
+    monkeypatch.setattr(attempt_db, "DB", tmp_path / "chat.db")
+    monkeypatch.setattr(
+        exam_main,
+        "_generate",
+        lambda *args, **kwargs: ('{"reply":"Verifique o tipo do argumento.","files":[]}', 120),
+    )
+    quiz = "chatquiz000001"
+    initial_files = [
+        {"name": "main.py", "code": "def somar(a, b):\n    return a + b\n"},
+        {"name": "utils.py", "code": "def dobrar(x):\n    return x * 2\n"},
+    ]
+    attempt_db.save_session_map(
+        {
+            f"{quiz}:meta": {"token": "secret", "userId": "user-1"},
+            f"{quiz}:project-brief": {"title": "Lab", "brief": "Implemente", "files": initial_files, "tokens": 0},
+        },
+        quiz,
+    )
+
+    # 1) Citar um arquivo numa pergunta não pode sobrescrever com stub vazio
+    ask_file = run_project_chat(
+        {
+            "quizId": quiz,
+            "token": "secret",
+            "userId": "user-1",
+            "message": "Por que main.py dá erro?",
+            "files": initial_files,
+        }
+    )
+    assert ask_file["changed"] is False
+    saved_after_q1 = attempt_db.load_session_map()[f"{quiz}:project-brief"]["files"]
+    assert saved_after_q1 == initial_files
+
+    # 2) Pergunta com palavra "remover" (ex.: "remover duplicados") não pode apagar todos os arquivos
+    ask_remove = run_project_chat(
+        {
+            "quizId": quiz,
+            "token": "secret",
+            "userId": "user-1",
+            "message": "Como remover duplicados da lista em Python?",
+            "files": initial_files,
+        }
+    )
+    assert ask_remove["changed"] is False
+    saved_after_q2 = attempt_db.load_session_map()[f"{quiz}:project-brief"]["files"]
+    assert saved_after_q2 == initial_files
+
+    # 3) Pedido explícito para apagar um arquivo nomeado remove apenas ele
+    explicit_delete = run_project_chat(
+        {
+            "quizId": quiz,
+            "token": "secret",
+            "userId": "user-1",
+            "message": "apague utils.py",
+            "files": initial_files,
+        }
+    )
+    assert explicit_delete["changed"] is True
+    assert [item["name"] for item in explicit_delete["files"]] == ["main.py"]
+
+
+def test_lab_chat_over_token_limit_does_not_save_ai_files(tmp_path: Path, monkeypatch) -> None:
+    import attempt_db
+    import main as exam_main
+
+    monkeypatch.setattr(attempt_db, "DB", tmp_path / "chat_limit.db")
+    monkeypatch.setattr(
+        exam_main,
+        "_generate",
+        lambda *args, **kwargs: (
+            '{"reply":"Atualizei main.py.","files":[{"name":"main.py","code":"def nova(): return 42"}]}',
+            500,
+        ),
+    )
+    quiz = "chatlimit00001"
+    original = [{"name": "main.py", "code": "def original(): return 1"}]
+    attempt_db.save_session_map(
+        {
+            f"{quiz}:meta": {"token": "secret", "userId": "user-1"},
+            f"{quiz}:project-brief": {
+                "title": "Lab",
+                "brief": "Implemente",
+                "files": original,
+                "tokens": exam_main.HELPER_TOKEN_LIMIT - 100,
+            },
+        },
+        quiz,
+    )
+
+    result = run_project_chat(
+        {
+            "quizId": quiz,
+            "token": "secret",
+            "userId": "user-1",
+            "message": "crie a função em main.py",
+            "files": original,
+        }
+    )
+    assert result["changed"] is False
+    assert result["tokens"] == exam_main.HELPER_TOKEN_LIMIT
+    stored_files = attempt_db.load_session_map()[f"{quiz}:project-brief"]["files"]
+    assert stored_files == original
