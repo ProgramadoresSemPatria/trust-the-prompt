@@ -438,7 +438,7 @@ def run_quiz(body: dict = None) -> dict:
             if area == "fullstack"
             else ""
         )
-        (
+        + (
             "AI Engineer: cada pergunta testa conhecimento geral de uma parte de sistemas com LLM "
             "(janela de contexto, prompt, RAG, embeddings, chunking, recuperação, avaliação, alucinação, "
             "tool calling, custo e latência, cache, guardrails ou streaming). "
