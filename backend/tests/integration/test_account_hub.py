@@ -196,3 +196,25 @@ def test_login_rate_limit(client: TestClient) -> None:
     blocked = client.post("/api/v1/auth/login", json=payload)
     assert blocked.status_code == 429
     login_guard.reset()
+
+
+def test_login_success_on_own_account_does_not_reset_victim_rate_limit(client: TestClient) -> None:
+    from src.modules.identity_auth.application import login_guard
+
+    login_guard.reset()
+    _register(client, "atacante@trusttheprompt.dev")
+    victim = {"email": "vitima@trusttheprompt.dev", "password": "senha-errada"}
+
+    for _ in range(login_guard.MAX_FAILURES - 1):
+        assert client.post("/api/v1/auth/login", json=victim).status_code == 401
+
+    # Entrar na própria conta não pode zerar as tentativas feitas contra outro e-mail
+    own_ok = client.post(
+        "/api/v1/auth/login",
+        json={"email": "atacante@trusttheprompt.dev", "password": "StrongPassword123!"},
+    )
+    assert own_ok.status_code == 200
+
+    assert client.post("/api/v1/auth/login", json=victim).status_code == 401
+    assert client.post("/api/v1/auth/login", json=victim).status_code == 429
+    login_guard.reset()
