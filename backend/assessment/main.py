@@ -730,26 +730,6 @@ def _starter_passed(task: dict) -> int:
     return int(report.get("passed") or 0)
 
 
-def _ask_rewrite(weak: list) -> dict:
-    listed = "\n".join(
-        f"id {task['id']} em {task['language']}: o código atual passou em testes demais. "
-        f"Assinatura {task.get('signature')}. Quebre a lógica para falhar em pelo menos 2 dos 3 testes, sem erro de sintaxe."
-        for task in weak
-    )
-    data, _tokens = ask_json(
-        "Reescreva só estes códigos de debug. O código sem edição não pode passar em 2 ou 3 testes. "
-        "Mantenha id, linguagem, filename, assinatura, ask, returns, example, tests e rules. "
-        "Mude só code, com um erro de lógica grande o bastante para falhar em dois casos. "
-        'JSON {"tasks":[{"id":"1","code":"..."}]}.\n'
-        + listed
-        + "\nCódigos atuais:\n"
-        + "\n".join(f"### {task['id']}\n{task['code'][:2500]}" for task in weak),
-        attempts=1,
-        temperature=0.2,
-    )
-    return {str(item.get("id")): str(item.get("code") or "") for item in (data.get("tasks") or []) if isinstance(item, dict)}
-
-
 def _break_code(language: str, code: str) -> str:
     lang = (language or "").strip().lower()
     if lang in {"python", "py"}:
@@ -773,22 +753,8 @@ def _break_code(language: str, code: str) -> str:
 
 
 def _harden_debug(tasks: list) -> list:
-    current = list(tasks)
-    for _round in range(2):
-        weak = [task for task in current if _starter_passed(task) >= 2]
-        if not weak:
-            return current
-        try:
-            by_id = _ask_rewrite(weak)
-        except RuntimeError:
-            break
-        nxt = []
-        for task in current:
-            code = by_id.get(str(task.get("id")) or "")
-            nxt.append({**task, "code": _strip_filler(code)} if code.strip() else task)
-        current = nxt
     hardened = []
-    for task in current:
+    for task in tasks:
         if _starter_passed(task) < 2:
             hardened.append(task)
             continue

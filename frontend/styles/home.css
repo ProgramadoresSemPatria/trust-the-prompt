@@ -1163,6 +1163,21 @@ html:has(.result-flow) { scroll-snap-type: y mandatory !important; }
   color: var(--ink);
   animation: stage-in 0.5s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
+.wait-game { margin-top: 28px; display: grid; justify-items: center; gap: 12px; }
+.wait-game p { margin: 0; color: var(--ink); }
+.wait-board { display: grid; grid-template-columns: repeat(3, 72px); gap: 8px; }
+.wait-board button {
+  height: 72px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #101613;
+  color: var(--pergaminho);
+  font-family: var(--serif);
+  font-size: 32px;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.wait-board button:disabled { cursor: default; }
 .wait-tip {
   margin: 0;
   padding: 14px 24px 0;

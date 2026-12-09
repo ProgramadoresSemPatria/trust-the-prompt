@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { AccountBar } from "@/components/account-bar";
 import { NoCopy } from "@/components/no-copy";
 
@@ -24,6 +24,7 @@ export function PhaseGate({
   loadingText,
   onAgree,
   onRetry,
+  children,
 }: {
   step: string;
   kicker: string;
@@ -36,6 +37,7 @@ export function PhaseGate({
   loadingText: string;
   onAgree: () => void;
   onRetry?: () => void;
+  children?: ReactNode;
 }) {
   const [tip, setTip] = useState(0);
   const loading = accepted && pending && !error;
@@ -106,6 +108,7 @@ export function PhaseGate({
             <p className="kicker">{kicker}</p>
             <h1>{error ? "Não deu para abrir." : "Preparando a prova."}</h1>
             <p>{error || loadingText}</p>
+            {loading && children}
             {error ? (
               <div className="flow-actions">
                 <button className="btn btn-primary" type="button" onClick={onRetry || (() => window.location.reload())}>

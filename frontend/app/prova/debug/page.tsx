@@ -5,6 +5,7 @@ import { Suspense, useEffect, useRef, useState } from "react";
 import { AccountBar } from "@/components/account-bar";
 import { NoCopy } from "@/components/no-copy";
 import { PhaseGate } from "@/components/phase-gate";
+import { WaitTicTacToe } from "@/components/wait-tictactoe";
 import { loadDebug, preloadLab, progress, runDebug, saveDebug, saveDraft } from "@/lib/api";
 import { accessToken, loginUrl } from "@/lib/auth";
 import { examPath, loadExam, rememberExam, saveExam } from "@/lib/exam-session";
@@ -67,55 +68,56 @@ function DebugScreen() {
       saveExam({ ...stored, quizId });
     }
     let cancel = false;
-    let savedDrafts: Record<string, string> = {};
-    let savedStep = 0;
     setBusy(true);
-    progress(quizId)
-      .then((state) => {
-        if (cancel) return null;
-        if (state?.error) {
-          setStatus(state.error);
-          return null;
+    setStatus("");
+    const wait = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
+    (async () => {
+      const state = await progress(quizId).catch(() => null);
+      if (cancel) return;
+      if (!state) {
+        setStatus("Não foi possível abrir o debug.");
+        setBusy(false);
+        return;
+      }
+      if (state.error) {
+        setStatus(state.error);
+        setBusy(false);
+        return;
+      }
+      if (state.token) rememberExam(quizId, state.token, state.area);
+      if (state.phase && state.phase !== "debug" && state.phase !== "quiz") {
+        router.replace(examPath(state.phase, quizId, state.area));
+        return;
+      }
+      const savedDrafts = state.debugDrafts || {};
+      const savedStep = state.debugStep || 0;
+      const savedTries = state.debugTries && typeof state.debugTries === "object" ? state.debugTries : {};
+      setTries(savedTries);
+      setSkipped(Array.isArray(state.debugSkipped) ? state.debugSkipped.map(String) : []);
+      for (let attempt = 0; attempt < 40 && !cancel; attempt += 1) {
+        try {
+          const payload = await loadDebug(quizId);
+          if (cancel) return;
+          if (Array.isArray(payload.tasks) && payload.tasks.length > 0) {
+            setTasks(payload.tasks);
+            const initial = Object.fromEntries(payload.tasks.map((task: Task) => [task.id, task.code]));
+            setDrafts({ ...initial, ...savedDrafts });
+            setStep(Math.min(savedStep, payload.tasks.length - 1));
+            setStatus("");
+            started.current = Date.now();
+            setBusy(false);
+            return;
+          }
+        } catch {
+          // a geração ainda está no servidor
         }
-        if (state?.token) rememberExam(quizId, state.token, state.area);
-        if (state?.phase && state.phase !== "debug" && state.phase !== "quiz") {
-          router.replace(examPath(state.phase, quizId, state.area));
-          return null;
-        }
-        savedDrafts = state?.debugDrafts || {};
-        savedStep = state?.debugStep || 0;
-        const savedTries = state?.debugTries && typeof state.debugTries === "object" ? state.debugTries : {};
-        setTries(savedTries);
-        setSkipped(Array.isArray(state?.debugSkipped) ? state.debugSkipped.map(String) : []);
-        return loadDebug(quizId).catch(() => loadDebug(quizId));
-      })
-      .then((payload) => {
-        if (cancel || !payload) return;
-        if (payload.error || !Array.isArray(payload.tasks) || payload.tasks.length === 0) {
-          return loadDebug(quizId);
-        }
-        return payload;
-      })
-      .then((payload) => {
-        if (cancel || !payload) return;
-        if (payload.error || !Array.isArray(payload.tasks)) {
-          setStatus(payload.error || "Não foi possível abrir o debug.");
-          return;
-        }
-        setTasks(payload.tasks);
-        const initial = Object.fromEntries(payload.tasks.map((task: Task) => [task.id, task.code]));
-        setDrafts({ ...initial, ...savedDrafts });
-        const nextStep = Math.min(savedStep, Math.max(0, payload.tasks.length - 1));
-        setStep(nextStep);
-        setStatus("");
-        started.current = Date.now();
-      })
-      .catch(() => {
-        if (!cancel) setStatus("Não foi possível abrir o debug.");
-      })
-      .finally(() => {
-        if (!cancel) setBusy(false);
-      });
+        await wait(3000);
+      }
+      if (!cancel) {
+        setStatus("Não foi possível abrir o debug.");
+        setBusy(false);
+      }
+    })();
     return () => {
       cancel = true;
     };
@@ -270,9 +272,11 @@ function DebugScreen() {
         accepted={accepted}
         pending={waiting}
         error={waiting && !busy ? status : ""}
-        loadingText="Os códigos estão sendo montados para a sua trilha."
+        loadingText="Gerando seus códigos. Espere um pouco."
         onAgree={() => setAccepted(true)}
-      />
+      >
+        <WaitTicTacToe />
+      </PhaseGate>
     );
   }
 
