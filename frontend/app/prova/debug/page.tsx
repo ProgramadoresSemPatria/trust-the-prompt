@@ -87,12 +87,19 @@ function DebugScreen() {
         const savedTries = state?.debugTries && typeof state.debugTries === "object" ? state.debugTries : {};
         setTries(savedTries);
         setSkipped(Array.isArray(state?.debugSkipped) ? state.debugSkipped.map(String) : []);
-        return loadDebug(quizId);
+        return loadDebug(quizId).catch(() => loadDebug(quizId));
       })
       .then((payload) => {
         if (cancel || !payload) return;
-        if (payload.error) {
-          setStatus(payload.error);
+        if (payload.error || !Array.isArray(payload.tasks) || payload.tasks.length === 0) {
+          return loadDebug(quizId);
+        }
+        return payload;
+      })
+      .then((payload) => {
+        if (cancel || !payload) return;
+        if (payload.error || !Array.isArray(payload.tasks)) {
+          setStatus(payload.error || "Não foi possível abrir o debug.");
           return;
         }
         setTasks(payload.tasks);
