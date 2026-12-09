@@ -15,8 +15,12 @@ const LINES = [
   [2, 4, 6],
 ];
 
-function winner(board: Mark[]) {
-  return LINES.find(([a, b, c]) => board[a] && board[a] === board[b] && board[a] === board[c])?.[0] ?? null;
+function winner(board: Mark[]): Mark {
+  for (const [a, b, c] of LINES) {
+    const mark = board[a];
+    if (mark && mark === board[b] && mark === board[c]) return mark;
+  }
+  return null;
 }
 
 function emptyBoard(): Mark[] {
