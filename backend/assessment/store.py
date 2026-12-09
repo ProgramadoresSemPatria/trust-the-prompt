@@ -1,8 +1,12 @@
 """Qdrant com dois vetores: denso 384 em HNSW e esparso, fundidos na busca."""
 
 import hashlib
-import math
+import json
 import re
+import unicodedata
+import zlib
+from collections import Counter
+from functools import lru_cache
 from pathlib import Path
 
 from qdrant_client import QdrantClient, models
@@ -14,6 +18,20 @@ COLLECTIONS = ("ai-engineer", "data", "fullstack")
 DENSE = "dense"
 SPARSE = "sparse"
 DENSE_SIZE = 384
+EMBEDDING_MODEL = "intfloat/multilingual-e5-small"
+STOPWORDS = {
+    "a", "as", "o", "os", "um", "uma", "uns", "umas", "de", "do", "da", "dos", "das",
+    "em", "no", "na", "nos", "nas", "por", "para", "com", "sem", "sob", "sobre",
+    "e", "ou", "que", "se", "ao", "aos", "à", "às", "é", "ser", "foi", "são", "como",
+    "mais", "menos", "muito", "muita", "já", "também", "entre", "quando", "onde",
+}
+
+
+@lru_cache(maxsize=1)
+def _embedding_model():
+    from sentence_transformers import SentenceTransformer
+
+    return SentenceTransformer(EMBEDDING_MODEL)
 
 
 def client() -> QdrantClient:
@@ -22,29 +40,48 @@ def client() -> QdrantClient:
 
 
 def _token(text: str) -> list[str]:
-    plain = text.lower()
-    return [word for word in re.findall(r"[a-z0-9áàâãéêíóôõúç]+", plain) if len(word) > 2]
+    plain = unicodedata.normalize("NFKD", text.lower())
+    plain = "".join(char for char in plain if not unicodedata.combining(char))
+    tokens = re.findall(r"[a-z0-9#+.-]+", plain)
+    normalized = []
+    for token in tokens:
+        if len(token) <= 2 or token in STOPWORDS:
+            continue
+        # Small deterministic Portuguese suffix normalizer; avoids adding a stemmer dependency.
+        for suffix in ("amentos", "imento", "imentos", "amento", "acoes", "acao", "mente", "idades", "idade", "ando", "endo", "indo", "ados", "adas", "idos", "idas", "ar", "er", "ir", "es", "s"):
+            if token.endswith(suffix) and len(token) - len(suffix) >= 4:
+                token = token[:-len(suffix)]
+                break
+        normalized.append(token)
+    return normalized
 
 
 def sparse_of(text: str) -> models.SparseVector:
-    weights: dict[int, float] = {}
-    for word in _token(text):
-        index = int(hashlib.sha256(word.encode()).hexdigest()[:8], 16) % 200_000
-        weights[index] = weights.get(index, 0.0) + 1.0
-    indices = list(weights)
-    values = [1.0 + math.log(weight) for weight in weights.values()]
+    counts = Counter(_token(text))
+    hashed_counts: dict[int, int] = {}
+    for word, count in counts.items():
+        index = zlib.crc32(word.encode("utf-8")) & 0x7FFFFFFF
+        hashed_counts[index] = hashed_counts.get(index, 0) + count
+    indices = list(hashed_counts)
+    # BM25-style term-frequency saturation; Qdrant applies corpus IDF at query time.
+    values = [2.2 * count / (count + 1.2) for count in hashed_counts.values()]
     return models.SparseVector(indices=indices, values=values)
 
 
 def dense_of(text: str) -> list[float]:
-    vector = [0.0] * DENSE_SIZE
-    for word in _token(text):
-        digest = hashlib.sha256(word.encode()).digest()
-        index = int.from_bytes(digest[:4], "little") % DENSE_SIZE
-        sign = 1.0 if digest[4] % 2 == 0 else -1.0
-        vector[index] += sign
-    norm = math.sqrt(sum(value * value for value in vector)) or 1.0
-    return [value / norm for value in vector]
+    return embed_many([text], is_query=False)[0]
+
+
+def embed_many(texts: list[str], *, is_query: bool) -> list[list[float]]:
+    prefix = "query: " if is_query else "passage: "
+    vectors = _embedding_model().encode(
+        [prefix + text for text in texts],
+        normalize_embeddings=True,
+        convert_to_numpy=True,
+        show_progress_bar=False,
+        batch_size=32,
+    )
+    return vectors.tolist()
 
 
 def _create(db: QdrantClient, name: str) -> None:
@@ -64,15 +101,30 @@ def _create(db: QdrantClient, name: str) -> None:
 def ensure_area(area: str) -> None:
     from knowledge import CATALOG, LABELS
 
+    chunks = CATALOG[area]
+    corpus_hash = hashlib.sha256(
+        json.dumps(chunks, ensure_ascii=False, sort_keys=True).encode("utf-8")
+    ).hexdigest()
     db = client()
     try:
         names = [item.name for item in db.get_collections().collections]
         stale = False
         if area in names:
-            dense = db.get_collection(area).config.params.vectors[DENSE]
-            stale = dense.size != DENSE_SIZE or db.count(area, exact=True).count == 0
+            info = db.get_collection(area)
+            dense = info.config.params.vectors.get(DENSE)
+            count = db.count(area, exact=True).count
+            points, _ = db.scroll(area, limit=1, with_payload=True, with_vectors=False)
+            old_hash = (points[0].payload or {}).get("corpus_hash") if points else None
+            old_model = (points[0].payload or {}).get("embedding_model") if points else None
+            stale = (
+                dense is None
+                or dense.size != DENSE_SIZE
+                or count != len(chunks)
+                or old_hash != corpus_hash
+                or old_model != EMBEDDING_MODEL
+            )
         if area not in names or stale:
-            _upsert(db, area, LABELS.get(area, area), CATALOG[area], replace=True)
+            _upsert(db, area, LABELS.get(area, area), chunks, replace=True, corpus_hash=corpus_hash)
     finally:
         db.close()
 
@@ -96,7 +148,18 @@ def seed_catalog(catalog: dict[str, list[dict[str, str]]], labels: dict[str, str
         db.close()
 
 
-def _upsert(db: QdrantClient, name: str, area: str, chunks: list[dict[str, str]], replace: bool = False) -> int:
+def _upsert(
+    db: QdrantClient,
+    name: str,
+    area: str,
+    chunks: list[dict[str, str]],
+    replace: bool = False,
+    corpus_hash: str = "",
+) -> int:
+    if not corpus_hash:
+        corpus_hash = hashlib.sha256(
+            json.dumps(chunks, ensure_ascii=False, sort_keys=True).encode("utf-8")
+        ).hexdigest()
     names = [item.name for item in db.get_collections().collections]
     if replace and name in names:
         db.delete_collection(name)
@@ -104,13 +167,22 @@ def _upsert(db: QdrantClient, name: str, area: str, chunks: list[dict[str, str]]
     if name not in names:
         _create(db, name)
     points = []
-    for number, chunk in enumerate(chunks, start=1):
-        text = f"{chunk['title']}\n{chunk['text']}"
+    texts = [f"{chunk['title']}: {chunk['text']}" for chunk in chunks]
+    dense_vectors = embed_many(texts, is_query=False)
+    for number, (chunk, text, dense_vector) in enumerate(zip(chunks, texts, dense_vectors), start=1):
         points.append(
             models.PointStruct(
                 id=number,
-                vector={DENSE: dense_of(text), SPARSE: sparse_of(text)},
-                payload={"title": chunk["title"], "text": chunk["text"], "area": area},
+                vector={DENSE: dense_vector, SPARSE: sparse_of(text)},
+                payload={
+                    "title": chunk["title"],
+                    "text": chunk["text"],
+                    "area": area,
+                    "section": chunk.get("section", chunk["title"]),
+                    "keywords": chunk.get("keywords", []),
+                    "corpus_hash": corpus_hash,
+                    "embedding_model": EMBEDDING_MODEL,
+                },
             )
         )
     db.upsert(name, points)
@@ -125,22 +197,77 @@ def search(query: str, limit: int = 6, collection: str = COLLECTION) -> list[dic
         db.close()
 
 
+def search_many(queries: list[str], limit: int = 2, collection: str = COLLECTION) -> list[list[dict[str, str]]]:
+    """Busca vários temas reutilizando uma única conexão local do Qdrant."""
+    db = client()
+    try:
+        return [_search(db, query, limit, collection) for query in queries]
+    finally:
+        db.close()
+
+
 def _search(db: QdrantClient, query: str, limit: int, collection: str = COLLECTION) -> list[dict[str, str]]:
+    candidate_limit = max(20, limit)
     hits = db.query_points(
         collection_name=collection,
         prefetch=[
-            models.Prefetch(query=dense_of(query), using=DENSE, limit=limit),
-            models.Prefetch(query=sparse_of(query), using=SPARSE, limit=limit),
+            models.Prefetch(query=embed_many([query], is_query=True)[0], using=DENSE, limit=candidate_limit),
+            models.Prefetch(query=sparse_of(query), using=SPARSE, limit=candidate_limit),
         ],
         query=models.FusionQuery(fusion=models.Fusion.RRF),
-        limit=limit,
+        limit=candidate_limit,
         with_payload=True,
+        with_vectors=True,
     )
-    found = []
+    candidates = []
     for point in hits.points:
         payload = point.payload or {}
-        found.append({"title": str(payload.get("title", "")), "text": str(payload.get("text", ""))})
-    return found
+        vectors = point.vector or {}
+        dense_vector = vectors.get(DENSE) if isinstance(vectors, dict) else None
+        candidates.append(
+            {
+                "title": str(payload.get("title", "")),
+                "text": str(payload.get("text", "")),
+                "section": str(payload.get("section", payload.get("title", ""))),
+                "keywords": payload.get("keywords") or [],
+                "_score": float(point.score or 0.0),
+                "_vector": dense_vector,
+            }
+        )
+    return _mmr(candidates, limit)
+
+
+def _cosine(left: list[float] | None, right: list[float] | None) -> float:
+    if not left or not right or len(left) != len(right):
+        return 0.0
+    return sum(a * b for a, b in zip(left, right))
+
+
+def _mmr(candidates: list[dict], limit: int, relevance_weight: float = 0.72) -> list[dict[str, str]]:
+    """Greedy maximal marginal relevance over the oversampled dense candidates."""
+    remaining = list(candidates)
+    selected = []
+    max_score = max((item["_score"] for item in remaining), default=0.0) or 1.0
+    while remaining and len(selected) < limit:
+        best = None
+        best_value = float("-inf")
+        for item in remaining:
+            relevance = item["_score"] / max_score
+            redundancy = max((_cosine(item["_vector"], chosen["_vector"]) for chosen in selected), default=0.0)
+            value = relevance_weight * relevance - (1.0 - relevance_weight) * redundancy
+            if value > best_value:
+                best, best_value = item, value
+        selected.append(best)
+        remaining.remove(best)
+        remaining = [
+            item
+            for item in remaining
+            if _cosine(item["_vector"], best["_vector"]) < 0.92
+        ]
+    return [
+        {key: item[key] for key in ("title", "text", "section", "keywords")}
+        for item in selected
+    ]
 
 
 def collection_info() -> dict:
