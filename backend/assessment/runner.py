@@ -4,8 +4,10 @@ import ast
 import json
 import os
 import re
+import secrets
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -373,27 +375,51 @@ import json
 import sys
 from pathlib import Path
 
-def load(path):
-    path = Path(path)
+META = Path(__file__).resolve().parent
+WORK = Path.cwd()
+NONCE = sys.argv[1] if len(sys.argv) > 1 else ""
+sys.argv[1:] = []
+
+FUNC = (META / "func.txt").read_text(encoding="utf-8").strip()
+CASES_PATH = META / "cases.json"
+TESTS = json.loads(CASES_PATH.read_text(encoding="utf-8"))
+CASES_PATH.unlink(missing_ok=True)
+FILES = json.loads((META / "files.json").read_text(encoding="utf-8")) if (META / "files.json").exists() else []
+REPORT_PATH = META / "report.json"
+
+def write_report(passed_count):
+    REPORT_PATH.write_text(
+        json.dumps({"nonce": NONCE, "passed": passed_count, "total": len(TESTS)}),
+        encoding="utf-8",
+    )
+
+if str(WORK) not in sys.path:
+    sys.path.insert(0, str(WORK))
+
+def load(name):
+    path = WORK / name
     spec = importlib.util.spec_from_file_location(path.stem, path)
     mod = importlib.util.module_from_spec(spec)
     sys.modules[path.stem] = mod
     spec.loader.exec_module(mod)
     return mod
 
-FUNC = Path("func.txt").read_text(encoding="utf-8").strip()
-TESTS = json.loads(Path("cases.json").read_text(encoding="utf-8"))
-FILES = json.loads(Path("files.json").read_text(encoding="utf-8")) if Path("files.json").exists() else []
 modules = {}
 for name in FILES:
     if str(name).endswith(".py"):
         try:
             modules[name] = load(name)
         except Exception as error:
+            write_report(0)
             print(f"0/{len(TESTS)} testes passaram. Erro ao importar {name}: {error}")
             sys.exit(1)
-if Path("candidate.py").exists() and "candidate.py" not in modules:
-    modules["candidate.py"] = load("candidate.py")
+if (WORK / "candidate.py").exists() and "candidate.py" not in modules:
+    try:
+        modules["candidate.py"] = load("candidate.py")
+    except Exception as error:
+        write_report(0)
+        print(f"0/{len(TESTS)} testes passaram. Erro ao importar candidate.py: {error}")
+        sys.exit(1)
 
 def find_fn(case):
     target = case.get("function") or FUNC
@@ -413,6 +439,7 @@ total = len(TESTS)
 for index, case in enumerate(TESTS, 1):
     fn = find_fn(case)
     if not callable(fn):
+        write_report(passed)
         print(f"Teste {index}/{total}: a função {case.get('function') or FUNC} não existe. Print sozinho não passa.")
         print(f"{passed}/{total} testes passaram.")
         sys.exit(1)
@@ -425,33 +452,52 @@ for index, case in enumerate(TESTS, 1):
             print(f"Teste {index}/{total}: passou")
             passed += 1
             continue
+        write_report(passed)
         print(f"Teste {index}/{total}: erro — {type(error).__name__}: {error}")
         print(f"{passed}/{total} testes passaram.")
         sys.exit(1)
     if want_raise:
+        write_report(passed)
         print(f"Teste {index}/{total}: falhou. Esperava {want_raise} e a função devolveu {got!r}.")
         print(f"{passed}/{total} testes passaram.")
         sys.exit(1)
     want = case.get("expected")
     if got != want:
+        write_report(passed)
         print(f"Teste {index}/{total}: falhou. Entrada {args!r} → obtido {got!r}, esperado {want!r}")
         print(f"{passed}/{total} testes passaram.")
         sys.exit(1)
     print(f"Teste {index}/{total}: passou")
     passed += 1
+write_report(passed)
 print(f"{passed}/{total} testes passaram.")
 '''
 
 _JS_HARNESS = r'''
 const fs = require("fs");
+const path = require("path");
 const vm = require("vm");
-const FUNC = fs.readFileSync("func.txt", "utf8").trim();
-const TESTS = JSON.parse(fs.readFileSync("cases.json", "utf8"));
-const FILES = fs.existsSync("files.json") ? JSON.parse(fs.readFileSync("files.json", "utf8")) : [];
+
+const META = __dirname;
+const WORK = process.cwd();
+const NONCE = process.argv[2] || "";
+process.argv.splice(2);
+
+const FUNC = fs.readFileSync(path.join(META, "func.txt"), "utf8").trim();
+const CASES_PATH = path.join(META, "cases.json");
+const TESTS = JSON.parse(fs.readFileSync(CASES_PATH, "utf8"));
+try { fs.unlinkSync(CASES_PATH); } catch (_) {}
+const FILES_PATH = path.join(META, "files.json");
+const FILES = fs.existsSync(FILES_PATH) ? JSON.parse(fs.readFileSync(FILES_PATH, "utf8")) : [];
+const REPORT_PATH = path.join(META, "report.json");
 const modules = {};
 
+function writeReport(passedCount) {
+  fs.writeFileSync(REPORT_PATH, JSON.stringify({ nonce: NONCE, passed: passedCount, total: TESTS.length }), "utf8");
+}
+
 function load(name) {
-  const code = fs.readFileSync(name, "utf8");
+  const code = fs.readFileSync(path.join(WORK, name), "utf8");
   const context = {
     console,
     module: { exports: {} },
@@ -467,9 +513,9 @@ function load(name) {
   return context;
 }
 
-if (fs.existsSync("candidate.js")) load("candidate.js");
+if (fs.existsSync(path.join(WORK, "candidate.js"))) load("candidate.js");
 for (const name of FILES) {
-  if (/\.(js|ts)$/.test(name) && fs.existsSync(name)) load(name);
+  if (/\.(js|ts)$/.test(name) && fs.existsSync(path.join(WORK, name))) load(name);
 }
 
 function findFn(caseItem) {
@@ -506,6 +552,7 @@ for (let index = 0; index < TESTS.length; index += 1) {
   const fn = findFn(caseItem);
   const label = `${index + 1}/${total}`;
   if (typeof fn !== "function") {
+    writeReport(passed);
     console.log(`Teste ${label}: a função ${caseItem.function || FUNC} não existe. Print sozinho não passa.`);
     console.log(`${passed}/${total} testes passaram.`);
     process.exit(1);
@@ -521,16 +568,19 @@ for (let index = 0; index < TESTS.length; index += 1) {
       passed += 1;
       continue;
     }
+    writeReport(passed);
     console.log(`Teste ${label}: erro — ${error && error.name}: ${error && error.message}`);
     console.log(`${passed}/${total} testes passaram.`);
     process.exit(1);
   }
   if (wantRaise) {
+    writeReport(passed);
     console.log(`Teste ${label}: falhou. Esperava ${wantRaise} e a função devolveu ${JSON.stringify(got)}.`);
     console.log(`${passed}/${total} testes passaram.`);
     process.exit(1);
   }
   if (JSON.stringify(canon(got)) !== JSON.stringify(canon(caseItem.expected))) {
+    writeReport(passed);
     console.log(`Teste ${label}: falhou. Entrada ${JSON.stringify(args)} → obtido ${JSON.stringify(got)}, esperado ${JSON.stringify(caseItem.expected)}`);
     console.log(`${passed}/${total} testes passaram.`);
     process.exit(1);
@@ -538,6 +588,7 @@ for (let index = 0; index < TESTS.length; index += 1) {
   console.log(`Teste ${label}: passou`);
   passed += 1;
 }
+writeReport(passed);
 console.log(`${passed}/${total} testes passaram.`);
 '''
 
@@ -564,8 +615,13 @@ def run_cases(language: str, code: str, function: str, tests: list, files: list 
     kind = _kind(language)
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
-        (root / "func.txt").write_text(function, encoding="utf-8")
-        (root / "cases.json").write_text(json.dumps(cases, ensure_ascii=False), encoding="utf-8")
+        meta_dir = root / "_harness"
+        work_dir = root / "work"
+        meta_dir.mkdir()
+        work_dir.mkdir()
+        nonce = secrets.token_hex(16)
+        (meta_dir / "func.txt").write_text(function, encoding="utf-8")
+        (meta_dir / "cases.json").write_text(json.dumps(cases, ensure_ascii=False), encoding="utf-8")
         written = []
         for item in files or []:
             if not isinstance(item, dict):
@@ -573,15 +629,16 @@ def run_cases(language: str, code: str, function: str, tests: list, files: list 
             name = Path(str(item.get("name") or "")).name
             if not name or name in {".", ".."}:
                 continue
-            (root / name).write_text(str(item.get("code") or "")[:30_000], encoding="utf-8")
+            (work_dir / name).write_text(str(item.get("code") or "")[:30_000], encoding="utf-8")
             written.append(name)
         if written:
-            (root / "files.json").write_text(json.dumps(written, ensure_ascii=False), encoding="utf-8")
+            (meta_dir / "files.json").write_text(json.dumps(written, ensure_ascii=False), encoding="utf-8")
         if kind == "python":
             if not written:
-                (root / "candidate.py").write_text(code or "", encoding="utf-8")
-            (root / "harness.py").write_text(_PY_HARNESS, encoding="utf-8")
-            command = ["python", "-S", "-B", "harness.py"]
+                (work_dir / "candidate.py").write_text(code or "", encoding="utf-8")
+            harness_path = meta_dir / "harness.py"
+            harness_path.write_text(_PY_HARNESS, encoding="utf-8")
+            command = [sys.executable, "-S", "-B", str(harness_path), nonce]
         elif kind == "javascript":
             source = code or ""
             if (language or "").lower() in {"ts", "typescript"}:
@@ -589,9 +646,10 @@ def run_cases(language: str, code: str, function: str, tests: list, files: list 
             if not shutil.which("node"):
                 return {"ok": False, "passed": 0, "total": total, "output": "node não está instalado nesta máquina."}
             if not written:
-                (root / "candidate.js").write_text(source, encoding="utf-8")
-            (root / "harness.js").write_text(_JS_HARNESS, encoding="utf-8")
-            command = ["node", "harness.js"]
+                (work_dir / "candidate.js").write_text(source, encoding="utf-8")
+            harness_path = meta_dir / "harness.js"
+            harness_path.write_text(_JS_HARNESS, encoding="utf-8")
+            command = ["node", str(harness_path), nonce]
         else:
             return {
                 "ok": False,
@@ -602,23 +660,46 @@ def run_cases(language: str, code: str, function: str, tests: list, files: list 
         try:
             result = subprocess.run(
                 command,
-                cwd=root,
+                cwd=work_dir,
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
                 errors="replace",
                 timeout=2,
                 shell=False,
-                env=_safe_env(str(root)),
+                env=_safe_env(str(work_dir)),
                 **_run_flags(),
             )
         except subprocess.TimeoutExpired:
             return {"ok": False, "passed": 0, "total": total, "output": "Tempo esgotado. Os testes passaram de 2 segundos."}
         text = (result.stdout + (("\n" + result.stderr) if result.stderr else "")).strip()
-        passed = _passed_count(text, total)
+        passed, verified = _read_verified_report(meta_dir / "report.json", nonce, total)
+        if not verified:
+            passed = 0
         if not text:
             text = f"{passed}/{total} testes passaram."
-        return {"ok": result.returncode == 0 and passed == total, "passed": passed, "total": total, "output": text[:4000]}
+        return {
+            "ok": verified and result.returncode == 0 and passed == total,
+            "passed": passed,
+            "total": total,
+            "output": text[:4000],
+        }
+
+
+def _read_verified_report(report_path: Path, expected_nonce: str, total: int) -> tuple[int, bool]:
+    if not report_path.is_file():
+        return 0, False
+    try:
+        data = json.loads(report_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, json.JSONDecodeError):
+        return 0, False
+    if not isinstance(data, dict) or data.get("nonce") != expected_nonce:
+        return 0, False
+    try:
+        passed = int(data.get("passed") or 0)
+    except (TypeError, ValueError):
+        return 0, False
+    return max(0, min(passed, total)), True
 
 
 def run_file_cases(files: list, tests: list, language: str = "python") -> dict:

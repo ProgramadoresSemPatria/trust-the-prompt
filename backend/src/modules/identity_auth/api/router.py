@@ -84,7 +84,7 @@ def register(payload: RegisterRequest, request: Request, db: Session = Depends(g
 @router.post("/auth/login", response_model=AuthResponse)
 def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)) -> AuthResponse:
     client_ip = _client_ip(request)
-    if login_blocked(client_ip):
+    if login_blocked(client_ip, payload.email):
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="Muitas tentativas. Espere alguns minutos.",
@@ -93,9 +93,9 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
         user, tokens = authenticate_user(db=db, payload=payload)
     except AuthDomainError as exc:
         if exc.status_code == status.HTTP_401_UNAUTHORIZED:
-            note_login_failure(client_ip)
+            note_login_failure(client_ip, payload.email)
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
-    clear_login_failures(client_ip)
+    clear_login_failures(client_ip, payload.email)
     return AuthResponse(
         user=_me(db, user),
         tokens=TokenResponse(**tokens),
