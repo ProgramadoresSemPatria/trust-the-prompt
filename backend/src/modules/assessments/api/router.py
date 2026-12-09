@@ -92,6 +92,9 @@ def _open_row(db: Session, user_id: str) -> Assessment | None:
     )
 
 
+COOLDOWN_STATUSES = ("completed", "abandoned")
+
+
 def _retry_at(db: Session, user_id: str, track: str, days: int) -> datetime | None:
     aliases = {exam_slug(track), catalog_slug(track), track}
     row = db.scalar(
@@ -99,7 +102,8 @@ def _retry_at(db: Session, user_id: str, track: str, days: int) -> datetime | No
         .where(
             Assessment.user_id == user_id,
             Assessment.track.in_(aliases),
-            Assessment.status == "completed",
+            Assessment.status.in_(COOLDOWN_STATUSES),
+            Assessment.finished_at.is_not(None),
         )
         .order_by(Assessment.finished_at.desc())
     )
@@ -127,7 +131,7 @@ def list_assessments(user: User = Depends(get_current_user), db: Session = Depen
     seen = set()
     days = wait_days_for(user)
     for row in rows:
-        if row.status != "completed" or row.track in seen:
+        if row.status not in COOLDOWN_STATUSES or row.track in seen:
             continue
         seen.add(row.track)
         until = _retry_at(db, user.id, row.track, days)
@@ -404,10 +408,15 @@ def verify_certificate(certificate_id: str, db: Session = Depends(get_db)):
     cert = db.scalar(select(Certificate).where(Certificate.id == certificate_id))
     if not cert:
         raise HTTPException(status_code=404, detail="Certificado não encontrado.")
-    ok = verify_signature(cert.payload, cert.payload_hash, cert.signature)
+    signature_ok = verify_signature(cert.payload, cert.payload_hash, cert.signature)
+    expires_at = _aware(cert.valid_until)
+    expired = bool(expires_at is not None and expires_at <= datetime.now(timezone.utc))
+    valid = signature_ok and not expired
     return {
-        "valid": ok,
-        "payload": cert.payload if ok else None,
+        "valid": valid,
+        "expired": expired,
+        "signature_ok": signature_ok,
+        "payload": cert.payload if signature_ok else None,
         "payload_hash": cert.payload_hash,
-        "valid_until": cert.valid_until,
+        "valid_until": expires_at,
     }
