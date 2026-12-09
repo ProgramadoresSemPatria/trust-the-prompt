@@ -12,6 +12,7 @@ import { examPath, loadExam, rememberExam, saveExam } from "@/lib/exam-session";
 
 type Task = {
   id: string;
+  topic?: string;
   language: string;
   filename: string;
   symptom: string;
@@ -299,7 +300,7 @@ function DebugScreen() {
         {task && !done && (
           <div className="debug-board">
             <aside className="debug-brief">
-              <p className="debug-file">{task.language} · {step + 1} / {tasks.length}</p>
+              <p className="debug-file">{task.topic ? `${task.topic} · ` : ""}{task.language} · {step + 1} / {tasks.length}</p>
               <h2>{task.filename.replace(/\.[^.]+$/, "").replaceAll("_", " ")}</h2>
               <p className="debug-ask">{task.ask}</p>
               {task.returns ? <p className="debug-returns">{task.returns}</p> : null}
