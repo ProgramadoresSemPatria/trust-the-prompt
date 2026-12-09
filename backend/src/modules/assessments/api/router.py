@@ -56,6 +56,20 @@ def _ok(payload: dict):
     return payload
 
 
+def _call_engine(fn, body: dict):
+    try:
+        return _ok(fn(body))
+    except RuntimeError as exc:
+        message = str(exc)
+        if "GROK_API_KEY" in message:
+            detail = "Serviço de IA não configurado no servidor."
+        elif "ocupada" in message.lower():
+            detail = "A sessão da prova está ocupada. Tente novamente em instantes."
+        else:
+            detail = "O serviço de IA está temporariamente indisponível. Tente novamente em instantes."
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=detail) from exc
+
+
 def _load_attempt(db: Session, quiz_id: str, user: User) -> Assessment:
     row = db.scalar(select(Assessment).where(Assessment.quiz_id == quiz_id, Assessment.user_id == user.id))
     if not row:
@@ -71,7 +85,10 @@ def _body(payload, user: User, row: Assessment) -> dict:
 
 
 def _remember(db: Session, row: Assessment) -> None:
-    row.session_log = snapshot_session(row.quiz_id)
+    try:
+        row.session_log = snapshot_session(row.quiz_id)
+    except RuntimeError:
+        return
     db.add(row)
     db.commit()
 
@@ -184,7 +201,7 @@ def start_assessment(payload: QuizStart, user: User = Depends(get_current_user),
             },
         )
     body = with_user(payload.model_dump(), user.id)
-    result = _ok(run_quiz(body))
+    result = _call_engine(run_quiz, body)
     questions = result.get("questions") if isinstance(result, dict) else None
     if not isinstance(questions, list) or len(questions) != 15:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="A prova não montou as 15 perguntas. Tente de novo.")
@@ -220,7 +237,7 @@ def current_assessment(user: User = Depends(get_current_user), db: Session = Dep
     )
     if not row:
         return {"quizId": None, "phase": ""}
-    return _ok(run_progress({"quizId": row.quiz_id, "token": row.exam_token, "userId": str(user.id)}))
+    return _call_engine(run_progress, {"quizId": row.quiz_id, "token": row.exam_token, "userId": str(user.id)})
 
 
 @router.post("/abandon")
@@ -228,7 +245,7 @@ def abandon(payload: ExamRef, user: User = Depends(get_current_user), db: Sessio
     row = _load_attempt(db, payload.quizId, user)
     if row.status != "in_progress":
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Essa prova já foi encerrada.")
-    _ok(abandon_exam(_body(payload, user, row)))
+    _call_engine(abandon_exam, _body(payload, user, row))
     row.status = "abandoned"
     row.finished_at = datetime.now(timezone.utc)
     db.add(row)
@@ -239,13 +256,13 @@ def abandon(payload: ExamRef, user: User = Depends(get_current_user), db: Sessio
 @router.post("/progress")
 def progress(payload: ExamRef, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     row = _load_attempt(db, payload.quizId, user)
-    return _ok(run_progress(_body(payload, user, row)))
+    return _call_engine(run_progress, _body(payload, user, row))
 
 
 @router.post("/draft")
 def draft(payload: DraftBody, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     row = _load_attempt(db, payload.quizId, user)
-    result = _ok(run_draft(_body(payload, user, row)))
+    result = _call_engine(run_draft, _body(payload, user, row))
     _remember(db, row)
     return result
 
@@ -253,7 +270,7 @@ def draft(payload: DraftBody, user: User = Depends(get_current_user), db: Sessio
 @router.post("/grade")
 def grade(payload: QuizGrade, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     row = _load_attempt(db, payload.quizId, user)
-    result = _ok(run_grade(_body(payload, user, row)))
+    result = _call_engine(run_grade, _body(payload, user, row))
     _remember(db, row)
     return result
 
@@ -261,7 +278,7 @@ def grade(payload: QuizGrade, user: User = Depends(get_current_user), db: Sessio
 @router.post("/debug")
 def debug(payload: ExamRef, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     row = _load_attempt(db, payload.quizId, user)
-    result = _ok(run_debug(_body(payload, user, row)))
+    result = _call_engine(run_debug, _body(payload, user, row))
     _remember(db, row)
     return result
 
@@ -269,7 +286,7 @@ def debug(payload: ExamRef, user: User = Depends(get_current_user), db: Session 
 @router.post("/debug/run")
 def debug_run(payload: DebugRunBody, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     row = _load_attempt(db, payload.quizId, user)
-    result = _ok(run_debug_check(_body(payload, user, row)))
+    result = _call_engine(run_debug_check, _body(payload, user, row))
     _remember(db, row)
     return result
 
@@ -277,7 +294,7 @@ def debug_run(payload: DebugRunBody, user: User = Depends(get_current_user), db:
 @router.post("/debug/save")
 def debug_save(payload: FixesBody, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     row = _load_attempt(db, payload.quizId, user)
-    result = _ok(run_fixes(_body(payload, user, row)))
+    result = _call_engine(run_fixes, _body(payload, user, row))
     _remember(db, row)
     return result
 
@@ -285,7 +302,7 @@ def debug_save(payload: FixesBody, user: User = Depends(get_current_user), db: S
 @router.post("/project")
 def project(payload: ExamRef, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     row = _load_attempt(db, payload.quizId, user)
-    result = _ok(run_project(_body(payload, user, row)))
+    result = _call_engine(run_project, _body(payload, user, row))
     _remember(db, row)
     return result
 
@@ -293,7 +310,7 @@ def project(payload: ExamRef, user: User = Depends(get_current_user), db: Sessio
 @router.post("/project/chat")
 def project_chat(payload: ChatBody, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     row = _load_attempt(db, payload.quizId, user)
-    result = _ok(run_project_chat(_body(payload, user, row)))
+    result = _call_engine(run_project_chat, _body(payload, user, row))
     _remember(db, row)
     return result
 
@@ -301,7 +318,7 @@ def project_chat(payload: ChatBody, user: User = Depends(get_current_user), db: 
 @router.post("/project/save")
 def project_save(payload: SaveBody, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     row = _load_attempt(db, payload.quizId, user)
-    result = _ok(run_project_save(_body(payload, user, row)))
+    result = _call_engine(run_project_save, _body(payload, user, row))
     _remember(db, row)
     return result
 
@@ -309,7 +326,7 @@ def project_save(payload: SaveBody, user: User = Depends(get_current_user), db: 
 @router.post("/project/run")
 def project_run(payload: TerminalBody, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     row = _load_attempt(db, payload.quizId, user)
-    result = _ok(run_terminal(_body(payload, user, row)))
+    result = _call_engine(run_terminal, _body(payload, user, row))
     _remember(db, row)
     return result
 
@@ -317,7 +334,7 @@ def project_run(payload: TerminalBody, user: User = Depends(get_current_user), d
 @router.post("/defense")
 def defense(payload: DefenseBody, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     row = _load_attempt(db, payload.quizId, user)
-    result = _ok(run_defense(_body(payload, user, row)))
+    result = _call_engine(run_defense, _body(payload, user, row))
     _remember(db, row)
     return result
 
@@ -325,7 +342,7 @@ def defense(payload: DefenseBody, user: User = Depends(get_current_user), db: Se
 @router.post("/score")
 def score(payload: ScoreBody, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     row = _load_attempt(db, payload.quizId, user)
-    result = _ok(run_score(_body(payload, user, row)))
+    result = _call_engine(run_score, _body(payload, user, row))
     if payload.generate and isinstance(result, dict) and result.get("areas"):
         row.status = "completed"
         row.finished_at = datetime.now(timezone.utc)

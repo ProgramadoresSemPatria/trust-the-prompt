@@ -1,5 +1,8 @@
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
+import urllib.error
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
@@ -108,3 +111,63 @@ def test_verify_active_certificate_returns_valid(client: TestClient, db_session:
     assert body["valid"] is True
     assert body["expired"] is False
     assert body["signature_ok"] is True
+
+
+def test_api_key_reads_backend_dotenv(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import main as exam_main
+
+    fake_backend = tmp_path / "backend"
+    fake_assessment = fake_backend / "assessment"
+    fake_assessment.mkdir(parents=True)
+    (fake_backend / ".env").write_text('GROK_API_KEY="chave-do-backend"\n', encoding="utf-8")
+
+    monkeypatch.delenv("GROK_API_KEY", raising=False)
+    monkeypatch.setattr(exam_main, "__file__", str(fake_assessment / "main.py"))
+    assert exam_main._api_key() == "chave-do-backend"
+
+
+def test_generate_converts_url_error_to_runtime_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    import main as exam_main
+
+    monkeypatch.setenv("GROK_API_KEY", "chave-teste")
+    monkeypatch.setattr(exam_main.time, "sleep", lambda _s: None)
+
+    def broken_urlopen(*args, **kwargs):
+        raise urllib.error.URLError("sem dns")
+
+    monkeypatch.setattr(exam_main.urllib.request, "urlopen", broken_urlopen)
+    with pytest.raises(RuntimeError, match="falha de conexão"):
+        exam_main._generate("grok-4", [{"role": "user", "parts": [{"text": "oi"}]}], json_mode=False)
+
+
+def test_start_assessment_returns_503_when_ai_unavailable(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.modules.assessments.api import router as assessments_router
+
+    reg = client.post(
+        "/api/v1/auth/register",
+        json={
+            "full_name": "Ana IA",
+            "email": "ana-ia503@trusttheprompt.dev",
+            "password": "StrongPassword123!",
+            "accept_terms": True,
+            "accept_privacy_lgpd": True,
+            "accept_ai_processing": True,
+        },
+    )
+    assert reg.status_code == 201
+    headers = {"Authorization": f"Bearer {reg.json()['tokens']['access_token']}"}
+
+    def fail_quiz(_body: dict):
+        raise RuntimeError("Modelo HTTP 503: sem conexão")
+
+    monkeypatch.setattr(assessments_router, "run_quiz", fail_quiz)
+    response = client.post(
+        "/api/v1/assessments",
+        json={"area": "fullstack", "languages": ["Python"]},
+        headers=headers,
+    )
+    assert response.status_code == 503
+    assert "indisponível" in response.json()["detail"].lower()

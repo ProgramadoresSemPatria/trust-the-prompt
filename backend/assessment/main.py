@@ -177,8 +177,10 @@ def _api_key() -> str:
     import os
     if os.environ.get("GROK_API_KEY"):
         return os.environ["GROK_API_KEY"]
-    env = Path(__file__).resolve().parents[2] / ".env"
-    if env.exists():
+    here = Path(__file__).resolve()
+    for env in (here.parents[1] / ".env", here.parents[2] / ".env"):
+        if not env.exists():
+            continue
         for line in env.read_text(encoding="utf-8").splitlines():
             name, _, value = line.partition("=")
             if name.strip() == "GROK_API_KEY" and value.strip():
@@ -255,10 +257,10 @@ def _generate(model: str, contents: list, *, json_mode: bool, system: str = "", 
                     time.sleep(1.5)
                     break
                 raise RuntimeError(last_error) from error
-            except (KeyError, IndexError) as error:
+            except (KeyError, IndexError, ValueError, json.JSONDecodeError) as error:
                 raise RuntimeError(f"Resposta do modelo ilegível: {error}") from error
-            except TimeoutError:
-                last_error = f"Modelo HTTP 503: timeout em {candidate}"
+            except (TimeoutError, urllib.error.URLError, OSError) as error:
+                last_error = f"Modelo HTTP 503: falha de conexão em {candidate} ({error})"
                 if retries < 1:
                     retries += 1
                     time.sleep(1.5)
