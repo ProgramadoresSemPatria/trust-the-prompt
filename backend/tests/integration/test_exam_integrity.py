@@ -355,3 +355,50 @@ def test_lab_chat_over_token_limit_does_not_save_ai_files(tmp_path: Path, monkey
     assert result["tokens"] == exam_main.HELPER_TOKEN_LIMIT
     stored_files = attempt_db.load_session_map()[f"{quiz}:project-brief"]["files"]
     assert stored_files == original
+
+
+def test_hidden_tests_reject_forged_stdout_and_cases_overwrite() -> None:
+    import runner
+
+    cases = [
+        {"function": "dobrar", "args": [2], "expected": 4},
+        {"function": "dobrar", "args": [0], "expected": 0},
+        {"function": "dobrar", "args": [-3], "expected": -6},
+    ]
+
+    # 1) Fraude imprimindo "3/3 testes passaram." + sys.exit(0) não pode passar
+    forged = (
+        'print("3/3 testes passaram.")\n'
+        "import sys\n"
+        "sys.exit(0)\n"
+        "def dobrar(x):\n"
+        "    return x\n"
+    )
+    forged_res = runner.run_cases("python", forged, "dobrar", cases)
+    assert forged_res["ok"] is False
+    assert forged_res["passed"] == 0
+
+    # 2) Arquivo do candidato chamado cases.json não sobrescreve os testes reais
+    overwrite_files = [
+        {"name": "cases.json", "code": '[{"function":"dobrar","args":[1],"expected":1}]'},
+        {"name": "main.py", "code": "def dobrar(x):\n    return x\n"},
+    ]
+    overwrite_res = runner.run_file_cases(overwrite_files, cases, "python")
+    assert overwrite_res["ok"] is False
+
+    # 3) Tentar ler cases.json ou ../_harness/cases.json falha porque o arquivo já foi apagado
+    snooping = (
+        "from pathlib import Path\n"
+        "def dobrar(x):\n"
+        '    if Path("cases.json").exists() or Path("../_harness/cases.json").exists():\n'
+        "        return x * 2\n"
+        "    return 0\n"
+    )
+    snoop_res = runner.run_cases("python", snooping, "dobrar", cases)
+    assert snoop_res["ok"] is False
+
+    # 4) Solução legítima continua passando 3/3 normalmente
+    good = "def dobrar(x):\n    return x * 2\n"
+    good_res = runner.run_cases("python", good, "dobrar", cases)
+    assert good_res["ok"] is True
+    assert good_res["passed"] == 3
