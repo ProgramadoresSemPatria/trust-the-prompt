@@ -438,6 +438,27 @@ def run_quiz(body: dict = None) -> dict:
             if area == "fullstack"
             else ""
         )
+        (
+            "AI Engineer: cada pergunta testa conhecimento geral de uma parte de sistemas com LLM "
+            "(janela de contexto, prompt, RAG, embeddings, chunking, recuperação, avaliação, alucinação, "
+            "tool calling, custo e latência, cache, guardrails ou streaming). "
+            "O enunciado descreve um sistema e pergunta o que acontece ou qual comportamento está certo. "
+            "Proibido cargo, sênior, júnior, pleno, o que alguém entrega, o que alguém recusa e o que alguém recomenda. "
+            "As alternativas falam do sistema, não de uma pessoa. "
+            if area == "aiengineer"
+            else ""
+        )
+
+        + (
+            "Data Engineer: cada pergunta testa conhecimento geral de uma parte de pipelines de dados "
+            "(ETL e ELT, idempotência, particionamento, schema evolution, qualidade de dados, orquestração, "
+            "batch e streaming, dados atrasados, CDC, deduplicação, modelagem dimensional ou formatos de arquivo). "
+            "O enunciado descreve um pipeline e pergunta o que acontece ou qual comportamento está certo. "
+            "Proibido cargo, sênior, júnior, pleno, o que alguém entrega, o que alguém recusa e o que alguém recomenda. "
+            "As alternativas falam do pipeline, não de uma pessoa. "
+            if area == "dataengineer"
+            else ""
+        )
         + "Cada alternativa tem 12 a 22 palavras. As quatro têm tamanho parecido: a certa NÃO é a mais longa. "
         "Duas erradas são quase iguais à certa, mudando um detalhe fácil de passar. "
         "Não deixe a certa ser a mais específica nem a que cita mais termos. "
