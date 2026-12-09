@@ -62,7 +62,7 @@ def explain_model_error(text: str) -> str:
     if "ilegível" in text.lower():
         return "O modelo respondeu, mas o JSON veio ilegível."
     if "ausente" in text.lower():
-        return "A chave GROK_API_KEY não está no .env."
+        return "A chave DA API não está no .env."
     return "Não foi possível falar com o modelo agora. Tente de novo."
 
 
