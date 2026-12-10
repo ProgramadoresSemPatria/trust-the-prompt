@@ -5,7 +5,6 @@ import { Suspense, useEffect, useRef, useState } from "react";
 import { AccountBar } from "@/components/account-bar";
 import { NoCopy } from "@/components/no-copy";
 import { PhaseGate } from "@/components/phase-gate";
-import { WaitTicTacToe } from "@/components/wait-tictactoe";
 import { loadDebug, preloadLab, progress, runDebug, saveDebug, saveDraft } from "@/lib/api";
 import { accessToken, loginUrl } from "@/lib/auth";
 import { examPath, loadExam, rememberExam, saveExam } from "@/lib/exam-session";
@@ -314,9 +313,7 @@ function DebugScreen() {
         error={waiting && !busy ? status : ""}
         loadingText={generatingNote || "Gerando seus códigos. Espere um pouco."}
         onAgree={() => setAccepted(true)}
-      >
-        {busy && accepted ? <WaitTicTacToe /> : null}
-      </PhaseGate>
+      />
     );
   }
 

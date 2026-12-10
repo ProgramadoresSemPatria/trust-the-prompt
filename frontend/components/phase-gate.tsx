@@ -5,12 +5,14 @@ import { AccountBar } from "@/components/account-bar";
 import { NoCopy } from "@/components/no-copy";
 
 const TIPS = [
+  "Aproveita para beber um pouco de água e relaxar.",
+  "Arrume a coluna.",
   "Cuidado com as pegadinhas.",
-  "O seu eu interior é sempre mais forte que uma IA.",
   "Leia o pedido inteiro antes de agir.",
-  "A alternativa mais longa nem sempre é a certa.",
-  "Se duas parecem iguais, a diferença está no detalhe.",
+  "Se duas alternativas parecem iguais, a diferença está no detalhe.",
 ];
+
+const LOADING_KICKER = "Preparando a próxima fase com base nos seus acertos e erros";
 
 export function PhaseGate({
   step,
@@ -57,7 +59,7 @@ export function PhaseGate({
             Trust the Prompt
           </a>
           <div className="exam-bar-meta">
-            <p>{loading ? "Preparando a prova" : step}</p>
+            <p>{loading ? LOADING_KICKER : step}</p>
             <AccountBar compact />
           </div>
         </div>
@@ -106,7 +108,7 @@ export function PhaseGate({
           <div className="wrap wait-loading">
             {loading && <span className="spinner" aria-hidden="true" />}
             <p className="kicker">{kicker}</p>
-            <h1>{error ? "Não deu para abrir." : "Preparando a prova."}</h1>
+            <h1>{error ? "Não deu para abrir." : `${LOADING_KICKER}.`}</h1>
             <p>{error || loadingText}</p>
             {loading && children}
             {error ? (

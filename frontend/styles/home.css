@@ -1814,6 +1814,22 @@ html:has(.result-flow) { scroll-snap-type: y mandatory !important; }
 .result-notes ul { margin: 0; padding-left: 18px; color: var(--pergaminho); }
 .result-notes li + li { margin-top: 6px; }
 .result-notes p { margin: 0; color: var(--pergaminho); max-width: 58ch; }
+.quiz-review { margin-top: 8px; padding-top: 28px; border-top: 1px solid var(--line); }
+.quiz-review-head h2 { margin: 0 0 8px; font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); font-family: var(--mono); font-weight: 500; }
+.quiz-review-head p { margin: 0; color: var(--muted); max-width: 62ch; font-size: 15px; }
+.quiz-review-head strong { color: var(--pergaminho); font-weight: 560; }
+.quiz-review-list { list-style: none; margin: 22px 0 0; padding: 0; display: grid; gap: 18px; }
+.quiz-review-list > li { padding: 16px 18px; border-radius: 12px; background: rgba(12, 17, 15, 0.55); border: 1px solid var(--line); }
+.quiz-review-list > li.is-ok { border-color: rgba(61, 220, 106, 0.35); }
+.quiz-review-list > li.is-miss { border-color: rgba(231, 179, 162, 0.35); }
+.quiz-review-meta { display: flex; flex-wrap: wrap; gap: 8px 14px; margin: 0 0 10px; font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.quiz-review-meta span:first-child { color: var(--lanterna); }
+.quiz-review-question { margin: 0 0 12px; font-family: var(--serif); font-size: 20px; line-height: 1.25; color: var(--pergaminho); }
+.quiz-review-list ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.quiz-review-list ul li { display: grid; grid-template-columns: auto 1fr; gap: 10px; padding: 10px 12px; border-radius: 8px; background: rgba(242, 233, 208, 0.04); color: var(--pergaminho); font-size: 14px; line-height: 1.4; }
+.quiz-review-list ul li.is-correct { background: rgba(61, 220, 106, 0.12); outline: 1px solid rgba(61, 220, 106, 0.35); }
+.quiz-review-list ul li.is-picked:not(.is-correct) { background: rgba(231, 179, 162, 0.12); outline: 1px solid rgba(231, 179, 162, 0.4); }
+.quiz-review-mark { font-family: var(--mono); font-weight: 500; color: var(--lanterna); }
 .lab { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 20px; align-items: start; margin-top: 28px; }
 .lab-card, .lab-editor, .lab-pieces, .lab-checks { border: 1px solid var(--line); border-radius: 18px; background: var(--cadeado-2); }
 .lab-card { padding: 22px 24px; }

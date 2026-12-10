@@ -7,7 +7,72 @@ import { accessToken, currentUser, loginUrl, saveProfile } from "@/lib/auth";
 import { examPath, rememberExam } from "@/lib/exam-session";
 
 type Area = { name: string; score: number };
-type Score = { areas: Area[]; average: number; level: string; validation_confidence?: { level: string; reasons: string[] }; strengths?: string[]; weaknesses?: string[]; next?: string; message?: string };
+type QuizReviewItem = {
+  id: string;
+  characteristic?: string;
+  question: string;
+  choices: string[];
+  picked: number | null;
+  correct: number;
+  isCorrect: boolean;
+};
+type Score = {
+  areas: Area[];
+  average: number;
+  level: string;
+  validation_confidence?: { level: string; reasons: string[] };
+  strengths?: string[];
+  weaknesses?: string[];
+  next?: string;
+  message?: string;
+  quizReview?: QuizReviewItem[];
+  quizSummary?: { correct: number; total: number };
+};
+
+const CHOICE_MARKS = ["A", "B", "C", "D"];
+
+function QuizReviewSection({ items, summary }: { items: QuizReviewItem[]; summary?: { correct: number; total: number } }) {
+  if (!items.length) return null;
+  const correct = summary?.correct ?? items.filter((item) => item.isCorrect).length;
+  const total = summary?.total ?? items.length;
+  return (
+    <section className="quiz-review" aria-labelledby="quiz-review-title">
+      <header className="quiz-review-head">
+        <h2 id="quiz-review-title">Quiz · gabarito</h2>
+        <p>
+          Você acertou <strong>{correct}</strong> de <strong>{total}</strong>. A alternativa correta aparece em verde; a sua escolha, quando errada, em vermelho.
+        </p>
+      </header>
+      <ol className="quiz-review-list">
+        {items.map((item, index) => (
+          <li key={item.id} className={item.isCorrect ? "is-ok" : "is-miss"}>
+            <p className="quiz-review-meta">
+              <span>{String(index + 1).padStart(2, "0")}</span>
+              {item.characteristic ? <span>{item.characteristic}</span> : null}
+              <span>{item.isCorrect ? "Acertou" : "Errou"}</span>
+            </p>
+            <p className="quiz-review-question">{item.question}</p>
+            <ul>
+              {item.choices.map((choice, choiceIndex) => {
+                const isCorrect = choiceIndex === item.correct;
+                const isPicked = item.picked === choiceIndex;
+                let className = "";
+                if (isCorrect) className = "is-correct";
+                else if (isPicked) className = "is-picked";
+                return (
+                  <li key={`${item.id}-${choiceIndex}`} className={className}>
+                    <span className="quiz-review-mark">{CHOICE_MARKS[choiceIndex] || "?"}</span>
+                    <span>{choice}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
 
 const MARKET: Record<string, number> = {
   Arquitetura: 54,
@@ -387,6 +452,7 @@ function Resultado() {
                   <li><b>{[...score.areas].sort((a, b) => a.score - b.score)[0]?.name}</b><span>Tema mais baixo</span></li>
                 </ul>
               </header>
+              <QuizReviewSection items={score.quizReview || []} summary={score.quizSummary} />
               <div className="reading">
                 <div className="reading-side">
                   <h2>Pontos fortes</h2>
