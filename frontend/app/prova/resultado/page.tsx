@@ -7,7 +7,7 @@ import { accessToken, currentUser, loginUrl, saveProfile } from "@/lib/auth";
 import { examPath, rememberExam } from "@/lib/exam-session";
 
 type Area = { name: string; score: number };
-type Score = { areas: Area[]; average: number; level: string; strengths?: string[]; weaknesses?: string[]; next?: string; message?: string };
+type Score = { areas: Area[]; average: number; level: string; validation_confidence?: { level: string; reasons: string[] }; strengths?: string[]; weaknesses?: string[]; next?: string; message?: string };
 
 const MARKET: Record<string, number> = {
   Arquitetura: 54,
@@ -456,6 +456,11 @@ function Resultado() {
                       <h2>{score.average}</h2>
                       <p>Verificação desta prova. A faixa saiu da média dos treze temas, em {new Date().toLocaleDateString("pt-BR")}.</p>
                       <p>{score.areas.filter((area) => area.score >= 55).length} temas em 55 ou mais. Tema mais baixo: {[...score.areas].sort((a, b) => a.score - b.score)[0]?.name}.</p>
+                      <section aria-label="Confiança da validação">
+                        <p><strong>Validação: {score.validation_confidence?.level || "inconclusiva"}</strong></p>
+                        {(score.validation_confidence?.reasons || ["A defesa adaptativa não foi registrada nesta tentativa."]).map((reason) => <p key={reason}>{reason}</p>)}
+                        <small>Este sinal resume evidências da avaliação e é separado da nota de competência.</small>
+                      </section>
                       {certId && (
                         <p>
                           Conferir em público: <a href={`/verificar/${certId}`}>/verificar/{certId}</a>

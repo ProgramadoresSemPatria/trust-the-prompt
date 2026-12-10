@@ -699,3 +699,40 @@ quem pode ver o pedaço, qual ferramenta tem efeito colateral e como a nota foi
 medida. Ele não começa pelo nome do framework. Ele separa falha de busca e
 falha de geração. Ele recusa fine-tune para fato novo. Se a pessoa só mostra
 um chat bonito, ainda não há sistema.
+
+## Fundamentos de machine learning para aplicações com LLM
+Treino, validação e teste medem coisas diferentes. O conjunto de teste fica
+fora das decisões de ajuste; se ele orienta o prompt ou o fine-tune, virou
+validação e a métrica ficou otimista. Overfitting também aparece em prompt:
+regras e exemplos decorados resolvem o conjunto conhecido e falham quando muda
+o formato da entrada. Separe casos por origem e cenário, não por linhas
+aleatórias quando há cópias do mesmo usuário ou documento.
+
+Gradiente ajusta parâmetros para reduzir uma função de perda; não é uma busca
+por fatos atuais. Fine-tuning ensina padrão de comportamento ou formato, não
+substitui retrieval para dado que muda. Antes de treinar, compare um baseline
+de prompt, exemplos e RAG no mesmo conjunto de avaliação. A pegadinha é medir
+no conjunto usado para escolher os exemplos e chamar a diferença de
+generalização.
+
+## Serving distribuído de modelos
+Servir um modelo grande distribui pesos e trabalho entre aceleradores. Data
+parallel replica o modelo e divide exemplos; tensor parallel divide operações
+e pesos de uma camada; pipeline parallel distribui camadas. A escolha depende
+do tamanho do modelo, memória, batch e custo de comunicação. Mais GPUs não
+garantem menor latência: sincronização e transferência podem dominar.
+
+Batching contínuo junta tokens de requisições diferentes enquanto elas avançam,
+aproveitando a GPU sem esperar que a requisição mais longa termine. O KV cache
+guarda chaves e valores da atenção para não recalcular todo o prefixo a cada
+token, mas consome memória proporcional ao contexto e às sequências ativas.
+Quando a memória aperta, reduzir concorrência, contexto ou precisão pode
+melhorar throughput; quantização exige medir qualidade e velocidade juntas.
+
+Fila, limite de concorrência e prazo precisam fazer parte do contrato do
+serving. Sem limite, picos viram fila crescente e timeout em cascata. Réplicas
+de inferência precisam de roteamento compatível com o modelo carregado e
+métrica de tokens por segundo, tempo até o primeiro token, espera na fila e
+uso de memória. Reinício sem checkpoint é aceitável para inferência stateless;
+em treino distribuído, checkpoint consistente permite retomar sem repetir
+todo o trabalho.

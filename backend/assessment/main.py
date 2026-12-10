@@ -347,6 +347,7 @@ def ask_json(prompt: str, attempts: int = 1, temperature: float = 0.4) -> tuple[
     raise RuntimeError(last_error)
 
 
+# A matriz mantém cinco temas fixos; "foci" sorteia recortes sem mudar as 15 perguntas.
 AREAS = {
     "ai-engineer": {
         "label": "AI Engineer",
@@ -357,6 +358,33 @@ AREAS = {
             ("avaliação e confiabilidade", "avaliação alucinação guardrails qualidade testes"),
             ("agentes e operação", "tool calling agente latência custo cache streaming"),
         ],
+        "foci": {
+            "prompts e contexto": [
+                ("orçamento de contexto e truncamento", "tokens janela de contexto truncamento orçamento de contexto"),
+                ("injeção e hierarquia de instruções", "prompt injection system developer instruções confiáveis"),
+                ("compressão e memória de conversa", "resumo memória conversa perda de informação contexto"),
+            ],
+            "RAG e recuperação": [
+                ("recall e precisão da recuperação", "recall precision conjunto de avaliação retrieval"),
+                ("busca híbrida e reranking", "busca híbrida BM25 dense reranking fusão"),
+                ("chunking hierárquico e parent-child", "chunking hierárquico parent child janela contexto"),
+            ],
+            "embeddings e busca": [
+                ("vetores densos e esparsos", "embedding dense sparse BM25 busca vetorial"),
+                ("índices aproximados e HNSW", "HNSW índice vetorial recall latência"),
+                ("filtros de metadados e multitenancy", "filtro metadados tenant isolamento busca vetorial"),
+            ],
+            "avaliação e confiabilidade": [
+                ("conjunto de ouro e regressão", "dataset gold set avaliação offline regressão"),
+                ("calibração e abstenção", "calibração confiança incerteza abstenção modelo"),
+                ("fundamentos de machine learning", "machine learning treino validação teste overfitting gradiente"),
+            ],
+            "agentes e operação": [
+                ("inferência distribuída e batching", "serving distribuído LLM batching GPU paralelismo tensor"),
+                ("cache KV e latência de inferência", "KV cache inferência LLM memória latência throughput"),
+                ("treino distribuído e tolerância a falhas", "treinamento distribuído data parallel checkpoint GPU falha"),
+            ],
+        },
     },
     "fullstack": {
         "label": "Full Stack",
@@ -367,6 +395,33 @@ AREAS = {
             ("persistência e transações", "banco transação consistência integridade"),
             ("migração e operação", "migração paginação cache erro observabilidade"),
         ],
+        "foci": {
+            "contratos HTTP": [
+                ("idempotência e repetição segura", "idempotency key retry HTTP duplicidade"),
+                ("compatibilidade e versionamento de API", "compatibilidade contrato API evolução versão"),
+                ("concorrência otimista e ETags", "ETag If-Match concorrência otimista HTTP"),
+            ],
+            "validação e autenticação": [
+                ("autorização por recurso", "autorização objeto recurso IDOR controle acesso"),
+                ("CSRF, cookies e sessão", "CSRF cookie SameSite sessão autenticação"),
+                ("limite de taxa e abuso", "rate limit token bucket abuso API"),
+            ],
+            "interface e estado": [
+                ("corridas entre requisições", "race condition formulário requisição concorrente"),
+                ("cache e invalidação", "cache invalidação consistência interface estado"),
+                ("acessibilidade e formulários", "acessibilidade formulário validação erro foco"),
+            ],
+            "persistência e transações": [
+                ("isolamento e anomalias de transação", "isolamento transação phantom dirty read"),
+                ("outbox e consistência entre serviços", "outbox consistência evento transação distribuída"),
+                ("índices e planos de consulta", "índice banco query planner seletividade"),
+            ],
+            "migração e operação": [
+                ("migração expansiva e compatível", "migração expand contract compatibilidade deploy"),
+                ("observabilidade e tracing", "observabilidade tracing correlação logs métricas"),
+                ("resiliência, timeout e circuit breaker", "timeout retry circuit breaker backoff"),
+            ],
+        },
     },
     "data": {
         "label": "Data Engineer",
@@ -377,6 +432,33 @@ AREAS = {
             ("orquestração e processamento", "orquestração batch streaming dados atrasados"),
             ("CDC e modelagem", "CDC deduplicação modelagem dimensional warehouse"),
         ],
+        "foci": {
+            "cargas e idempotência": [
+                ("upsert e chave natural", "upsert idempotência chave natural carga"),
+                ("backfill e checkpoint", "backfill checkpoint retomada incremental"),
+                ("reprocessamento e deduplicação", "reprocessamento deduplicação exactly once"),
+            ],
+            "qualidade e esquemas": [
+                ("contratos e evolução de schema", "data contract schema evolution compatibilidade"),
+                ("quarentena e dados inválidos", "qualidade dados quarentena dead letter"),
+                ("linhagem e impacto", "data lineage linhagem impacto upstream downstream"),
+            ],
+            "particionamento e formatos": [
+                ("pruning e custo de leitura", "partition pruning partição custo scan"),
+                ("Parquet, row groups e compressão", "Parquet row group compressão leitura coluna"),
+                ("pequenos arquivos e compactação", "small files compactação merge arquivo data lake"),
+            ],
+            "orquestração e processamento": [
+                ("event time e watermark", "event time watermark late data streaming"),
+                ("backpressure e processamento", "backpressure streaming processamento fila"),
+                ("checkpoint e recuperação", "checkpoint recuperação falha streaming estado"),
+            ],
+            "CDC e modelagem": [
+                ("ordenação e deduplicação de CDC", "CDC ordenação evento duplicado chave"),
+                ("SCD tipo 2 e histórico", "dimensão SCD type 2 validade histórico"),
+                ("grão e fatos aditivos", "modelagem dimensional grain fato aditivo"),
+            ],
+        },
     },
 }
 
@@ -431,6 +513,20 @@ def _retrieve_topics(area: str, topics: list[tuple[str, str]]) -> list[dict]:
     return found
 
 
+def _select_topic_foci(area: str) -> list[dict[str, str]]:
+    """Sorteia um recorte por tema sem mudar a matriz fixa da avaliação."""
+    selected = []
+    for topic, base_query in AREAS[area]["topics"]:
+        options = AREAS[area].get("foci", {}).get(topic) or [("fundamentos", "")]
+        focus, focus_query = random.choice(options)
+        selected.append({
+            "topic": topic,
+            "focus": focus,
+            "query": " ".join(part for part in (base_query, focus_query) if part),
+        })
+    return selected
+
+
 def _rag_chunks(sessions: dict, quiz_id: str) -> list[dict]:
     stored = sessions.get(quiz_id + ":rag-context") or {}
     chunks = stored.get("chunks") if isinstance(stored, dict) else stored
@@ -440,7 +536,7 @@ def _rag_chunks(sessions: dict, quiz_id: str) -> list[dict]:
 def _rag_context(sessions: dict, quiz_id: str) -> str:
     chunks = _rag_chunks(sessions, quiz_id)
     return "\n\n".join(
-        f"# Tema: {item.get('quiz_topic', 'geral')} | Fonte: {item.get('title', '')}\n{item.get('text', '')}"
+        f"# Tema: {item.get('quiz_topic', 'geral')} | Recorte: {item.get('quiz_focus', '')} | Fonte: {item.get('title', '')}\n{item.get('text', '')}"
         for item in chunks
     )
 
@@ -568,16 +664,21 @@ def run_quiz(body: dict = None) -> dict:
         return {"error": "Trilha desconhecida"}
     spec = AREAS[area]
     topic_plan = spec["topics"]
+    selected_foci = _select_topic_foci(area)
+    focus_by_topic = {item["topic"]: item["focus"] for item in selected_foci}
+    retrieval_plan = [(item["topic"], item["query"]) for item in selected_foci]
     languages = [str(item) for item in (body.get("languages") or []) if item][:5]
     if not languages:
         return {"error": "Escolha ao menos uma linguagem"}
-    chunks = _retrieve_topics(area, topic_plan)[:10]
+    chunks = _retrieve_topics(area, retrieval_plan)[:10]
+    for chunk in chunks:
+        chunk["quiz_focus"] = focus_by_topic.get(chunk.get("quiz_topic"), "")
     if area == "fullstack":
         technical = [item for item in chunks if "sênior" not in str(item.get("title") or "").lower()]
         if technical:
             chunks = technical
     context = "\n\n".join(
-        f"# Tema: {item.get('quiz_topic', 'geral')} | Fonte: {item['title']}\n{item['text']}"
+        f"# Tema: {item.get('quiz_topic', 'geral')} | Recorte: {item.get('quiz_focus', '')} | Fonte: {item['title']}\n{item['text']}"
         for item in chunks
     )
     stamp = uuid4().hex[:8]
@@ -587,6 +688,8 @@ def run_quiz(body: dict = None) -> dict:
         f"A stack é {spec['label']}. Linguagens: {', '.join(languages)}. "
         "Gere 15 perguntas novas desta stack. Faça exatamente 3 perguntas de cada tema: "
         + "; ".join(topic for topic, _query in topic_plan)
+        + ". Dentro de cada tema, use o recorte sorteado como foco principal de ao menos uma pergunta: "
+        + "; ".join(f"{item['topic']}: {item['focus']}" for item in selected_foci)
         + ". Cada pergunta tem 2 a 4 frases, com um caso concreto. "
         + (
             "Full Stack: cada pergunta testa conhecimento geral de uma parte da stack "
@@ -646,6 +749,7 @@ def run_quiz(body: dict = None) -> dict:
     sessions[quiz_id + ":rag-context"] = {
         "area": area,
         "topics": [topic for topic, _query in topic_plan],
+        "foci": selected_foci,
         "chunks": chunks,
         "retrieved_at": int(time.time()),
     }
@@ -1191,6 +1295,8 @@ def _project_view(project: dict, meta: dict) -> dict:
         "tokens": min(int(project.get("tokens") or 0), HELPER_TOKEN_LIMIT),
         "tokenLimit": HELPER_TOKEN_LIMIT,
         "change": (project.get("change") or "") if project.get("change_revealed") else "",
+        "defensePicks": project.get("defense_picks") or [],
+        "defense": (project.get("defense") or []) + (project.get("defense_followups") or []),
     }
 
 
@@ -1893,7 +1999,13 @@ def run_project_save(body: dict) -> dict:
     sessions[quiz_id + ":project"] = delivery
     save_sessions(sessions, quiz_id)
     sync_attempt(sessions, quiz_id, str(body.get("userId") or ""))
-    return {"saved": True, "defense": questions, "tokens": brief.get("tokens"), "tokenLimit": HELPER_TOKEN_LIMIT}
+    return {
+        "saved": True,
+        "defense": questions + (brief.get("defense_followups") or []),
+        "defensePicks": brief.get("defense_picks") or [],
+        "tokens": brief.get("tokens"),
+        "tokenLimit": HELPER_TOKEN_LIMIT,
+    }
 
 
 def _level(score: int) -> str:
@@ -2118,15 +2230,69 @@ def _evaluate(sessions: dict, quiz_id: str, picks: list, log: list) -> dict:
             message = "Olha o que você fez. Isso não é sorte. É trabalho. Segura esse orgulho e continua."
         else:
             message = "Isso é raro. Você puxou o nível e ainda chegou inteiro. Parabéns. O time precisa de gente assim."
+    confidence = _defense_confidence(sessions, quiz_id, picks)
     return {
         "areas": areas,
         "average": average,
         "level": _level(average),
+        "validation_confidence": confidence,
         "strengths": strengths[:8],
         "weaknesses": weaknesses[:10],
         "next": suggestion,
         "message": message,
     }
+
+
+def _defense_confidence(sessions: dict, quiz_id: str, picks: list) -> dict:
+    brief = sessions.get(quiz_id + ":project-brief") or {}
+    answers_by_id = {
+        str(item.get("id")): str(item.get("text") or item.get("option") or "").strip()
+        for item in picks if isinstance(item, dict)
+    }
+    answers = list(answers_by_id.values())
+    substantive = sum(len(answer) >= 40 for answer in answers)
+    source_labels = {"quiz": "quiz", "debug": "debug", "labor": "laboratório"}
+    coverage: dict[str, bool] = {}
+    for question in (brief.get("defense") or []):
+        if not isinstance(question, dict):
+            continue
+        source = _fold(str(question.get("file") or question.get("source") or ""))
+        label = next((name for key, name in source_labels.items() if key in source), None)
+        if label:
+            coverage[label] = coverage.get(label, False) or len(answers_by_id.get(str(question.get("id")), "")) >= 40
+    reasons = []
+    if not answers:
+        reasons.append("A defesa não trouxe respostas registradas.")
+    elif substantive < max(2, min(4, len(answers) // 2)):
+        reasons.append("Poucas respostas explicam decisões com detalhe suficiente.")
+    else:
+        reasons.append("A defesa contém explicações específicas sobre decisões da avaliação.")
+    if coverage:
+        covered = [label for label, detailed in coverage.items() if detailed]
+        missing = [label for label, detailed in coverage.items() if not detailed]
+        if missing:
+            reasons.append("Faltou uma explicação detalhada sobre: " + ", ".join(missing) + ".")
+        else:
+            reasons.append("Há explicações detalhadas sobre quiz, debug e laboratório.")
+    lab_total = int(brief.get("lab_total") or 0)
+    lab_passed = int(brief.get("lab_passed") or 0)
+    if not brief.get("change_revealed"):
+        reasons.append("A mudança inesperada do laboratório não foi registrada.")
+    elif lab_total and lab_passed == lab_total:
+        reasons.append(f"A solução passou nos {lab_passed} testes do laboratório.")
+    elif lab_total:
+        reasons.append(f"A solução passou em {lab_passed} de {lab_total} testes do laboratório.")
+    if len(answers) < 6 or (lab_total and lab_passed == 0):
+        level = "inconclusiva"
+    elif (
+        substantive >= max(2, min(4, len(answers) // 2))
+        and (not lab_total or lab_passed > 0)
+        and (not coverage or len(covered) >= min(3, len(coverage)))
+    ):
+        level = "consistente"
+    else:
+        level = "limitada"
+    return {"level": level, "reasons": reasons}
 
 
 def _score_in_pt(score: dict) -> dict:
@@ -2235,20 +2401,84 @@ def run_score(body: dict) -> dict:
     return score
 
 
+def _defense_followups(sessions: dict, quiz_id: str, picks: list) -> list:
+    brief = sessions.get(quiz_id + ":project-brief") or {}
+    dossier = _defense_dossier(sessions, quiz_id, brief.get("files") or [])
+    answers = "\n".join(
+        f"Pergunta {item.get('id')}: {str(item.get('text') or '')[:1200]}"
+        for item in picks if isinstance(item, dict)
+    )
+    prompt = (
+        "Com base apenas nas evidências reais abaixo, escreva duas perguntas curtas de follow-up "
+        "que peçam explicação, justificativa ou adaptação concreta sobre a solução da pessoa. "
+        "Cada pergunta deve citar uma resposta da pessoa ou um trecho do código. Não acuse nem avalie. "
+        'Devolva JSON {"questions":[{"ask":"...","source":"..."}]}. '
+        f"Respostas:\n{answers}\n\nDossiê:\n{dossier}"
+    )
+    try:
+        data, _tokens = ask_json(prompt, attempts=1, temperature=0.2)
+        raw = [item for item in (data.get("questions") or []) if isinstance(item, dict) and item.get("ask")]
+    except RuntimeError:
+        raw = []
+    questions = []
+    for index, item in enumerate(raw[:2], start=1):
+        questions.append({
+            "id": f"f{index}",
+            "kind": "text",
+            "ask": str(item.get("ask"))[:500],
+            "file": str(item.get("source") or "Follow-up"),
+            "prompt": "",
+            "marked": "",
+            "snippet": "",
+            "options": [],
+        })
+    if not questions:
+        questions = [{
+            "id": "f1", "kind": "text",
+            "ask": "Se a entrada crescer dez vezes, que parte da sua solução você mudaria primeiro e por quê?",
+            "file": "Follow-up", "prompt": "", "marked": "", "snippet": "", "options": [],
+        }]
+    return questions
+
+
 def run_defense(body: dict) -> dict:
     guarded = _guard(body, "lab")
     if isinstance(guarded, dict) and guarded.get("error"):
         return guarded
     sessions, quiz_id, _meta = guarded
-    picks = body.get("picks") or []
     brief = sessions.get(quiz_id + ":project-brief") or {}
     questions = [item for item in (brief.get("defense") or []) if isinstance(item, dict) and item.get("id")]
     if not questions:
         return {"error": "A defesa ainda não está pronta."}
+    saved = {str(item.get("id")): item for item in (brief.get("defense_picks") or []) if isinstance(item, dict)}
+    incoming = [item for item in (body.get("picks") or []) if isinstance(item, dict)]
+    saved.update({str(item.get("id")): item for item in incoming})
+    stage = str(body.get("stage") or "complete")
+    if stage == "draft":
+        brief["defense_picks"] = list(saved.values())
+        sessions[quiz_id + ":project-brief"] = brief
+        save_sessions(sessions, quiz_id)
+        sync_attempt(sessions, quiz_id, str(body.get("userId") or ""))
+        return {"saved": True, "draft": True}
     expected_ids = {str(item.get("id")) for item in questions}
-    got = {str(item.get("id")): item for item in picks if isinstance(item, dict)}
-    if expected_ids - set(got) or any(not str((got[qid].get("option") or got[qid].get("text") or "")).strip() for qid in expected_ids):
+    if expected_ids - set(saved) or any(not str((saved[qid].get("option") or saved[qid].get("text") or "")).strip() for qid in expected_ids):
         return {"error": "Responda todas as perguntas"}
+    if stage == "base" and not brief.get("defense_followups"):
+        brief["defense_picks"] = list(saved.values())
+        brief["defense_followups"] = _defense_followups(sessions, quiz_id, list(saved.values()))
+        sessions[quiz_id + ":project-brief"] = brief
+        save_sessions(sessions, quiz_id)
+        sync_attempt(sessions, quiz_id, str(body.get("userId") or ""))
+        return {
+            "saved": True,
+            "followups": brief["defense_followups"],
+            "picks": brief["defense_picks"],
+        }
+    questions = questions + (brief.get("defense_followups") or [])
+    expected_ids = {str(item.get("id")) for item in questions}
+    if expected_ids - set(saved) or any(not str((saved[qid].get("option") or saved[qid].get("text") or "")).strip() for qid in expected_ids):
+        return {"error": "Responda as perguntas adicionais"}
+    picks = list(saved.values())
     if quiz_id and quiz_id + ":project" not in sessions:
         brief = sessions.get(quiz_id + ":project-brief") or {}
         sessions[quiz_id + ":project"] = {
@@ -2259,6 +2489,9 @@ def run_defense(body: dict) -> dict:
         save_sessions(sessions, quiz_id)
     if quiz_id:
         sessions[quiz_id + ":defense"] = picks
+        brief["defense_picks"] = picks
+        brief["validation_confidence"] = _defense_confidence(sessions, quiz_id, picks)
+        sessions[quiz_id + ":project-brief"] = brief
         sessions[quiz_id + ":log"] = sessions.get(quiz_id + ":terminal") or []
         save_sessions(sessions, quiz_id)
         sync_attempt(sessions, quiz_id, str(body.get("userId") or ""))

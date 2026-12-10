@@ -18,6 +18,15 @@ if (-not (Test-Path $uvicorn)) {
     throw "Falta o venv do backend. Crie com: python -m venv .venv e pip install -r requirements.txt"
 }
 Write-Host "API em http://127.0.0.1:8000 (a chave não sai desta pasta)."
-Start-Process -FilePath $uvicorn -ArgumentList "src.app.main:app","--host","0.0.0.0","--port","8000" -WorkingDirectory $backend
+Write-Host "Iniciando a API; mensagens de erro aparecerão neste terminal."
+Push-Location $backend
+try {
+    & $uvicorn "src.app.main:app" "--host" "127.0.0.1" "--port" "8000" "--timeout-keep-alive" "5" 2>&1 | ForEach-Object {
+        Write-Host "[API] $_"
+    }
+    throw "A API encerrou. O túnel não foi iniciado."
+} finally {
+    Pop-Location
+}
 Start-Sleep -Seconds 2
 & $cloud tunnel --url http://127.0.0.1:8000

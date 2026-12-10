@@ -192,7 +192,11 @@ function ProjectScreen() {
           return;
         }
         setDefense(payload.defense);
-        setDefenseStep(0);
+        const saved: Record<string, string> = {};
+        for (const item of payload.defensePicks || []) saved[item.id] = item.text || item.option || "";
+        setPicks(saved);
+        const firstMissing = payload.defense.findIndex((item: { id: string }) => !saved[item.id]);
+        setDefenseStep(firstMissing < 0 ? 0 : firstMissing);
         setDefenseError("");
       })
       .catch(() => {
@@ -210,24 +214,35 @@ function ProjectScreen() {
       setStatus(current?.kind === "text" ? "Escreva a defesa." : "Escolha uma opção.");
       return;
     }
+    const serialized = defense.map((item) => ({
+      id: item.id,
+      option: item.kind === "text" ? "" : picks[item.id],
+      text: item.kind === "text" ? picks[item.id] : "",
+    })).filter((item) => item.text.trim() || item.option.trim());
     if (defenseStep < defense.length - 1) {
+      try {
+        await saveDefense({ quizId, picks: serialized, stage: "draft", log });
+      } catch {
+        setStatus("Não foi possível salvar esta resposta. Tente novamente.");
+        return;
+      }
       setDefenseStep((step) => step + 1);
       setStatus("");
       return;
     }
     setBusy(true);
     try {
-      const payload = await saveDefense({
-        quizId,
-        picks: defense.map((item) => ({
-          id: item.id,
-          option: item.kind === "text" ? "" : picks[item.id],
-          text: item.kind === "text" ? picks[item.id] : "",
-        })),
-        log,
-      });
+      const baseQuestions = defense.filter((item) => !item.id.startsWith("f"));
+      const isBaseDefense = defenseStep < baseQuestions.length;
+      const payload = await saveDefense({ quizId, picks: serialized, stage: isBaseDefense ? "base" : "complete", log });
       if (payload.error) {
         setStatus(payload.error || "Não foi possível registrar a defesa.");
+        return;
+      }
+      if (isBaseDefense && Array.isArray(payload.followups) && payload.followups.length) {
+        setDefense((current) => [...current, ...payload.followups]);
+        setDefenseStep(baseQuestions.length);
+        setStatus("");
         return;
       }
       router.replace(`/prova/resultado?quiz=${quizId}`);
@@ -239,6 +254,8 @@ function ProjectScreen() {
   }
 
   const defenseQuestion = defenseAccepted ? defense[defenseStep] : undefined;
+  const baseDefenseCount = defense.filter((item) => !item.id.startsWith("f")).length;
+  const enteringFollowups = Boolean(defenseQuestion && defenseStep === baseDefenseCount - 1);
 
   if (defenseGate && !(defenseAccepted && defense.length)) {
     return (
@@ -252,7 +269,9 @@ function ProjectScreen() {
           "O quiz entra: o que você marcou e por que, sobretudo onde errou.",
           "O debug entra: o que você mudou no código e o que deixou passar.",
           "O laboratório entra: o arquivo que você escreveu e a mudança de plano.",
-          "A resposta é escrita. Se a pergunta trouxer alternativa, marque. Se não, escreva.",
+          "Depois, você recebe perguntas adicionais baseadas no que respondeu.",
+          "Uma mudança pequena e inesperada no laboratório também é avaliada pelos testes da tarefa.",
+          "Suas respostas são salvas ao avançar e podem ser retomadas.",
         ]}
         accepted={defenseAccepted}
         pending={!defense.length}
@@ -279,6 +298,7 @@ function ProjectScreen() {
             <aside className="plea-q">
               <p className="exam-card-kicker">Defesa</p>
               <p className="plea-index">{String(defenseStep + 1).padStart(2, "0")}<span> / {String(defense.length).padStart(2, "0")}</span></p>
+              {defenseQuestion.id.startsWith("f") && <p className="exam-card-kicker">Pergunta de aprofundamento</p>}
               <h1>{defenseQuestion.ask}</h1>
               <p className="plea-file">{defenseQuestion.file || "a prova inteira"}</p>
               <div className="plea-map">
@@ -341,7 +361,7 @@ function ProjectScreen() {
                   Anterior
                 </button>
                 <button className="btn btn-primary" type="button" onClick={finishDefense} disabled={busy}>
-                  {defenseStep < defense.length - 1 ? "Próxima" : "Encerrar defesa"} <span aria-hidden="true">→</span>
+                  {defenseStep < defense.length - 1 ? "Próxima" : enteringFollowups ? "Ir para perguntas adicionais" : "Encerrar defesa"} <span aria-hidden="true">→</span>
                 </button>
               </div>
             </div>

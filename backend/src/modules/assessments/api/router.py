@@ -412,6 +412,8 @@ def issue_certificate(payload: ExamRef, user: User = Depends(get_current_user), 
         "level": row.level,
         "score": float(row.final_score or 0),
         "areas": (row.competency_scores or {}).get("areas") or [],
+        "validation_confidence": (row.competency_scores or {}).get("validation_confidence")
+        or {"level": "inconclusiva", "reasons": ["A defesa adaptativa não foi registrada nesta tentativa."]},
         "issued_at": datetime.now(timezone.utc).isoformat(),
         "valid_until": until.isoformat(),
     }

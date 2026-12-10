@@ -5,7 +5,8 @@ from sqlalchemy.orm import Session
 
 from src.modules.assessments.domain.models import Assessment
 from src.modules.assessments.engine import run_score
-from main import _code_hash, _score_in_pt, _stdout_matches, abandon_exam, run_debug_check, run_fixes, run_project_chat, run_project_save
+import main as assessment_engine
+from main import AREAS, _code_hash, _defense_confidence, _score_in_pt, _select_topic_foci, _stdout_matches, abandon_exam, run_debug_check, run_fixes, run_project_chat, run_project_save
 
 
 def _register(client: TestClient, email: str) -> tuple[dict, dict]:
@@ -63,6 +64,49 @@ def test_score_generate_does_not_overwrite(tmp_path: Path, monkeypatch) -> None:
     got = run_score({"quizId": quiz, "token": "secret", "userId": "user-1", "generate": True})
     assert got["average"] == 40
     assert got["level"] == "Júnior"
+
+
+def test_defense_confidence_is_explained_and_separate_from_competency() -> None:
+    quiz = "confidencequiz01"
+    sessions = {
+        f"{quiz}:project-brief": {
+            "defense": [
+                {"id": "1", "file": "Quiz"},
+                {"id": "2", "file": "Debug"},
+                {"id": "3", "file": "Laboratório"},
+            ],
+            "change_revealed": True,
+            "lab_passed": 3,
+            "lab_total": 3,
+        }
+    }
+    picks = [{"id": str(index), "text": "Expliquei a decisão e como a solução lida com este caso concreto."} for index in range(1, 11)]
+    confidence = _defense_confidence(sessions, quiz, picks)
+    assert confidence["level"] == "consistente"
+    assert any("3 testes" in reason for reason in confidence["reasons"])
+    assert any("quiz, debug e laboratório" in reason for reason in confidence["reasons"])
+
+
+def test_defense_confidence_marks_missing_evidence_inconclusive() -> None:
+    confidence = _defense_confidence({}, "missing-evidence", [{"id": "1", "text": "ok"}])
+    assert confidence["level"] == "inconclusiva"
+    assert any("mudança inesperada" in reason for reason in confidence["reasons"])
+
+
+def test_random_focus_keeps_the_five_fixed_quiz_topics(monkeypatch) -> None:
+    for area, spec in AREAS.items():
+        selected = _select_topic_foci(area)
+        assert [item["topic"] for item in selected] == [topic for topic, _query in spec["topics"]]
+        assert len(selected) == 5
+        for item in selected:
+            possible = {focus for focus, _query in AREAS[area]["foci"][item["topic"]]}
+            assert item["focus"] in possible
+
+    monkeypatch.setattr(assessment_engine.random, "choice", lambda options: options[0])
+    first = _select_topic_foci("ai-engineer")
+    monkeypatch.setattr(assessment_engine.random, "choice", lambda options: options[-1])
+    second = _select_topic_foci("ai-engineer")
+    assert [item["focus"] for item in first] != [item["focus"] for item in second]
 
 
 def test_abandon_clears_open_attempt(client: TestClient, db_session: Session) -> None:

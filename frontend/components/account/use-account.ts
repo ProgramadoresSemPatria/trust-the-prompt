@@ -54,6 +54,7 @@ export type VerifiedCertificate = {
     level?: string | null;
     score?: number | null;
     areas?: { name: string; score: number }[];
+    validation_confidence?: { level: string; reasons: string[] };
     issued_at?: string;
     valid_until?: string | null;
   } | null;

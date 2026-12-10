@@ -4,11 +4,20 @@ import { Suspense, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { verifyCertificate } from "@/lib/api";
 
+type CertificatePayload = {
+  track?: string;
+  name?: string;
+  level?: string;
+  score?: number;
+  valid_until?: string;
+  validation_confidence?: { level?: string; reasons?: string[] };
+};
+
 function VerifyScreen() {
   const params = useParams<{ id: string }>();
   const id = params?.id || "";
   const [status, setStatus] = useState("Lendo o certificado.");
-  const [payload, setPayload] = useState<any>(null);
+  const [payload, setPayload] = useState<CertificatePayload | null>(null);
   const [valid, setValid] = useState<boolean | null>(null);
 
   useEffect(() => {
@@ -50,6 +59,11 @@ function VerifyScreen() {
             <p className="exam-card-kicker">{payload.track}</p>
             <h2>{payload.name}</h2>
             <p>{payload.level} · {payload.score}</p>
+            <section aria-label="Confiança da validação">
+              <h3>Validação: {payload.validation_confidence?.level || "inconclusiva"}</h3>
+              <p>Indicador separado da nota de competência.</p>
+              {(payload.validation_confidence?.reasons || ["A defesa adaptativa não foi registrada nesta tentativa."]).map((reason) => <p key={reason}>{reason}</p>)}
+            </section>
             <p>Válido até {payload.valid_until}</p>
           </section>
         )}
