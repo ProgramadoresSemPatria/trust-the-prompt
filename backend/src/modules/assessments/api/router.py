@@ -1,5 +1,6 @@
 import logging
 import re
+import time
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -308,10 +309,25 @@ def grade(payload: QuizGrade, user: User = Depends(get_current_user), db: Sessio
 
 @router.post("/debug")
 def debug(payload: ExamRef, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    started = time.perf_counter()
     row = _load_attempt(db, payload.quizId, user)
-    result = _call_engine(run_debug, _body(payload, user, row))
-    _remember(db, row)
-    return result
+    engine_started = time.perf_counter()
+    engine_ms = 0
+    persist_ms = 0
+    try:
+        result = _call_engine(run_debug, _body(payload, user, row))
+        engine_ms = int((time.perf_counter() - engine_started) * 1000)
+        persist_started = time.perf_counter()
+        _remember(db, row)
+        persist_ms = int((time.perf_counter() - persist_started) * 1000)
+        return result
+    finally:
+        logger.info(
+            "debug_route engine_ms=%s snapshot_persist_ms=%s response_ms=%s",
+            engine_ms or int((time.perf_counter() - engine_started) * 1000),
+            persist_ms,
+            int((time.perf_counter() - started) * 1000),
+        )
 
 
 @router.post("/debug/run")

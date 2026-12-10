@@ -17,6 +17,9 @@ type Task = {
   filename: string;
   symptom: string;
   code: string;
+  clientRequest?: string;
+  context?: string;
+  constraints?: string[];
   ask?: string;
   signature?: string;
   returns?: string;
@@ -71,7 +74,6 @@ function DebugScreen() {
     let cancel = false;
     setBusy(true);
     setStatus("");
-    const wait = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
     (async () => {
       const state = await progress(quizId).catch(() => null);
       if (cancel) return;
@@ -95,27 +97,29 @@ function DebugScreen() {
       const savedTries = state.debugTries && typeof state.debugTries === "object" ? state.debugTries : {};
       setTries(savedTries);
       setSkipped(Array.isArray(state.debugSkipped) ? state.debugSkipped.map(String) : []);
-      for (let attempt = 0; attempt < 40 && !cancel; attempt += 1) {
-        try {
-          const payload = await loadDebug(quizId);
-          if (cancel) return;
-          if (Array.isArray(payload.tasks) && payload.tasks.length > 0) {
-            setTasks(payload.tasks);
-            const initial = Object.fromEntries(payload.tasks.map((task: Task) => [task.id, task.code]));
-            setDrafts({ ...initial, ...savedDrafts });
-            setStep(Math.min(savedStep, payload.tasks.length - 1));
-            setStatus("");
-            started.current = Date.now();
-            setBusy(false);
-            return;
-          }
-        } catch {
-          // a geração ainda está no servidor
+      try {
+        const payload = await loadDebug(quizId);
+        if (cancel) return;
+        if (payload?.error) {
+          setStatus(payload.error);
+          setBusy(false);
+          return;
         }
-        await wait(3000);
+        if (Array.isArray(payload.tasks) && payload.tasks.length > 0) {
+          setTasks(payload.tasks);
+          const initial = Object.fromEntries(payload.tasks.map((task: Task) => [task.id, task.code]));
+          setDrafts({ ...initial, ...savedDrafts });
+          setStep(Math.min(savedStep, payload.tasks.length - 1));
+          setStatus("");
+          started.current = Date.now();
+          setBusy(false);
+          return;
+        }
+        setStatus("O serviço não devolveu os desafios de debug.");
+      } catch {
+        if (!cancel) setStatus("Não foi possível abrir o debug. Tente novamente.");
       }
       if (!cancel) {
-        setStatus("Não foi possível abrir o debug.");
         setBusy(false);
       }
     })();
@@ -302,6 +306,18 @@ function DebugScreen() {
             <aside className="debug-brief">
               <p className="debug-file">{task.topic ? `${task.topic} · ` : ""}{task.language} · {step + 1} / {tasks.length}</p>
               <h2>{task.filename.replace(/\.[^.]+$/, "").replaceAll("_", " ")}</h2>
+              {task.clientRequest ? (
+                <section className="debug-customer" aria-label="Pedido do cliente">
+                  <p className="debug-customer-label">Pedido do cliente</p>
+                  <p>{task.clientRequest}</p>
+                </section>
+              ) : null}
+              {task.context ? (
+                <section className="debug-customer-context">
+                  <p className="debug-customer-label">Contexto do sistema</p>
+                  <p>{task.context}</p>
+                </section>
+              ) : null}
               <p className="debug-ask">{task.ask}</p>
               {task.returns ? <p className="debug-returns">{task.returns}</p> : null}
               {task.signature ? <pre className="debug-sig">{task.signature}</pre> : null}
@@ -324,6 +340,14 @@ function DebugScreen() {
                     <li key={rule}>{rule}</li>
                   ))}
                 </ul>
+              )}
+              {(task.constraints || []).length > 0 && (
+                <div className="debug-constraints">
+                  <p>Restrições do cenário</p>
+                  <ul>
+                    {task.constraints?.map((constraint, index) => <li key={`${index}-${constraint}`}>{constraint}</li>)}
+                  </ul>
+                </div>
               )}
               <p className="debug-note">3 testes ocultos chamam a função. Print da resposta não passa.</p>
             </aside>

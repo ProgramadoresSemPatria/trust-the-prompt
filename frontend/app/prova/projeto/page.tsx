@@ -9,6 +9,7 @@ import { accessToken, loginUrl } from "@/lib/auth";
 import { examPath, rememberExam } from "@/lib/exam-session";
 
 const WAITING = ["Pensando...", "Raciocinando...", "Projetando...", "Escrevendo os arquivos...", "Revisando a sugestão..."];
+const DEFENSE_COUNT = 8;
 
 type Source = { name: string; code: string };
 type Line = { role: string; text: string };
@@ -23,6 +24,12 @@ type Project = {
   label?: string;
   languages?: string[];
   chat?: Line[];
+  phase?: "objective" | "change_plan";
+  phaseRunsUsed?: number;
+  phaseRunsRemaining?: number;
+  phaseRunsLimit?: number;
+  phaseNoticeDismissed?: boolean;
+  showPhaseNotice?: boolean;
 };
 
 function ProjectScreen() {
@@ -31,6 +38,7 @@ function ProjectScreen() {
   const quizId = params.get("quiz") || "";
   const [status, setStatus] = useState("Abrindo o laboratório.");
   const [change, setChange] = useState("");
+  const [phaseNoticeOpen, setPhaseNoticeOpen] = useState(false);
   const [defense, setDefense] = useState<{ id: string; ask: string; kind?: string; cite?: string; context?: string; prompt?: string; marked?: string; snippet?: string; file?: string; options?: { id: string; text: string }[] }[]>([]);
   const [defenseStep, setDefenseStep] = useState(0);
   const [defenseGate, setDefenseGate] = useState(false);
@@ -87,6 +95,7 @@ function ProjectScreen() {
         setProject(payload);
         setChat(payload.chat || []);
         setChange(payload.change || "");
+        setPhaseNoticeOpen(Boolean(payload.showPhaseNotice));
         setTokens(payload.tokens || 0);
         setTokenLimit(payload.tokenLimit || 7000);
         if (Array.isArray(payload.files) && payload.files.length) {
@@ -157,26 +166,64 @@ function ProjectScreen() {
   }
 
   async function runTests() {
-    if (running || busy || (change && change !== "O plano mudou.")) return;
+    if (running || busy) return;
     setRunning(true);
     setStatus("");
     try {
       const payload = await saveProject({ quizId, files, final: false });
-      const limit = Number(payload.triesLimit || 4);
-      const used = Number(payload.tries || 0);
-      const attempt = used ? `Tentativa ${used} de ${limit}.` : "";
-      const body = String(payload.output || payload.error || (payload.saved ? "Os testes passaram." : "(sem saída)"));
-      setLog((current) => [...current, "$ testes ocultos", [attempt, body].filter(Boolean).join("\n")]);
-      if (payload.change) {
-        setChange(payload.change || "");
-        setStatus(payload.exhausted ? `${attempt} As tentativas acabaram. A prova segue para a mudança de plano.` : "");
-      } else if (payload.error) {
-        setStatus(attempt);
+      if (payload.error) {
+        setStatus(payload.error);
+        return;
       }
+      const limit = Number(payload.triesLimit || payload.phaseRunsLimit || project?.phaseRunsLimit || 4);
+      const used = Number(payload.tries || payload.phaseRunsUsed || 0);
+      const attempt = used ? `Rodagem ${used}/${limit}.` : "";
+      const body = String(payload.message || payload.output || (payload.saved ? "Os testes passaram." : "(sem saída)"));
+      if (payload.phase === "change_plan" || payload.change) setChange(payload.change || change);
+      if (payload.phaseTransitioned) setPhaseNoticeOpen(true);
+      if (payload.phase) {
+        setProject((current) => current ? {
+          ...current,
+          phase: payload.phase,
+          phaseRunsUsed: Number(payload.phaseRunsUsed || 0),
+          phaseRunsRemaining: Number(payload.phaseRunsRemaining || 0),
+          phaseRunsLimit: Number(payload.phaseRunsLimit || limit),
+          showPhaseNotice: payload.phaseTransitioned ? true : current.showPhaseNotice,
+        } : current);
+      }
+      if (payload.blocked) {
+        setStatus(payload.message || "Limite de rodagens atingido nesta fase.");
+        return;
+      }
+      setLog((current) => [
+        ...current,
+        ...(payload.phaseTransitioned ? ["── PLANO MUDOU: nova fase ──"] : []),
+        "$ testes ocultos",
+        [attempt, body].filter(Boolean).join("\n"),
+      ]);
+      setStatus(payload.ok ? "" : payload.message || attempt);
     } catch {
       setLog((current) => [...current, "Não foi possível rodar."]);
     } finally {
       setRunning(false);
+    }
+  }
+
+  async function dismissPhaseNotice() {
+    setBusy(true);
+    setStatus("");
+    try {
+      const payload = await saveDraft("lab", { phaseNoticeDismissed: true });
+      if (payload?.error) {
+        setStatus(payload.error);
+        return;
+      }
+      setPhaseNoticeOpen(false);
+      setProject((current) => current ? { ...current, phaseNoticeDismissed: true, showPhaseNotice: false } : current);
+    } catch {
+      setStatus("Não foi possível salvar a confirmação. Tente novamente.");
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -185,15 +232,31 @@ function ProjectScreen() {
     if (defenseLoad.current) return defenseLoad.current;
     setDefenseError("");
     const request = saveProject({ quizId, files, final: true })
-      .then((payload) => {
+      .then(async (payload) => {
         defenseLoad.current = null;
         if (payload.error || !Array.isArray(payload.defense) || payload.defense.length === 0) {
           setDefenseError("A defesa não veio. Tente de novo.");
           return;
         }
-        setDefense(payload.defense);
+        setDefense(payload.defense.slice(0, DEFENSE_COUNT));
         const saved: Record<string, string> = {};
-        for (const item of payload.defensePicks || []) saved[item.id] = item.text || item.option || "";
+        for (const item of payload.defensePicks || []) {
+          if (/^[1-8]$/.test(String(item.id))) saved[item.id] = item.text || item.option || "";
+        }
+        const existingPicks = payload.defense.slice(0, DEFENSE_COUNT).map((item: { id: string; kind?: string }) => ({
+          id: item.id,
+          option: item.kind === "text" ? "" : saved[item.id] || "",
+          text: item.kind === "text" ? saved[item.id] || "" : "",
+        }));
+        if (existingPicks.length === DEFENSE_COUNT && existingPicks.every((item: { text: string; option: string }) => (item.text || item.option).trim())) {
+          const finalized = await saveDefense({ quizId, picks: existingPicks, stage: "complete", log });
+          if (finalized?.error) {
+            setDefenseError(finalized.error || "Não foi possível finalizar a defesa retomada.");
+            return;
+          }
+          router.replace(`/prova/resultado?quiz=${quizId}`);
+          return;
+        }
         setPicks(saved);
         const firstMissing = payload.defense.findIndex((item: { id: string }) => !saved[item.id]);
         setDefenseStep(firstMissing < 0 ? 0 : firstMissing);
@@ -209,40 +272,43 @@ function ProjectScreen() {
 
   async function finishDefense() {
     const current = defense[defenseStep];
+    if (!current) {
+      setStatus("Não foi possível localizar esta pergunta. Recarregue a defesa.");
+      return;
+    }
     const written = (picks[current.id] || "").trim();
-    if (!current || !written) {
+    if (!written) {
       setStatus(current?.kind === "text" ? "Escreva a defesa." : "Escolha uma opção.");
       return;
     }
     const serialized = defense.map((item) => ({
       id: item.id,
-      option: item.kind === "text" ? "" : picks[item.id],
-      text: item.kind === "text" ? picks[item.id] : "",
+      option: item.kind === "text" ? "" : String(picks[item.id] ?? ""),
+      text: item.kind === "text" ? String(picks[item.id] ?? "") : "",
     })).filter((item) => item.text.trim() || item.option.trim());
     if (defenseStep < defense.length - 1) {
+      setBusy(true);
+      setStatus("Salvando resposta...");
       try {
-        await saveDefense({ quizId, picks: serialized, stage: "draft", log });
+        const payload = await saveDefense({ quizId, picks: serialized, stage: "draft", log });
+        if (payload?.error) {
+          setStatus(payload.error || "Não foi possível salvar esta resposta. Tente novamente.");
+          return;
+        }
+        setDefenseStep((step) => Math.min(defense.length - 1, step + 1));
+        setStatus("");
       } catch {
         setStatus("Não foi possível salvar esta resposta. Tente novamente.");
-        return;
+      } finally {
+        setBusy(false);
       }
-      setDefenseStep((step) => step + 1);
-      setStatus("");
       return;
     }
     setBusy(true);
     try {
-      const baseQuestions = defense.filter((item) => !item.id.startsWith("f"));
-      const isBaseDefense = defenseStep < baseQuestions.length;
-      const payload = await saveDefense({ quizId, picks: serialized, stage: isBaseDefense ? "base" : "complete", log });
+      const payload = await saveDefense({ quizId, picks: serialized, stage: "complete", log });
       if (payload.error) {
         setStatus(payload.error || "Não foi possível registrar a defesa.");
-        return;
-      }
-      if (isBaseDefense && Array.isArray(payload.followups) && payload.followups.length) {
-        setDefense((current) => [...current, ...payload.followups]);
-        setDefenseStep(baseQuestions.length);
-        setStatus("");
         return;
       }
       router.replace(`/prova/resultado?quiz=${quizId}`);
@@ -254,8 +320,6 @@ function ProjectScreen() {
   }
 
   const defenseQuestion = defenseAccepted ? defense[defenseStep] : undefined;
-  const baseDefenseCount = defense.filter((item) => !item.id.startsWith("f")).length;
-  const enteringFollowups = Boolean(defenseQuestion && defenseStep === baseDefenseCount - 1);
 
   if (defenseGate && !(defenseAccepted && defense.length)) {
     return (
@@ -265,11 +329,10 @@ function ProjectScreen() {
         title="Como vai ser a defesa."
         lead=""
         points={[
-          "São várias perguntas, não uma. Cada uma olha um pedaço da prova.",
+          "São 8 perguntas, cada uma olha um pedaço da prova.",
           "O quiz entra: o que você marcou e por que, sobretudo onde errou.",
           "O debug entra: o que você mudou no código e o que deixou passar.",
           "O laboratório entra: o arquivo que você escreveu e a mudança de plano.",
-          "Depois, você recebe perguntas adicionais baseadas no que respondeu.",
           "Uma mudança pequena e inesperada no laboratório também é avaliada pelos testes da tarefa.",
           "Suas respostas são salvas ao avançar e podem ser retomadas.",
         ]}
@@ -290,15 +353,14 @@ function ProjectScreen() {
   return (
     <main className="flow lab-page">
       <div className="wrap">
-        <p className="kicker">{defenseQuestion ? `3.3 · Defesa ${defenseStep + 1} de ${defense.length}` : change && change !== "O plano mudou." ? "3.2 · Mudança de plano" : `Passo 4 de 4 · ${project?.label || "Laboratório"}`}</p>
+        <p className="kicker">{defenseQuestion ? `3.3 · Defesa ${defenseStep + 1} de ${DEFENSE_COUNT}` : change && change !== "O plano mudou." ? "3.2 · Mudança de plano" : `Passo 4 de 4 · ${project?.label || "Laboratório"}`}</p>
         {!defenseQuestion && <h1>{project?.title || "Monte as peças."}</h1>}
         {!project && <p className="lead">{status}</p>}
         {defenseQuestion && (
           <NoCopy className="plea" as="section">
             <aside className="plea-q">
               <p className="exam-card-kicker">Defesa</p>
-              <p className="plea-index">{String(defenseStep + 1).padStart(2, "0")}<span> / {String(defense.length).padStart(2, "0")}</span></p>
-              {defenseQuestion.id.startsWith("f") && <p className="exam-card-kicker">Pergunta de aprofundamento</p>}
+              <p className="plea-index">{String(defenseStep + 1).padStart(2, "0")}<span> / {String(DEFENSE_COUNT).padStart(2, "0")}</span></p>
               <h1>{defenseQuestion.ask}</h1>
               <p className="plea-file">{defenseQuestion.file || "a prova inteira"}</p>
               <div className="plea-map">
@@ -357,22 +419,29 @@ function ProjectScreen() {
               )}
               <p className="status">{status}</p>
               <div className="flow-actions">
-                <button className="btn btn-line" type="button" disabled={defenseStep === 0} onClick={() => setDefenseStep((step) => Math.max(0, step - 1))}>
+                <button className="btn btn-line" type="button" disabled={busy || defenseStep === 0} onClick={() => { setDefenseStep((step) => Math.max(0, step - 1)); setStatus(""); }}>
                   Anterior
                 </button>
                 <button className="btn btn-primary" type="button" onClick={finishDefense} disabled={busy}>
-                  {defenseStep < defense.length - 1 ? "Próxima" : enteringFollowups ? "Ir para perguntas adicionais" : "Encerrar defesa"} <span aria-hidden="true">→</span>
+                  {busy ? "Salvando..." : defenseStep < DEFENSE_COUNT - 1 ? "Próxima" : "Encerrar defesa"} <span aria-hidden="true">→</span>
                 </button>
               </div>
             </div>
           </NoCopy>
         )}
         {project && !defenseQuestion && (
+          <>
+          {phaseNoticeOpen && (
+            <div className="debug-warning lab-phase-notice" role="alert">
+              <span>ATENÇÃO: O PLANO MUDOU. Leia o novo requisito com cuidado. Seu contador de rodagens foi zerado: você tem 4 rodagens nesta fase.</span>
+              <button className="btn btn-line" type="button" onClick={() => void dismissPhaseNotice()} disabled={busy}>Entendi</button>
+            </div>
+          )}
           <div className="bench">
             <NoCopy className="bench-brief" as="aside">
               <p className="exam-card-kicker">O que entregar</p>
               <p className="bench-lead">
-                Escreva o código no campo escuro. Continuar dispara 3 testes ocultos na função, com 4 tentativas. Se não passar, a prova segue para a mudança de plano. Print da resposta não passa. Um arquivo vazio não conta.
+                Escreva o código no campo escuro. Rodar dispara 3 testes ocultos. Você tem até 4 rodagens no objetivo e mais 4 quando o plano mudar. Print da resposta não passa. Um arquivo vazio não conta.
               </p>
               {project.scenario && <p>{project.scenario}</p>}
               <p>{project.brief}</p>
@@ -487,6 +556,10 @@ function ProjectScreen() {
                   }}
                 />
                 <div className="bench-terminal copy-ok">
+                  <div className="lab-phase-status" aria-live="polite">
+                    <span className="lab-phase-badge">{project.phase === "change_plan" ? "Mudança de plano" : "Objetivo"}</span>
+                    <span>Rodagens restantes: {project.phaseRunsRemaining ?? 4}/{project.phaseRunsLimit ?? 4}</span>
+                  </div>
                   <p className="bench-terminal-label">Terminal</p>
                   <div className="terminal-log">
                     {log.length === 0 && <p className="terminal-hint">A saída de cada comando aparece aqui.</p>}
@@ -511,7 +584,7 @@ function ProjectScreen() {
                       onChange={(event) => setCommand(event.target.value)}
                       disabled={running}
                     />
-                    <button type="submit" disabled={running || busy || Boolean(change && change !== "O plano mudou.")}>
+                    <button type="submit" disabled={running || busy}>
                       {running ? "..." : "Rodar"}
                     </button>
                   </form>
@@ -531,7 +604,7 @@ function ProjectScreen() {
                     }
                     setStatus("Use Rodar. Cada execução conta uma das 4 tentativas.");
                   }}
-                  disabled={busy}
+                  disabled={busy || phaseNoticeOpen}
                 >
                   {change && change !== "O plano mudou." ? "Ir para a defesa" : "Continuar"} <span aria-hidden="true">→</span>
                 </button>
@@ -580,6 +653,7 @@ function ProjectScreen() {
               </form>
             </NoCopy>
           </div>
+          </>
         )}
       </div>
     </main>

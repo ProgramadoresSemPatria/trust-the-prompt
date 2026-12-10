@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from src.modules.assessments.domain.models import Assessment
 from src.modules.assessments.engine import run_score
 import main as assessment_engine
-from main import AREAS, _code_hash, _defense_confidence, _score_in_pt, _select_topic_foci, _stdout_matches, abandon_exam, run_debug_check, run_fixes, run_project_chat, run_project_save
+from main import AREAS, _code_hash, _defense_confidence, _lab_phase_state, _project_view, _score_in_pt, _select_topic_foci, _stdout_matches, abandon_exam, run_debug_check, run_defense, run_draft, run_fixes, run_project_chat, run_project_save
 
 
 def _register(client: TestClient, email: str) -> tuple[dict, dict]:
@@ -74,13 +74,14 @@ def test_defense_confidence_is_explained_and_separate_from_competency() -> None:
                 {"id": "1", "file": "Quiz"},
                 {"id": "2", "file": "Debug"},
                 {"id": "3", "file": "Laboratório"},
+            *[{"id": str(index), "file": "Defesa"} for index in range(4, 9)],
             ],
             "change_revealed": True,
             "lab_passed": 3,
             "lab_total": 3,
         }
     }
-    picks = [{"id": str(index), "text": "Expliquei a decisão e como a solução lida com este caso concreto."} for index in range(1, 11)]
+    picks = [{"id": str(index), "text": "Expliquei a decisão e como a solução lida com este caso concreto."} for index in range(1, 9)]
     confidence = _defense_confidence(sessions, quiz, picks)
     assert confidence["level"] == "consistente"
     assert any("3 testes" in reason for reason in confidence["reasons"])
@@ -91,6 +92,190 @@ def test_defense_confidence_marks_missing_evidence_inconclusive() -> None:
     confidence = _defense_confidence({}, "missing-evidence", [{"id": "1", "text": "ok"}])
     assert confidence["level"] == "inconclusiva"
     assert any("mudança inesperada" in reason for reason in confidence["reasons"])
+
+
+def test_defense_finishes_after_eight_answers_and_rejects_a_ninth(tmp_path: Path, monkeypatch) -> None:
+    import attempt_db
+
+    monkeypatch.setattr(attempt_db, "DB", tmp_path / "defense-eight.db")
+    monkeypatch.setattr(assessment_engine, "save_defense", lambda *_args, **_kwargs: None)
+    quiz = "defenseeight001"
+    questions = [{"id": str(index), "kind": "text", "ask": f"Pergunta {index}"} for index in range(1, 9)]
+    old_answers = [
+        {"id": str(index), "text": f"Resposta detalhada para a pergunta {index}."}
+        for index in range(1, 9)
+    ] + [
+        {"id": "f1", "text": "Resposta antiga ao follow-up um."},
+        {"id": "f2", "text": "Resposta antiga ao follow-up dois."},
+    ]
+    attempt_db.save_session_map(
+        {
+            f"{quiz}:meta": {"token": "secret", "userId": "user-1"},
+            f"{quiz}:project-brief": {
+                "defense": questions,
+                "defense_followups": [{"id": "f1"}, {"id": "f2"}],
+                "defense_picks": old_answers,
+            },
+        },
+        quiz,
+    )
+
+    finished = run_defense({"quizId": quiz, "token": "secret", "userId": "user-1", "stage": "base", "picks": old_answers})
+    assert finished == {"saved": True}
+    saved = attempt_db.load_session_map()[f"{quiz}:defense"]
+    assert len(saved) == 8
+    assert all(not item["id"].startswith("f") for item in saved)
+
+    extra = run_defense({
+        "quizId": quiz,
+        "token": "secret",
+        "userId": "user-1",
+        "stage": "complete",
+        "picks": old_answers[:8] + [{"id": "9", "text": "Resposta extra"}],
+    })
+    assert "somente as 8 perguntas" in extra["error"]
+
+
+def test_legacy_defense_view_hides_followups_and_extra_answers() -> None:
+    brief = {
+        "defense": [{"id": str(index), "ask": f"Pergunta {index}"} for index in range(1, 9)],
+        "defense_followups": [{"id": "f1", "ask": "antiga 1"}, {"id": "f2", "ask": "antiga 2"}],
+        "defense_picks": [
+            *[{"id": str(index), "text": "Resposta"} for index in range(1, 9)],
+            {"id": "f1", "text": "Extra"},
+        ],
+    }
+    view = _project_view(brief, {})
+    assert len(view["defense"]) == 8
+    assert len(view["defensePicks"]) == 8
+
+
+def _generated_defense_batch() -> tuple[list[dict], list[dict], str, str]:
+    quiz_questions = [
+        {"id": "q1", "question": "Como a fila controla o processamento?", "choices": ["serial", "paralelo"], "correct": 0},
+        {"id": "q2", "question": "Quando a transação deve ser repetida?", "choices": ["no timeout", "sempre"], "correct": 0},
+    ]
+    debug_snippet = "def depurar_item(item):\n    return item"
+    lab_snippet = "def montar_pedido(item):\n    return item"
+    sources = ["Quiz", "Quiz", "Debug", "Debug", "Debug", "Laboratório", "Laboratório", "Laboratório"]
+    questions = []
+    for index, source in enumerate(sources):
+        if source == "Quiz":
+            prompt = quiz_questions[index]["question"]
+            snippet = ""
+            ask = f"Na questão {index + 1}, por que você escolheu essa alternativa?"
+        elif source == "Debug":
+            prompt = ""
+            snippet = debug_snippet
+            ask = f"Por que depurar_item mantém esta condição na posição {index}?"
+        else:
+            prompt = ""
+            snippet = lab_snippet
+            ask = f"Como montar_pedido reagiria a esta entrada na posição {index}?"
+        questions.append({
+            "id": str(index + 1), "source": source, "kind": assessment_engine.DEFENSE_KINDS[index % 4],
+            "prompt": prompt, "marked": "alternativa escolhida", "snippet": snippet,
+            "ask": ask, "expect": "Explica uma consequência concreta da decisão.",
+        })
+    dossier = "\n".join([*(item["question"] for item in quiz_questions), debug_snippet, lab_snippet])
+    return questions, quiz_questions, dossier, debug_snippet
+
+
+def test_defense_validation_checks_literal_snippets_source_counts_and_kind_diversity() -> None:
+    questions, quiz_questions, dossier, _debug_snippet = _generated_defense_batch()
+    assert assessment_engine._validate_defense(questions, dossier, quiz_questions) == {}
+
+    invented = [dict(item) for item in questions]
+    invented[2]["snippet"] = "def invented_code(): return True"
+    assert "snippet não existe literalmente" in ";".join(assessment_engine._validate_defense(invented, dossier, quiz_questions)[2])
+
+    wrong_distribution = [dict(item) for item in questions]
+    wrong_distribution[1]["source"] = "Debug"
+    assert 1 in assessment_engine._validate_defense(wrong_distribution, dossier, quiz_questions)
+
+    too_few_kinds = [dict(item) for item in questions]
+    for index, item in enumerate(too_few_kinds):
+        item["kind"] = assessment_engine.DEFENSE_KINDS[index % 3]
+    assert any("quatro tipos" in ";".join(errors) for errors in assessment_engine._validate_defense(too_few_kinds, dossier, quiz_questions).values())
+
+
+def test_defense_regenerates_only_invalid_slot_and_keeps_rubric_private(monkeypatch) -> None:
+    quiz = "defenseprompt01"
+    generated, quiz_questions, _dossier, debug_snippet = _generated_defense_batch()
+    generated[2]["snippet"] = "def trecho_inventado(): return False"
+    sessions = {
+        f"{quiz}:meta": {"label": "Backend", "area": "backend"},
+        f"{quiz}:state": {"answers": [{"id": item["id"], "choice": "0"} for item in quiz_questions]},
+        quiz: quiz_questions,
+        f"{quiz}:debug": [{"id": f"d{i}", "code": debug_snippet, "ask": "depurar item"} for i in range(3)],
+        f"{quiz}:fixes": [],
+        f"{quiz}:project-brief": {
+            "brief": "Crie pedidos com validação.", "pieces": [], "acceptance": [],
+            "change_revealed": True, "change": "Rejeite itens vazios.",
+            "files": [{"name": "pedido.py", "code": "def montar_pedido(item):\n    return item"}],
+        },
+    }
+    repaired = dict(generated[2], snippet=debug_snippet, ask="Por que depurar_item mantém esta condição após o retorno?")
+    prompts = []
+    responses = iter([{"questions": generated}, {"questions": [repaired]}])
+    monkeypatch.setattr(assessment_engine, "_defense_dossier", lambda *_args, **_kwargs: _dossier)
+    monkeypatch.setattr(assessment_engine, "_used_prompts", lambda *_args, **_kwargs: "(sem perguntas anteriores)")
+    monkeypatch.setattr(assessment_engine, "ask_json", lambda prompt, **_kwargs: prompts.append(prompt) or (next(responses), 25))
+
+    questions, tokens = assessment_engine._defense_questions(sessions, quiz, sessions[f"{quiz}:meta"], sessions[f"{quiz}:project-brief"]["files"])
+    assert len(questions) == assessment_engine.DEFENSE_COUNT
+    assert tokens == 50
+    assert len(prompts) == 2
+    assert prompts[0].startswith(assessment_engine._DEFENSE_STATIC)
+    assert "Slots a gerar" in prompts[1]
+    assert "3. source obrigatório: Debug" in prompts[1]
+    assert [item["source"] for item in questions] == assessment_engine._defense_slots()
+    assert all(item.get("kind") in assessment_engine.DEFENSE_KINDS and item.get("expect") for item in questions)
+
+    view = _project_view({"defense": questions}, sessions[f"{quiz}:meta"])
+    assert all("expect" not in item and item["kind"] == "text" for item in view["defense"])
+
+
+def test_defense_fallback_keeps_eight_questions_when_generation_fails(monkeypatch) -> None:
+    quiz = "defensefallback1"
+    _generated, quiz_questions, dossier, debug_snippet = _generated_defense_batch()
+    files = [{"name": "pedido.py", "code": "def montar_pedido(item):\n    return item"}]
+    sessions = {
+        quiz: quiz_questions,
+        f"{quiz}:state": {"answers": [{"id": item["id"], "choice": "0"} for item in quiz_questions]},
+        f"{quiz}:debug": [{"id": f"d{i}", "code": debug_snippet} for i in range(3)],
+        f"{quiz}:fixes": [],
+        f"{quiz}:project-brief": {"brief": "Crie pedidos.", "change": "Valide entradas.", "change_revealed": True, "files": files},
+    }
+    monkeypatch.setattr(assessment_engine, "_defense_dossier", lambda *_args, **_kwargs: dossier)
+    monkeypatch.setattr(assessment_engine, "_used_prompts", lambda *_args, **_kwargs: "")
+
+    def fail_generation(*_args, **_kwargs):
+        raise RuntimeError("provedor indisponível")
+
+    monkeypatch.setattr(assessment_engine, "ask_json", fail_generation)
+    questions, _tokens = assessment_engine._defense_questions(sessions, quiz, {"label": "Backend"}, files)
+    assert len(questions) == 8
+    assert [item["source"] for item in questions] == assessment_engine._defense_slots()
+    assert len({item["kind"] for item in questions}) >= 4
+    assert all(item["expect"] and item["ask"] for item in questions)
+    assert all(item["snippet"] in dossier for item in questions if item["source"] != "Quiz")
+
+
+def test_score_prompt_uses_defense_kind_and_expect_as_internal_rubric(monkeypatch) -> None:
+    quiz = "defenseeval001"
+    sessions = {
+        f"{quiz}:meta": {"label": "Backend"},
+        f"{quiz}:project-brief": {
+            "defense": [{"id": str(index), "source": "Debug", "file": "Debug", "kind": "decisao", "expect": "Justifica a condição pelo contrato."} for index in range(1, 9)],
+        },
+        f"{quiz}:defense": [{"id": "1", "text": "A condição protege o contrato de entrada."}],
+    }
+    prompts = []
+    monkeypatch.setattr(assessment_engine, "ask_json", lambda prompt, **_kwargs: prompts.append(prompt) or ({"areas": []}, 0))
+    assessment_engine._evaluate(sessions, quiz, sessions[f"{quiz}:defense"], [])
+    assert "kind=decisao" in prompts[0]
+    assert "rubrica=Justifica a condição pelo contrato." in prompts[0]
 
 
 def test_random_focus_keeps_the_five_fixed_quiz_topics(monkeypatch) -> None:
@@ -246,7 +431,7 @@ def test_lab_print_does_not_pass_hidden_tests(tmp_path: Path, monkeypatch) -> No
         {**body, "files": [{"name": "produto.py", "code": "print({'nome': 'arroz', 'quantidade': 10})"}]}
     )
     assert cheat.get("ok") is False
-    assert "testes" in str(cheat.get("error") or "").lower()
+    assert "testes" in str(cheat.get("message") or "").lower()
     real = run_project_save(
         {
             **body,
@@ -265,6 +450,102 @@ def test_lab_print_does_not_pass_hidden_tests(tmp_path: Path, monkeypatch) -> No
     )
     assert real.get("saved") is True
     assert real.get("passedTests") == 3
+
+
+def _lab_sessions(quiz: str, *, brief: dict | None = None) -> dict:
+    return {
+        f"{quiz}:meta": {"token": "secret", "userId": "user-1", "area": "ai-engineer"},
+        f"{quiz}:project-brief": {
+            "title": "Estoque",
+            "brief": "Implemente a função solicitada.",
+            "change": "Agora rejeite entradas vazias.",
+            "pieces": [{"name": "Produto", "file": "produto.py", "function": "criar_produto", "variables": ["nome"]}],
+            "tests": [{"file": "produto.py", "function": "criar_produto", "args": ["arroz"], "expected": "arroz"}] * 3,
+            **(brief or {}),
+        },
+    }
+
+
+def test_lab_objective_attempts_do_not_consume_change_plan_budget(tmp_path: Path, monkeypatch) -> None:
+    import attempt_db
+    import runner
+
+    monkeypatch.setattr(attempt_db, "DB", tmp_path / "lab-phases.db")
+    monkeypatch.setattr(runner, "run_file_cases", lambda *args, **kwargs: {"passed": 0, "total": 3, "output": "0/3"})
+    quiz = "labphases000001"
+    attempt_db.save_session_map(_lab_sessions(quiz), quiz)
+    body = {"quizId": quiz, "token": "secret", "userId": "user-1", "files": [{"name": "produto.py", "code": "def criar_produto(nome): return nome"}]}
+
+    for expected in (1, 2, 3):
+        result = run_project_save(body)
+        assert result["phase"] == "objective"
+        assert result["phaseRunsUsed"] == expected
+    transitioned = run_project_save(body)
+    assert transitioned["phaseTransitioned"] is True
+    assert transitioned["phase"] == "change_plan"
+    assert transitioned["phaseRunsUsed"] == 0
+    assert transitioned["phaseRunsRemaining"] == 4
+    saved = attempt_db.load_session_map()[f"{quiz}:project-brief"]
+    assert saved["lab_tries_by_phase"] == {"objective": 4, "change_plan": 0}
+
+    first_change = run_project_save(body)
+    assert first_change["phase"] == "change_plan"
+    assert first_change["phaseRunsUsed"] == 1
+    assert first_change["phaseRunsRemaining"] == 3
+
+
+def test_lab_blocks_fifth_run_in_current_phase_on_backend(tmp_path: Path, monkeypatch) -> None:
+    import attempt_db
+    import runner
+
+    monkeypatch.setattr(attempt_db, "DB", tmp_path / "lab-block.db")
+    called = []
+    monkeypatch.setattr(runner, "run_file_cases", lambda *args, **kwargs: called.append(True) or {"passed": 0, "total": 3})
+    quiz = "labblocked00001"
+    attempt_db.save_session_map(
+        _lab_sessions(quiz, brief={"change_revealed": True, "lab_tries_by_phase": {"objective": 4, "change_plan": 4}}),
+        quiz,
+    )
+    result = run_project_save({"quizId": quiz, "token": "secret", "userId": "user-1", "files": [{"name": "produto.py", "code": "def criar_produto(nome): return nome"}]})
+    assert result["blocked"] is True
+    assert result["phaseRunsRemaining"] == 0
+    assert result["phase"] == "change_plan"
+    assert called == []
+
+
+def test_lab_transition_notice_persists_until_dismissed(tmp_path: Path, monkeypatch) -> None:
+    import attempt_db
+    import runner
+
+    monkeypatch.setattr(attempt_db, "DB", tmp_path / "lab-notice.db")
+    monkeypatch.setattr(runner, "run_file_cases", lambda *args, **kwargs: {"passed": 3, "total": 3, "output": "3/3"})
+    quiz = "labnotice000001"
+    sessions = _lab_sessions(quiz)
+    sessions[quiz] = []
+    attempt_db.save_session_map(sessions, quiz)
+    body = {"quizId": quiz, "token": "secret", "userId": "user-1", "files": [{"name": "produto.py", "code": "def criar_produto(nome): return nome"}]}
+    result = run_project_save(body)
+    assert result["phaseTransitioned"] is True
+    saved = attempt_db.load_session_map()
+    view = _project_view(saved[f"{quiz}:project-brief"], saved[f"{quiz}:meta"])
+    assert view["showPhaseNotice"] is True
+    assert view["phaseRunsUsed"] == 0
+
+    run_draft({"quizId": quiz, "token": "secret", "kind": "lab", "phaseNoticeDismissed": True})
+    saved = attempt_db.load_session_map()
+    view = _project_view(saved[f"{quiz}:project-brief"], saved[f"{quiz}:meta"])
+    assert view["showPhaseNotice"] is False
+    assert view["phaseNoticeDismissed"] is True
+
+
+def test_legacy_lab_counter_is_attributed_to_objective() -> None:
+    phase, counts = _lab_phase_state({"lab_tries": 3})
+    assert phase == "objective"
+    assert counts == {"objective": 3, "change_plan": 0}
+
+    phase, counts = _lab_phase_state({"lab_tries": 4, "change_revealed": True})
+    assert phase == "change_plan"
+    assert counts == {"objective": 4, "change_plan": 0}
 
 
 def test_score_english_is_rewritten_to_portuguese() -> None:

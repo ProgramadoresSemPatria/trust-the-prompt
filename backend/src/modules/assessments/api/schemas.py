@@ -24,6 +24,7 @@ class DraftBody(ExamRef):
     drafts: dict | None = None
     files: list[dict] | None = None
     step: int | None = None
+    phaseNoticeDismissed: bool | None = None
 
 
 class DebugRunBody(ExamRef):
@@ -54,6 +55,7 @@ class TerminalBody(ExamRef):
 
 class DefenseBody(ExamRef):
     picks: list[dict]
+    stage: str = "complete"
     log: list[str] = []
 
 
