@@ -1418,6 +1418,8 @@ html:has(.result-flow) { scroll-snap-type: y mandatory !important; }
   font-size: 13px;
   border-bottom: 1px solid var(--line);
 }
+.lab-phase-notice { display: flex; align-items: center; justify-content: space-between; gap: 18px; border-radius: 12px; }
+.lab-phase-notice .btn { flex: 0 0 auto; }
 .debug-file {
   margin: 0;
   font-family: var(--mono);
@@ -1433,6 +1435,26 @@ html:has(.result-flow) { scroll-snap-type: y mandatory !important; }
   color: var(--muted-ink);
 }
 .debug-ask { margin: 12px 0 0; font-size: 16px; line-height: 1.45; color: var(--pergaminho); }
+.debug-customer {
+  margin-top: 16px;
+  padding: 14px 16px;
+  border-left: 3px solid var(--lanterna);
+  border-radius: 0 12px 12px 0;
+  background: #19221d;
+}
+.debug-customer p, .debug-customer-context p { margin: 0; }
+.debug-customer > p:last-child, .debug-customer-context > p:last-child { line-height: 1.55; }
+.debug-customer-label, .debug-constraints > p {
+  margin: 0 0 6px !important;
+  color: var(--lanterna);
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.debug-customer-context { margin-top: 14px; color: var(--muted); line-height: 1.55; }
+.debug-constraints { margin-top: 14px; }
+.debug-constraints ul { margin: 0; padding-left: 18px; display: grid; gap: 5px; color: var(--muted); }
 .debug-spec { margin: 14px 0 0; display: grid; gap: 10px; }
 .debug-spec div { margin: 0; padding-top: 10px; border-top: 1px solid rgba(20, 27, 23, 0.12); }
 .debug-spec dt {
@@ -1952,6 +1974,23 @@ html:has(.result-flow) { scroll-snap-type: y mandatory !important; }
   text-transform: uppercase;
   color: var(--lanterna);
 }
+.lab-phase-status {
+  position: sticky;
+  top: calc(var(--header) + 8px);
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: -12px -14px 12px;
+  padding: 9px 14px;
+  border-bottom: 1px solid rgba(61, 220, 106, 0.35);
+  background: #121a14;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+.lab-phase-badge { color: var(--lanterna); text-transform: uppercase; letter-spacing: 0.08em; }
 .bench-chat {
   position: sticky;
   top: 18px;
