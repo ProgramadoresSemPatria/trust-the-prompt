@@ -9,7 +9,7 @@ export const tracks = [
     meta: "45 min · 8 desafios",
     asks: "O que a tela promete e o que a API cumpre.",
     concepts: ["Contrato da API e códigos HTTP", "Validação nos dois lados", "Autenticação e o que o navegador pode guardar", "Estado da tela contra o que já foi salvo"],
-    code: "Cinco códigos nas linguagens que você escolher: pedido, resposta, erro e o que não pode quebrar no meio.",
+    code: "Dois códigos nas linguagens que você escolher: pedido, resposta, erro e o que não pode quebrar no meio.",
   },
   {
     mark: "AI_",
@@ -21,7 +21,7 @@ export const tracks = [
     meta: "40 min · 6 desafios",
     asks: "Quando o modelo responde e quando o sistema é que decide.",
     concepts: ["Prompt, RAG e fine-tune", "Alucinação e o que fazer sem fonte", "Embedding e busca híbrida", "Ferramenta, agente e guardrail"],
-    code: "Cinco códigos nas linguagens que você escolher, no cenário da área: contexto, chamada e o caso em que a saída não pode passar.",
+    code: "Dois códigos nas linguagens que você escolher, no cenário da área: contexto, chamada e o caso em que a saída não pode passar.",
   },
   {
     mark: "[db]",
@@ -33,7 +33,7 @@ export const tracks = [
     meta: "50 min · 7 desafios",
     asks: "O que entra no pipeline e o que já é mentira no relatório.",
     concepts: ["ETL, lote e fluxo", "Qualidade, esquema e partição", "Carga incremental e idempotência", "Métrica, atraso e deduplicação"],
-    code: "Cinco códigos nas linguagens que você escolher: carga, checagem e o caso que não pode publicar.",
+    code: "Dois códigos nas linguagens que você escolher: carga, checagem e o caso que não pode publicar.",
   },
 ];
 

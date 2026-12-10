@@ -46,6 +46,7 @@ from src.modules.assessments.engine import (
     run_project,
     run_project_chat,
     run_project_save,
+    QUIZ_QUESTION_COUNT,
     run_quiz,
     run_score,
     run_terminal,
@@ -246,8 +247,11 @@ def start_assessment(payload: QuizStart, user: User = Depends(get_current_user),
     body = with_user(payload.model_dump(), user.id)
     result = _call_engine(run_quiz, body)
     questions = result.get("questions") if isinstance(result, dict) else None
-    if not isinstance(questions, list) or len(questions) != 15:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="A prova não montou as 15 perguntas. Tente de novo.")
+    if not isinstance(questions, list) or len(questions) != QUIZ_QUESTION_COUNT:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"A prova não montou as {QUIZ_QUESTION_COUNT} perguntas. Tente de novo.",
+        )
     still_open = _open_row(db, user.id)
     if still_open:
         raise HTTPException(

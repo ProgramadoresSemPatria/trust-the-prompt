@@ -6,7 +6,35 @@ from sqlalchemy.orm import Session
 from src.modules.assessments.domain.models import Assessment
 from src.modules.assessments.engine import run_score
 import main as assessment_engine
-from main import AREAS, _code_hash, _defense_confidence, _lab_phase_state, _project_view, _score_in_pt, _select_topic_foci, _stdout_matches, abandon_exam, run_debug_check, run_defense, run_draft, run_fixes, run_project_chat, run_project_save
+from main import (
+    AREAS,
+    DEBUG_CHALLENGE_COUNT,
+    QUIZ_QUESTION_COUNT,
+    QUIZ_QUESTIONS_PER_TOPIC,
+    _apply_debug_fix,
+    _code_hash,
+    _debug_payload,
+    _debug_schema_for_count,
+    _defense_confidence,
+    _harden_debug_starter,
+    _lab_phase_state,
+    _normalize_debug_edge_cases,
+    _normalize_debug_examples,
+    _parse_debug_tasks,
+    _project_view,
+    _score_in_pt,
+    _select_topic_foci,
+    _starter_passed,
+    _stdout_matches,
+    abandon_exam,
+    run_debug_check,
+    run_defense,
+    run_draft,
+    run_fixes,
+    run_project,
+    run_project_chat,
+    run_project_save,
+)
 
 
 def _register(client: TestClient, email: str) -> tuple[dict, dict]:
@@ -294,6 +322,77 @@ def test_random_focus_keeps_the_five_fixed_quiz_topics(monkeypatch) -> None:
     assert [item["focus"] for item in first] != [item["focus"] for item in second]
 
 
+def test_quiz_rejects_choice_text_inside_question_and_repairs_only_that_slot(monkeypatch) -> None:
+    area = "ai-engineer"
+    topic_plan = AREAS[area]["topics"]
+    choices = [
+        "O cache reutiliza o prefixo estável da solicitação e reduz o custo de entrada repetido.",
+        "O modelo recebe instruções do usuário antes das regras fixas do sistema.",
+        "A recuperação densa substitui a validação e garante que cada resposta esteja correta.",
+        "O sistema publica todas as chaves privadas para melhorar a observabilidade do serviço.",
+    ]
+    initial = []
+    for topic_index, (topic, _query) in enumerate(topic_plan):
+        for offset in range(QUIZ_QUESTIONS_PER_TOPIC):
+            position = topic_index * QUIZ_QUESTIONS_PER_TOPIC + offset
+            question = f"Um sistema de IA processa o caso {position} e precisa manter seu contrato. Qual comportamento é esperado?"
+            if position == 0:
+                question += " " + choices[1]
+            initial.append({
+                "id": str(position + 1), "characteristic": topic, "question": question,
+                "choices": choices, "correct": 0,
+            })
+
+    repaired_item = {
+        "id": "1", "characteristic": topic_plan[0][0],
+        "question": "Um serviço recebe um prefixo de instruções fixas e contexto variável. O que deve permanecer estável para reutilizar o cache?",
+        "choices": choices, "correct": 0,
+    }
+    calls = []
+    responses = iter([({"questions": initial}, 100), ({"questions": [repaired_item]}, 12)])
+    monkeypatch.setattr(assessment_engine, "_rate_ok", lambda *_args, **_kwargs: True)
+    monkeypatch.setattr(assessment_engine, "_select_topic_foci", lambda _area: [
+        {"topic": topic, "focus": "fundamentos", "query": query} for topic, query in topic_plan
+    ])
+    monkeypatch.setattr(assessment_engine, "_retrieve_topics", lambda *_args, **_kwargs: [])
+    monkeypatch.setattr(assessment_engine, "_used_prompts", lambda *_args, **_kwargs: "")
+    monkeypatch.setattr(assessment_engine, "ask_json", lambda prompt, **_kwargs: calls.append(prompt) or next(responses))
+    monkeypatch.setattr(assessment_engine, "load_sessions", lambda: {})
+    monkeypatch.setattr(assessment_engine, "save_sessions", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(assessment_engine, "_issue_token", lambda: "quiz-token")
+
+    result = assessment_engine.run_quiz({"area": area, "languages": ["Python"], "userId": "quiz-test"})
+
+    assert "error" not in result
+    assert len(result["questions"]) == QUIZ_QUESTION_COUNT
+    assert choices[1] not in result["questions"][0]["question"]
+    assert len(calls) == 2
+    assert "Regere somente as perguntas listadas" in calls[1]
+    assert '"slot": 1' in calls[1]
+
+
+def test_quiz_validator_flags_answer_choice_embedded_in_stem() -> None:
+    topic_plan = AREAS["ai-engineer"]["topics"]
+    data = []
+    for topic_index, (topic, _query) in enumerate(topic_plan):
+        for offset in range(QUIZ_QUESTIONS_PER_TOPIC):
+            data.append({
+                "id": str(len(data) + 1), "characteristic": topic,
+                "question": "Um sistema recebe instruções e contexto. Qual regra de precedência deve seguir?",
+                "choices": [
+                    "A regra fixa do sistema prevalece quando há conflito com a mensagem do usuário.",
+                    "O contexto recuperado substitui as regras permanentes e altera a ordem definida.",
+                    "A resposta deve ignorar o histórico e confiar em qualquer comando apresentado.",
+                    "O mecanismo encerra a geração sempre que duas frases parecem incompatíveis.",
+                ],
+                "correct": 0,
+            })
+    data[0]["question"] += " " + data[0]["choices"][0]
+    validated, error = assessment_engine._validated_questions({"questions": data}, topic_plan)
+    assert validated is None
+    assert "repete uma alternativa" in error
+
+
 def test_abandon_clears_open_attempt(client: TestClient, db_session: Session) -> None:
     headers, user = _register(client, "ana-desiste@trusttheprompt.dev")
     db_session.add(
@@ -348,6 +447,85 @@ def test_debug_three_tries_then_skip(tmp_path: Path, monkeypatch) -> None:
     assert fourth["exhausted"] is True
     saved = run_fixes({**body, "fixes": [{"id": "t1", "code": "print(1)"}]})
     assert saved.get("saved") is True
+
+
+def test_debug_challenge_payload_includes_only_customer_facing_context_and_cases() -> None:
+    task = {
+        "id": "debug-1", "topic": "listas", "language": "python", "filename": "contar.py",
+        "client": {"pedido_do_cliente": "A equipe quer acompanhar resultados.", "contexto_do_sistema": "Usado no processamento diário."},
+        "examples": [
+            {"input": "[1, 2]", "output": "3", "reasoning": "1 + 2 = 3."},
+            {"input": "[4, 5]", "output": "9", "reasoning": "4 + 5 = 9."},
+        ],
+        "edge_cases": [{"situacao": "Vazio", "input": "[]", "output": "0"}] * 3,
+        "constraints": ["internal"], "symptom": "internal", "ask": "internal",
+        "signature": "internal", "returns": "internal", "example": "internal", "rules": ["internal"],
+        "code": "def hidden(): return 0",
+    }
+
+    payload = _debug_payload([task])["tasks"][0]
+
+    assert set(payload) == {"id", "topic", "language", "client", "examples", "edge_cases", "code"}
+    assert payload["client"] == task["client"]
+    assert len(payload["examples"]) == 2
+    assert len(payload["edge_cases"]) == 3
+
+
+def test_debug_example_and_edge_case_normalizers_enforce_counts_and_fields() -> None:
+    examples = [
+        {"input": "[1]", "output": "1", "reasoning": "1 = 1"},
+        {"input": "[2]", "output": "2", "reasoning": "2 = 2"},
+    ]
+    edges = [{"situacao": f"caso {index}", "input": "None", "output": "None"} for index in range(3)]
+
+    assert _normalize_debug_examples(examples) == examples
+    assert _normalize_debug_examples(examples[:1]) == []
+    assert _normalize_debug_edge_cases(edges) == edges
+    assert _normalize_debug_edge_cases(edges[:2]) == []
+    assert _normalize_debug_edge_cases(edges + edges[:3]) == []
+    schema = _debug_schema_for_count(1)["properties"]["tasks"]["items"]["properties"]
+    assert schema["examples"]["minItems"] == schema["examples"]["maxItems"] == 2
+    assert schema["edge_cases"]["minItems"] == 3 and schema["edge_cases"]["maxItems"] == 5
+
+
+def test_debug_normalizers_accept_textual_reasoning_and_empty_expected_value() -> None:
+    examples = [
+        {"input": '""', "output": "", "reasoning": "A entrada vazia permanece vazia."},
+        {"input": '"a"', "output": "a", "reasoning": "O único caractere informado é preservado."},
+    ]
+    edges = [
+        {"situacao": "String vazia", "input": '""', "output": ""},
+        {"situacao": "Nulo", "input": "None", "output": "Valor ausente"},
+        {"situacao": "Tipo inesperado", "input": "[]", "output": "Entrada inválida"},
+    ]
+
+    assert _normalize_debug_examples(examples) == examples
+    assert _normalize_debug_edge_cases(edges) == edges
+
+
+def test_harden_debug_starter_breaks_code_that_passes_all_tests() -> None:
+    task = {
+        "language": "python",
+        "signature": "def soma(a: int, b: int) -> int:",
+        "code": "def soma(a, b):\n    return a + b\n",
+        "tests": [
+            {"args": [1, 2], "expected": 3},
+            {"args": [0, 0], "expected": 0},
+            {"args": [2, 3], "expected": 5},
+        ],
+        "fix": {"old_line": "return a - b", "new_line": "return a + b"},
+    }
+    assert _starter_passed(task) == 3
+    hardened = _harden_debug_starter(task)
+    assert _starter_passed(hardened) <= 1
+    patched = _apply_debug_fix(hardened["code"], hardened["fix"])
+    assert patched is not None
+    assert _starter_passed({**hardened, "code": patched}) == 3
+
+
+def test_debug_schema_expects_three_challenges() -> None:
+    schema = _debug_schema_for_count(DEBUG_CHALLENGE_COUNT)["properties"]["tasks"]
+    assert schema["minItems"] == schema["maxItems"] == DEBUG_CHALLENGE_COUNT == 2
 
 
 def test_debug_print_does_not_pass_hidden_tests(tmp_path: Path, monkeypatch) -> None:
@@ -680,6 +858,118 @@ def test_lab_chat_over_token_limit_does_not_save_ai_files(tmp_path: Path, monkey
     assert result["tokens"] == exam_main.HELPER_TOKEN_LIMIT
     stored_files = attempt_db.load_session_map()[f"{quiz}:project-brief"]["files"]
     assert stored_files == original
+
+
+def test_lab_chat_greeting_skips_model_and_preserves_files(tmp_path: Path, monkeypatch) -> None:
+    import attempt_db
+
+    monkeypatch.setattr(attempt_db, "DB", tmp_path / "greeting.db")
+    monkeypatch.setattr(assessment_engine, "_generate", lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("greeting must not call model")))
+    quiz = "greetingquiz001"
+    original = [{"name": "main.py", "code": "def somar(a, b): return a + b"}]
+    attempt_db.save_session_map(
+        {
+            f"{quiz}:meta": {"token": "secret", "userId": "user-1"},
+            f"{quiz}:project-brief": {"title": "Lab", "brief": "Implemente", "files": original, "tokens": 30},
+        },
+        quiz,
+    )
+
+    result = run_project_chat({
+        "quizId": quiz, "token": "secret", "userId": "user-1", "message": "Olá, tudo bem?", "files": original,
+    })
+
+    assert result["reply"] == "Oi! Tudo bem. Qual é a sua ideia para este laboratório?"
+    assert result["files"] == original
+    assert result["changed"] is False
+    assert result["tokens"] == 30
+
+
+def test_lab_chat_removes_internal_scaffold_from_reply(tmp_path: Path, monkeypatch) -> None:
+    import attempt_db
+
+    monkeypatch.setattr(attempt_db, "DB", tmp_path / "scaffold.db")
+    monkeypatch.setattr(
+        assessment_engine,
+        "_generate",
+        lambda *args, **kwargs: ('{"reply":"A validação está correta. Respondi ao cumprimento. Plano1: adfdf","files":[]}', 25),
+    )
+    quiz = "scaffoldquiz001"
+    attempt_db.save_session_map(
+        {
+            f"{quiz}:meta": {"token": "secret", "userId": "user-1"},
+            f"{quiz}:project-brief": {"title": "Lab", "brief": "Implemente", "tokens": 0},
+        },
+        quiz,
+    )
+
+    result = run_project_chat({
+        "quizId": quiz, "token": "secret", "userId": "user-1", "message": "A validação está correta?",
+    })
+
+    assert "A validação está correta." in result["reply"]
+    assert "Plano" not in result["reply"]
+    assert "Respondi ao cumprimento" not in result["reply"]
+    assert "adfdf" not in result["reply"]
+
+
+def test_lab_generation_persists_client_brief_and_two_examples(tmp_path: Path, monkeypatch) -> None:
+    import attempt_db
+
+    monkeypatch.setattr(attempt_db, "DB", tmp_path / "lab_generation.db")
+    generated = {
+        "title": "Fila de pedidos",
+        "scenario": "Uma loja precisa controlar pedidos.",
+        "brief": "Crie os arquivos descritos.",
+        "client": {
+            "sistema": "Sistema de pedidos da loja",
+            "o_que_o_cliente_quer": "A loja quer organizar pedidos por prioridade e consultar o resultado.",
+            "desafio": "Pedidos podem ter prioridade igual e os dados precisam permanecer estáveis.",
+            "uso_no_mundo_real": "Usado no processamento diário para evitar atrasos e perda de pedidos.",
+        },
+        "examples": [
+            {"input": "[2, 3]", "output": "5", "reasoning": "Linha 1: 2 + 3 = 5."},
+            {"input": "[]", "output": "0", "reasoning": "Linha 1: soma inicial 0; sem valores, 0 + 0 = 0."},
+        ],
+        "change": "Priorizar os pedidos urgentes.",
+        "change_acceptance": ["Urgentes aparecem antes dos demais."],
+        "pieces": [{"name": "Pedidos", "file": "pedidos.py", "function": "somar", "variables": ["valores"], "must": "retorna a soma"}],
+        "acceptance": ["somar retorna a soma dos valores"],
+        "tests": [
+            {"file": "pedidos.py", "function": "somar", "args": [[2, 3]], "expected": 5},
+            {"file": "pedidos.py", "function": "somar", "args": [[]], "expected": 0},
+            {"file": "pedidos.py", "function": "somar", "args": [[-1, 1]], "expected": 0},
+        ],
+    }
+    monkeypatch.setattr(assessment_engine, "_used_prompts", lambda *args: "")
+    monkeypatch.setattr(assessment_engine, "_rag_context", lambda *args: "referência técnica")
+    captured = {}
+
+    def fake_ask_json(prompt, **kwargs):
+        captured["prompt"] = prompt
+        return generated, 0
+
+    monkeypatch.setattr(assessment_engine, "ask_json", fake_ask_json)
+    quiz = "labgeneration001"
+    attempt_db.save_session_map(
+        {
+            f"{quiz}:meta": {"token": "secret", "userId": "user-1", "area": "ai-engineer", "languages": ["Python"]},
+            quiz: {"quiz": True},
+            f"{quiz}:state": {"answers": []},
+            f"{quiz}:debug": [{"id": "debug-1"}],
+            f"{quiz}:fixes": [],
+        },
+        quiz,
+    )
+
+    result = run_project({"quizId": quiz, "token": "secret", "userId": "user-1"})
+
+    assert "Tema do laboratório" in captured["prompt"]
+    assert '"client"' in captured["prompt"] and '"examples"' in captured["prompt"]
+    assert "exatamente 2 exemplos" in captured["prompt"]
+    assert result["client"] == generated["client"]
+    assert result["examples"] == generated["examples"]
+    assert attempt_db.load_session_map()[f"{quiz}:project-brief"]["examples"] == generated["examples"]
 
 
 def test_hidden_tests_reject_forged_stdout_and_cases_overwrite() -> None:

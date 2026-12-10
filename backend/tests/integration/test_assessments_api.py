@@ -1,3 +1,5 @@
+import io
+import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import urllib.error
@@ -204,6 +206,82 @@ def test_missing_llm_key_api_error_names_configuration_variables() -> None:
     assert captured.value.status_code == 503
     assert captured.value.detail == "Configure LLM_API_KEY ou GROK_API_KEY no ambiente do servidor."
     assert explain_model_error("Configure LLM_API_KEY ou GROK_API_KEY no ambiente do servidor.") == captured.value.detail
+
+
+def _fake_openai_response(content: str) -> object:
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def read(self):
+            return json.dumps(
+                {
+                    "choices": [{"message": {"content": content}}],
+                    "usage": {"total_tokens": 3},
+                }
+            ).encode()
+
+    return FakeResponse()
+
+
+def test_generate_retries_primary_model_then_uses_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
+    import main as exam_main
+
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
+    monkeypatch.setenv("GROK_API_KEY", "chave-teste")
+    monkeypatch.setattr(exam_main, "MODELS", ("grok-4", "grok-3"))
+    monkeypatch.setattr(exam_main.time, "sleep", lambda _s: None)
+    attempts: list[str] = []
+
+    def urlopen(request, **kwargs):
+        body = json.loads(request.data.decode())
+        model = str(body.get("model") or "")
+        attempts.append(model)
+        if model == "grok-4":
+            raise urllib.error.HTTPError(
+                request.full_url,
+                500,
+                "internal",
+                hdrs=None,
+                fp=io.BytesIO(b'{"code":"internal","error":"token generation failed"}'),
+            )
+        return _fake_openai_response('{"ok":true}')
+
+    monkeypatch.setattr(exam_main.urllib.request, "urlopen", urlopen)
+    text, tokens = exam_main._generate(
+        "grok-4",
+        [{"role": "user", "parts": [{"text": "oi"}]}],
+        json_mode=True,
+    )
+    assert text == '{"ok":true}'
+    assert tokens == 3
+    assert attempts[0] == "grok-4"
+    assert "grok-3" in attempts
+
+
+def test_generate_raises_after_all_models_fail_with_server_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    import main as exam_main
+
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
+    monkeypatch.setenv("GROK_API_KEY", "chave-teste")
+    monkeypatch.setattr(exam_main, "MODELS", ("grok-4", "grok-3"))
+    monkeypatch.setattr(exam_main.time, "sleep", lambda _s: None)
+
+    def urlopen(_request, **_kwargs):
+        raise urllib.error.HTTPError(
+            "https://api.x.ai/v1/chat/completions",
+            500,
+            "internal",
+            hdrs=None,
+            fp=io.BytesIO(b'{"code":"internal"}'),
+        )
+
+    monkeypatch.setattr(exam_main.urllib.request, "urlopen", urlopen)
+    with pytest.raises(RuntimeError, match="Modelo HTTP 500"):
+        exam_main._generate("grok-4", [{"role": "user", "parts": [{"text": "oi"}]}], json_mode=False)
 
 
 def test_generate_converts_url_error_to_runtime_error(monkeypatch: pytest.MonkeyPatch) -> None:
