@@ -24,6 +24,7 @@ from main import (
     _project_view,
     _score_in_pt,
     _select_topic_foci,
+    _quiz_review_payload,
     _starter_passed,
     _stdout_matches,
     abandon_exam,
@@ -501,6 +502,40 @@ def test_debug_normalizers_accept_textual_reasoning_and_empty_expected_value() -
 
     assert _normalize_debug_examples(examples) == examples
     assert _normalize_debug_edge_cases(edges) == edges
+
+
+def test_quiz_review_payload_includes_correct_alternatives() -> None:
+    quiz_id = "reviewquiz01"
+    sessions = {
+        quiz_id: [
+            {
+                "id": "1",
+                "characteristic": "RAG",
+                "question": "Qual comportamento é esperado?",
+                "choices": ["A certa", "B errada", "C errada", "D errada"],
+                "correct": 0,
+            },
+            {
+                "id": "2",
+                "characteristic": "prompts",
+                "question": "Outra pergunta?",
+                "choices": ["X", "Y", "Z", "W"],
+                "correct": 2,
+            },
+        ],
+        f"{quiz_id}:state": {
+            "answers": [{"id": "1", "choice": "0"}, {"id": "2", "choice": "1"}],
+            "correct": 1,
+            "total": 2,
+        },
+    }
+    payload = _quiz_review_payload(sessions, quiz_id)
+    assert payload["quizSummary"] == {"correct": 1, "total": 2}
+    assert payload["quizReview"][0]["isCorrect"] is True
+    assert payload["quizReview"][0]["correct"] == 0
+    assert payload["quizReview"][1]["picked"] == 1
+    assert payload["quizReview"][1]["correct"] == 2
+    assert payload["quizReview"][1]["isCorrect"] is False
 
 
 def test_harden_debug_starter_breaks_code_that_passes_all_tests() -> None:
