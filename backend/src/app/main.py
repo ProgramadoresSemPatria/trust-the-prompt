@@ -59,11 +59,35 @@ def _ensure_certificate_notification_columns() -> None:
             connection.execute(text(statement))
 
 
+def _ensure_kyc_columns() -> None:
+    from sqlalchemy import inspect, text
+
+    inspector = inspect(engine)
+    if "users" not in inspector.get_table_names():
+        return
+    columns = {item["name"] for item in inspector.get_columns("users")}
+    statements = []
+    if "kyc_status" not in columns:
+        statements.append("ALTER TABLE users ADD COLUMN kyc_status VARCHAR(24) NOT NULL DEFAULT 'unverified'")
+    if "kyc_session_id" not in columns:
+        statements.append("ALTER TABLE users ADD COLUMN kyc_session_id VARCHAR(128) NOT NULL DEFAULT ''")
+    if "kyc_verified_at" not in columns:
+        statements.append("ALTER TABLE users ADD COLUMN kyc_verified_at DATETIME")
+    if "kyc_commitment" not in columns:
+        statements.append("ALTER TABLE users ADD COLUMN kyc_commitment VARCHAR(128) NOT NULL DEFAULT ''")
+    if not statements:
+        return
+    with engine.begin() as connection:
+        for statement in statements:
+            connection.execute(text(statement))
+
+
 def init_database() -> None:
     """Cria tabelas (em desenvolvimento) e garante o seed das 3 trilhas profissionais."""
     Base.metadata.create_all(bind=engine)
     _ensure_plan_columns()
     _ensure_certificate_notification_columns()
+    _ensure_kyc_columns()
     with SessionLocal() as db:
         seed_tracks_catalog(db)
         seed_content_catalog(db)

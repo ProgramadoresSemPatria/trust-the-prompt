@@ -167,6 +167,8 @@ def to_me(db: Session, user: User) -> dict:
         "card": card_payload(card),
         "stats": user_stats(db, user.id),
         **plan_view(user),
+        "kyc_status": getattr(user, "kyc_status", "unverified") or "unverified",
+        "kyc_verified": (getattr(user, "kyc_status", "unverified") or "unverified") == "verified",
         "expiring_certificates": expiring_certificates_for_user(db, user.id),
     }
 

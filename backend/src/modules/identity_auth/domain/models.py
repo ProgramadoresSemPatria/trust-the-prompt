@@ -39,6 +39,10 @@ class User(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     plan: Mapped[str] = mapped_column(String(32), default="free", server_default="free", nullable=False)
     plan_interval: Mapped[str] = mapped_column(String(16), default="", server_default="", nullable=False)
     plan_renews_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    kyc_status: Mapped[str] = mapped_column(String(24), default="unverified", server_default="unverified", nullable=False)
+    kyc_session_id: Mapped[str] = mapped_column(String(128), default="", server_default="", nullable=False)
+    kyc_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    kyc_commitment: Mapped[str] = mapped_column(String(128), default="", server_default="", nullable=False)
 
     consents: Mapped[list["UserConsent"]] = relationship(
         back_populates="user",

@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from src.modules.assessments.api.schemas import (
@@ -21,7 +22,14 @@ from src.modules.assessments.api.schemas import (
     ScoreBody,
     TerminalBody,
 )
-from src.modules.assessments.application.certificates import sign_payload, valid_until, verify_signature
+from src.modules.assessments.application.certificates import (
+    public_key_fingerprint,
+    public_key_pem,
+    sign_payload,
+    signature_algorithm,
+    valid_until,
+    verify_signature,
+)
 from src.modules.assessments.application.notifications import dispatch_expiration_emails
 from src.modules.assessments.domain.models import Assessment, Certificate
 from src.modules.assessments.engine import (
@@ -423,6 +431,8 @@ def issue_certificate(payload: ExamRef, user: User = Depends(get_current_user), 
     if track:
         days = track.certificate_validity_days
     until = valid_until(days)
+    kyc_verified = (getattr(user, "kyc_status", "unverified") or "unverified") == "verified"
+    kyc_proof = (getattr(user, "kyc_commitment", "") or "") if kyc_verified else ""
     body = {
         "assessment_id": row.id,
         "quiz_id": row.quiz_id,
@@ -433,6 +443,10 @@ def issue_certificate(payload: ExamRef, user: User = Depends(get_current_user), 
         "areas": (row.competency_scores or {}).get("areas") or [],
         "validation_confidence": (row.competency_scores or {}).get("validation_confidence")
         or {"level": "inconclusiva", "reasons": ["A defesa adaptativa não foi registrada nesta tentativa."]},
+        "kyc_verified": kyc_verified,
+        "kyc_commitment": kyc_proof or None,
+        "key_id": public_key_fingerprint(),
+        "algorithm": "Ed25519",
         "issued_at": datetime.now(timezone.utc).isoformat(),
         "valid_until": until.isoformat(),
     }
@@ -445,14 +459,24 @@ def issue_certificate(payload: ExamRef, user: User = Depends(get_current_user), 
         valid_until=until,
     )
     db.add(cert)
-    db.commit()
-    db.refresh(cert)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        existing = db.scalar(select(Certificate).where(Certificate.assessment_id == row.id))
+        if not existing:
+            raise
+        cert = existing
+    else:
+        db.refresh(cert)
     return {
         "id": cert.id,
         "payload": cert.payload,
         "payload_hash": cert.payload_hash,
         "signature": cert.signature,
-        "valid_until": cert.valid_until,
+        "algorithm": signature_algorithm(cert.signature),
+        "key_id": (cert.payload or {}).get("key_id") if isinstance(cert.payload, dict) else None,
+        "valid_until": _aware(cert.valid_until),
     }
 
 
@@ -472,6 +496,15 @@ def review_queue(user: User = Depends(require_roles(UserRole.REVIEWER, UserRole.
     ]
 
 
+@verify_router.get("/certificates/public-key")
+def get_certificate_public_key():
+    return {
+        "algorithm": "Ed25519",
+        "key_id": public_key_fingerprint(),
+        "public_key_pem": public_key_pem(),
+    }
+
+
 @verify_router.get("/verify/{certificate_id}")
 def verify_certificate(certificate_id: str, db: Session = Depends(get_db)):
     cert = db.scalar(select(Certificate).where(Certificate.id == certificate_id))
@@ -481,12 +514,20 @@ def verify_certificate(certificate_id: str, db: Session = Depends(get_db)):
     expires_at = _aware(cert.valid_until)
     expired = bool(expires_at is not None and expires_at <= datetime.now(timezone.utc))
     valid = signature_ok and not expired
+    algo = signature_algorithm(cert.signature)
+    cert_payload = cert.payload if isinstance(cert.payload, dict) else {}
     return {
         "valid": valid,
         "expired": expired,
         "signature_ok": signature_ok,
+        "algorithm": algo,
+        "key_id": cert_payload.get("key_id") or (public_key_fingerprint() if algo == "Ed25519" else None),
+        "public_key_pem": public_key_pem() if algo == "Ed25519" else None,
+        "kyc_verified": bool(cert_payload.get("kyc_verified")) if signature_ok else False,
+        "kyc_commitment": cert_payload.get("kyc_commitment") if signature_ok else None,
         "payload": cert.payload if signature_ok else None,
         "payload_hash": cert.payload_hash,
+        "signature": cert.signature,
         "valid_until": expires_at,
     }
 

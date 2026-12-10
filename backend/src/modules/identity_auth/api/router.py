@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, status
 from fastapi.responses import FileResponse
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from src.modules.identity_auth.api.dependencies import get_current_user
@@ -7,6 +8,7 @@ from src.modules.identity_auth.api.schemas import (
     AuthResponse,
     ChangePasswordRequest,
     CheckoutPlanRequest,
+    KycStartResponse,
     LoginRequest,
     PasswordChangeResponse,
     PublicProfileResponse,
@@ -50,8 +52,10 @@ from src.modules.identity_auth.application.service import (
     update_public_name_consent,
 )
 from src.modules.identity_auth.domain.models import User
+from src.platform.database.base import utc_now
 from src.platform.database.session import get_db
 from src.platform.security.captcha import CaptchaError, verify_captcha
+from src.platform.security.didit import DiditError, create_kyc_session, kyc_commitment, verify_webhook_signature
 
 router = APIRouter(tags=["Identidade e Autenticação"])
 
@@ -320,3 +324,67 @@ def get_public_cv(slug: str, db: Session = Depends(get_db)) -> FileResponse:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Perfil não encontrado.")
     _user, card = found
     return _file_response(card.cv_path, "application/pdf", "curriculo.pdf")
+
+
+@router.post("/me/kyc/start", response_model=KycStartResponse)
+def start_kyc(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> KycStartResponse:
+    if (getattr(current_user, "kyc_status", "unverified") or "unverified") == "verified":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Sua identidade já foi verificada.")
+    try:
+        session = create_kyc_session(user_id=current_user.id)
+    except DiditError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    current_user.kyc_status = "pending"
+    current_user.kyc_session_id = session["session_id"]
+    db.add(current_user)
+    db.commit()
+    return KycStartResponse(
+        session_id=session["session_id"],
+        verification_url=session["verification_url"],
+        kyc_status="pending",
+    )
+
+
+@router.post("/webhooks/didit")
+async def didit_webhook(request: Request, db: Session = Depends(get_db)) -> dict[str, str]:
+    raw_body = await request.body()
+    signature = request.headers.get("x-signature-v2") or request.headers.get("x-signature")
+    if not verify_webhook_signature(raw_body, signature):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Assinatura do webhook inválida.")
+    try:
+        payload = await request.json()
+    except Exception as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Payload JSON inválido.") from exc
+
+    session_id = str(payload.get("session_id") or "").strip()
+    vendor_data = str(payload.get("vendor_data") or "").strip()
+    decision = payload.get("decision") if isinstance(payload.get("decision"), dict) else {}
+    raw_status = str(payload.get("status") or decision.get("status") or "").strip().lower()
+
+    user = None
+    if session_id:
+        user = db.scalar(select(User).where(User.kyc_session_id == session_id))
+    if not user and vendor_data:
+        user = db.scalar(select(User).where(User.id == vendor_data))
+    if not user:
+        return {"status": "ignored"}
+
+    if raw_status == "approved":
+        user.kyc_status = "verified"
+        user.kyc_verified_at = utc_now()
+        user.kyc_commitment = kyc_commitment(session_id or user.kyc_session_id or "didit", user.id)
+    elif raw_status == "declined":
+        user.kyc_status = "declined"
+    elif raw_status == "abandoned":
+        user.kyc_status = "unverified"
+    elif raw_status in {"in review", "in progress", "not started", "pending"}:
+        user.kyc_status = "pending"
+
+    if session_id and not user.kyc_session_id:
+        user.kyc_session_id = session_id
+    db.add(user)
+    db.commit()
+    return {"status": user.kyc_status}

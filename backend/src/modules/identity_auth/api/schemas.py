@@ -132,7 +132,15 @@ class UserProfileResponse(BaseModel):
     plan_renews_at: datetime | None = None
     wait_days: int = 30
     has_study_path: bool = False
+    kyc_status: str = "unverified"
+    kyc_verified: bool = False
     expiring_certificates: list[ExpiringCertificateAlert] = Field(default_factory=list)
+
+
+class KycStartResponse(BaseModel):
+    session_id: str
+    verification_url: str
+    kyc_status: str
 
 
 class CheckoutPlanRequest(BaseModel):

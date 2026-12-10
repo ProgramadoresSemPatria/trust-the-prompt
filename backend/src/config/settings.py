@@ -49,6 +49,16 @@ class Settings(BaseSettings):
     smtp_use_tls: bool = True
     smtp_timeout_seconds: float = 10.0
 
+    certificate_private_key_pem: str = ""
+
+    didit_enabled: bool = False
+    didit_api_key: str = ""
+    didit_workflow_id: str = ""
+    didit_webhook_secret: str = ""
+    didit_api_url: str = "https://verification.didit.me"
+    didit_callback_url: str = ""
+    didit_timeout_seconds: float = 10.0
+
     @field_validator("database_url", mode="before")
     @classmethod
     def normalize_database_url(cls, value: str) -> str:
@@ -78,6 +88,15 @@ class Settings(BaseSettings):
         if self.smtp_enabled:
             if not self.smtp_host.strip() or not self.smtp_from_email.strip():
                 raise ValueError("SMTP_HOST e SMTP_FROM_EMAIL precisam ser definidos quando SMTP_ENABLED=true.")
+        return self
+
+    @model_validator(mode="after")
+    def require_didit_config_when_enabled(self):
+        if self.didit_enabled:
+            if not (self.didit_api_key.strip() and self.didit_workflow_id.strip() and self.didit_webhook_secret.strip()):
+                raise ValueError(
+                    "DIDIT_API_KEY, DIDIT_WORKFLOW_ID e DIDIT_WEBHOOK_SECRET precisam ser definidos quando DIDIT_ENABLED=true."
+                )
         return self
 
 
