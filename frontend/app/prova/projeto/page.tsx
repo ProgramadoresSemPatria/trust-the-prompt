@@ -14,11 +14,15 @@ const DEFENSE_COUNT = 8;
 type Source = { name: string; code: string };
 type Line = { role: string; text: string };
 type Piece = { name: string; job?: string; file?: string; function?: string; variables?: string[]; must?: string };
+type ClientBrief = { sistema?: string; o_que_o_cliente_quer?: string; desafio?: string; uso_no_mundo_real?: string };
+type Example = { input: string; output: string; reasoning: string };
 
 type Project = {
   title: string;
   scenario?: string;
   brief: string;
+  client?: ClientBrief;
+  examples?: Example[];
   pieces?: Piece[];
   acceptance: string[];
   label?: string;
@@ -445,6 +449,27 @@ function ProjectScreen() {
               </p>
               {project.scenario && <p>{project.scenario}</p>}
               <p>{project.brief}</p>
+              {project.client && Object.values(project.client).some(Boolean) && (
+                <section className="bench-client" aria-label="Contexto do cliente">
+                  {project.client.sistema && <p><strong>Sistema:</strong> {project.client.sistema}</p>}
+                  {project.client.o_que_o_cliente_quer && <p><strong>Pedido do cliente:</strong> {project.client.o_que_o_cliente_quer}</p>}
+                  {project.client.desafio && <p><strong>Desafio:</strong> {project.client.desafio}</p>}
+                  {project.client.uso_no_mundo_real && <p><strong>Uso real:</strong> {project.client.uso_no_mundo_real}</p>}
+                </section>
+              )}
+              {!!project.examples?.length && (
+                <section className="bench-examples" aria-label="Exemplos de entrada e saída">
+                  <p className="exam-card-kicker">Exemplos</p>
+                  {project.examples.map((example, index) => (
+                    <article key={`${index}-${example.input}`}>
+                      <p><strong>{index === 0 ? "Simples" : "Caso de borda"}</strong></p>
+                      <p><strong>Entrada:</strong> {example.input}</p>
+                      <p><strong>Saída:</strong> {example.output}</p>
+                      <p>{example.reasoning}</p>
+                    </article>
+                  ))}
+                </section>
+              )}
               {change && change !== "O plano mudou." && (
                 <div className="bench-change">
                   <p className="exam-card-kicker">O plano mudou</p>
