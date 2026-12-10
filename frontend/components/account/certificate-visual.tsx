@@ -1,8 +1,8 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { QRCodeSVG } from "qrcode.react";
 import { TRACK_LABEL } from "./account-format";
-import { MOCK_QR_PATTERN } from "./mock-data";
 
 type CertificateMeta = { label: string; value: ReactNode };
 
@@ -21,18 +21,26 @@ export function CertificateVisual({
   description: string;
   validity?: { valid: boolean; label?: string; statusText?: string };
   meta: CertificateMeta[];
-  onCopy?: (id: string) => Promise<void>;
+  onCopy?: (id: string, verificationUrl: string) => Promise<void>;
 }) {
   const [copyFeedback, setCopyFeedback] = useState("");
+  const [verificationUrl, setVerificationUrl] = useState("");
   const verificationPath = `/verificar/${encodeURIComponent(id)}`;
 
+  useEffect(() => {
+    const configuredSiteUrl = process.env.NEXT_PUBLIC_SITE_URL?.trim().replace(/\/+$/, "");
+    const baseUrl = configuredSiteUrl || window.location.origin;
+    setVerificationUrl(`${baseUrl}${verificationPath}`);
+  }, [verificationPath]);
+
   async function copyVerificationLink() {
+    const configuredSiteUrl = process.env.NEXT_PUBLIC_SITE_URL?.trim().replace(/\/+$/, "");
+    const url = verificationUrl || `${configuredSiteUrl || window.location.origin}${verificationPath}`;
     if (onCopy) {
-      await onCopy(id);
+      await onCopy(id, url);
       return;
     }
 
-    const url = `${window.location.origin}${verificationPath}`;
     try {
       await navigator.clipboard.writeText(url);
       setCopyFeedback("Link de verificação copiado.");
@@ -70,20 +78,28 @@ export function CertificateVisual({
           <button className="btn btn-primary" type="button" onClick={() => void copyVerificationLink()}>
             Copiar link de verificação
           </button>
-          <a className="btn btn-line" href={verificationPath}>
+          <a className="btn btn-line" href={verificationUrl || verificationPath}>
             Verificar certificado <span aria-hidden="true">↗</span>
           </a>
         </div>
         {copyFeedback ? <p className="account-v2-copy-feedback" role="status">{copyFeedback}</p> : null}
       </article>
       <div className="account-v2-qr-wrap">
-        {/* MOCK: substituir pelo QR real */}
-        <div className="account-v2-qr" aria-hidden="true">
-          {MOCK_QR_PATTERN.map((row, rowIndex) => [...row].map((cell, cellIndex) => (
-            <span className={cell === "1" ? "is-filled" : ""} key={`${rowIndex}-${cellIndex}`} />
-          )))}
-        </div>
-        <p className="account-v2-eyebrow">QR ilustrativo · não escaneável</p>
+        {verificationUrl ? (
+          <QRCodeSVG
+            className="account-v2-qr"
+            value={verificationUrl}
+            size={240}
+            level="M"
+            marginSize={4}
+            bgColor="#F2E9D0"
+            fgColor="#141b17"
+            title="QR code para verificar o certificado"
+          />
+        ) : (
+          <div className="account-v2-qr-placeholder" aria-hidden="true" />
+        )}
+        <p className="account-v2-eyebrow">Escaneie para verificar</p>
       </div>
     </div>
   );

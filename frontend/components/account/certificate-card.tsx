@@ -11,7 +11,7 @@ export function CertificateCard({
 }: {
   certificate: VerifiedCertificate | null;
   error: string;
-  onCopy: (id: string) => Promise<void>;
+  onCopy: (id: string, verificationUrl: string) => Promise<void>;
 }) {
   return (
     <section className="account-v2-section" id="certificado">

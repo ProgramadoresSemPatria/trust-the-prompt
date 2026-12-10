@@ -194,8 +194,9 @@
 .account-v2-cert-meta dd { margin: 0; overflow-wrap: anywhere; font-family: var(--mono); font-size: 12px; }
 .account-v2-qr-wrap { display: grid; align-content: center; justify-items: center; gap: 14px; padding: 24px 12px; }
 .account-v2-qr-wrap .account-v2-eyebrow { color: var(--muted); text-align: center; font-size: 9px; }
-.account-v2-qr { display: grid; grid-template-columns: repeat(17, 8px); grid-auto-rows: 8px; padding: 10px; background: var(--pergaminho); }
-.account-v2-qr span.is-filled { background: var(--cadeado); }
+.account-v2-qr,
+.account-v2-qr-placeholder { display: block; width: min(240px, 100%); height: auto; aspect-ratio: 1; background: var(--pergaminho); }
+.account-v2-qr-placeholder { flex: 0 0 auto; }
 
 @media (max-width: 760px) {
   .account-v2-heading,
@@ -212,7 +213,7 @@
   .account-v2-insights { padding: 12px; }
   .account-v2-certificate-layout { overflow: visible; border: 0; gap: 18px; }
   .account-v2-certificate { border-radius: 18px; }
-  .account-v2-qr-wrap { justify-items: start; padding: 14px 0; }
+  .account-v2-qr-wrap { justify-items: center; padding: 14px 0; }
   .account-v2-cert-meta { grid-template-columns: 1fr; gap: 14px; }
   .account-v2-cert-meta > div,
   .account-v2-cert-meta > div:first-child,
