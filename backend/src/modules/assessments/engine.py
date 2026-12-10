@@ -8,6 +8,7 @@ if str(ASSESSMENT_ROOT) not in sys.path:
     sys.path.insert(0, str(ASSESSMENT_ROOT))
 
 from main import (  # noqa: E402
+    QUIZ_QUESTION_COUNT,
     abandon_exam,
     load_sessions,
     run_debug,
