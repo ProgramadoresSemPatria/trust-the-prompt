@@ -35,3 +35,5 @@ class Certificate(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     payload_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     signature: Mapped[str] = mapped_column(Text, nullable=False)
     valid_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    notified_30d_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    notified_7d_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

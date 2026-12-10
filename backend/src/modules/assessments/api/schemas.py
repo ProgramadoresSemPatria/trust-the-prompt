@@ -61,3 +61,7 @@ class DefenseBody(ExamRef):
 
 class ScoreBody(ExamRef):
     generate: bool = False
+
+
+class NotificationDispatchResponse(BaseModel):
+    emails_sent: int = 0

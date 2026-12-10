@@ -103,6 +103,16 @@ class StatsResponse(BaseModel):
     certificates: list[CertificateStat] = Field(default_factory=list)
 
 
+class ExpiringCertificateAlert(BaseModel):
+    certificate_id: str
+    track: str
+    milestone_days: int
+    days_remaining: int
+    expires_at: datetime
+    title: str
+    message: str
+
+
 class UserProfileResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -122,6 +132,7 @@ class UserProfileResponse(BaseModel):
     plan_renews_at: datetime | None = None
     wait_days: int = 30
     has_study_path: bool = False
+    expiring_certificates: list[ExpiringCertificateAlert] = Field(default_factory=list)
 
 
 class CheckoutPlanRequest(BaseModel):

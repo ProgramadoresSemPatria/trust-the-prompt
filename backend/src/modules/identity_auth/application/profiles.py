@@ -151,6 +151,7 @@ def _consents(user: User) -> list[dict]:
 
 
 def to_me(db: Session, user: User) -> dict:
+    from src.modules.assessments.application.notifications import expiring_certificates_for_user
     from src.modules.identity_auth.application.plans import plan_view
 
     card = ensure_profile(db, user)
@@ -166,6 +167,7 @@ def to_me(db: Session, user: User) -> dict:
         "card": card_payload(card),
         "stats": user_stats(db, user.id),
         **plan_view(user),
+        "expiring_certificates": expiring_certificates_for_user(db, user.id),
     }
 
 
