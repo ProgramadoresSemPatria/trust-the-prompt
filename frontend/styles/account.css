@@ -172,6 +172,7 @@
   overflow: hidden;
 }
 .account-v2-certificate { padding: clamp(22px, 4vw, 38px); background: var(--pergaminho); color: var(--ink); }
+.account-v2-certificate-list { display: grid; gap: 18px; margin-top: 18px; }
 .account-v2-certificate .account-v2-eyebrow { color: var(--muted-ink); }
 .account-v2-certificate-title { display: flex; align-items: center; gap: 15px; }
 .account-v2-certificate-title h3 { margin-top: 4px; }
@@ -180,6 +181,7 @@
 .account-v2-validity small { color: var(--muted-ink); }
 .account-v2-cert-description { max-width: 70ch; margin: 16px 0 22px; }
 .account-v2-cert-meta { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0 0 22px; padding: 18px 0; border-block: 1px solid rgba(20, 27, 23, 0.2); }
+.account-v2-cert-meta-single { grid-template-columns: minmax(0, 1fr); }
 .account-v2-cert-meta > div { display: grid; gap: 7px; padding: 0 16px; border-right: 1px solid rgba(20, 27, 23, 0.2); }
 .account-v2-cert-meta > div:first-child { padding-left: 0; }
 .account-v2-cert-meta > div:last-child { padding-right: 0; border: 0; }

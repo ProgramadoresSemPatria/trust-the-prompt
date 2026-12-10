@@ -3,14 +3,8 @@
 import { Suspense, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { AccountBar } from "@/components/account-bar";
+import { CertificateVisual } from "@/components/account/certificate-visual";
 import { fetchPublicProfile, publicAvatarUrl, publicCvUrl } from "@/lib/api";
-
-const TRACK_LABEL: Record<string, string> = {
-  fullstack: "Full Stack",
-  data: "Data Engineer",
-  ai: "AI Engineer",
-  "ai-engineer": "AI Engineer",
-};
 
 const DEFAULT_AVATAR = "/images/brand/avatar-default.svg";
 
@@ -198,22 +192,24 @@ function PublicScreen() {
               <section className="exam-card exam-card-wide">
                 <p className="exam-card-kicker">Certificados</p>
                 <h2>O que já foi emitido</h2>
-                <ul className="account-attempts">
+                <div className="account-v2-certificate-list">
                   {card.stats.certificates.map((item) => (
-                    <li key={item.id}>
-                      <div>
-                        <strong>{TRACK_LABEL[item.track] || item.track}</strong>
-                        <p>
-                          {item.level || "Concluída"}
-                          {item.score != null ? ` · ${item.score}` : ""}
-                        </p>
-                      </div>
-                      <a className="btn btn-line" href={`/verificar/${item.id}`}>
-                        Verificar
-                      </a>
-                    </li>
+                    <CertificateVisual
+                      key={item.id}
+                      track={item.track}
+                      level={item.level}
+                      description={`Avaliação concluída com nota ${item.score ?? "—"}.`}
+                      meta={[{ label: "ID do certificado", value: item.id }]}
+                      aside={(
+                        <div className="account-v2-qr-wrap account-v2-public-certificate-action">
+                          <a className="btn btn-primary" href={`/verificar/${item.id}`}>
+                            Verificar certificado <span aria-hidden="true">↗</span>
+                          </a>
+                        </div>
+                      )}
+                    />
                   ))}
-                </ul>
+                </div>
               </section>
             ) : null}
           </>
