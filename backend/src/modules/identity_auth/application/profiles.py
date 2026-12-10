@@ -11,6 +11,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
+from src.modules.assessments.application.certificates import certificate_status
 from src.modules.assessments.domain.models import Assessment, Certificate
 from src.modules.identity_auth.api.schemas import UpdateCardRequest
 from src.modules.identity_auth.domain.models import Profile, User, UserStatus
@@ -74,7 +75,12 @@ def ensure_profile(db: Session, user: User) -> Profile:
     return card
 
 
-def user_stats(db: Session, user_id: str, hide_named_certs: bool = False) -> dict:
+def user_stats(
+    db: Session,
+    user_id: str,
+    hide_named_certs: bool = False,
+    include_certificate_details: bool = False,
+) -> dict:
     rows = db.scalars(
         select(Assessment).where(Assessment.user_id == user_id, Assessment.status == "completed")
     ).all()
@@ -95,14 +101,22 @@ def user_stats(db: Session, user_id: str, hide_named_certs: bool = False) -> dic
             cert_name = str(payload.get("name") or "")
             if hide_named_certs and cert_name and cert_name != "Candidato":
                 continue
-            certs.append(
-                {
-                    "id": cert.id,
-                    "track": row.track,
-                    "level": row.level,
-                    "score": float(row.final_score) if row.final_score is not None else None,
-                }
-            )
+            certificate_stat = {
+                "id": cert.id,
+                "track": row.track,
+                "level": row.level,
+                "score": float(row.final_score) if row.final_score is not None else None,
+            }
+            if include_certificate_details:
+                expires_at = cert.valid_until or payload.get("valid_until")
+                certificate_stat.update(
+                    {
+                        "issued_at": payload.get("issued_at"),
+                        "valid_until": expires_at,
+                        "status": certificate_status(expires_at),
+                    }
+                )
+            certs.append(certificate_stat)
     return {
         "completed": len(scores),
         "average": round(sum(scores) / len(scores)) if scores else None,
@@ -294,7 +308,7 @@ def public_view(db: Session, user: User, card: Profile) -> dict:
     from src.modules.identity_auth.application.service import public_name_allowed
 
     named = public_name_allowed(user)
-    stats = user_stats(db, user.id, hide_named_certs=not named)
+    stats = user_stats(db, user.id, hide_named_certs=not named, include_certificate_details=True)
     return {
         "slug": card.slug,
         "name": user.full_name if named else "Candidato",

@@ -1,5 +1,6 @@
 import re
 from datetime import datetime
+from typing import Literal
 from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
@@ -95,12 +96,26 @@ class CertificateStat(BaseModel):
     score: float | None = None
 
 
+class PublicCertificateStat(CertificateStat):
+    issued_at: datetime | None = None
+    valid_until: datetime | None = None
+    status: Literal["valid", "expired"]
+
+
 class StatsResponse(BaseModel):
     completed: int = 0
     average: float | None = None
     highest: float | None = None
     lowest: float | None = None
     certificates: list[CertificateStat] = Field(default_factory=list)
+
+
+class PublicStatsResponse(BaseModel):
+    completed: int = 0
+    average: float | None = None
+    highest: float | None = None
+    lowest: float | None = None
+    certificates: list[PublicCertificateStat] = Field(default_factory=list)
 
 
 class ExpiringCertificateAlert(BaseModel):
@@ -184,7 +199,7 @@ class PublicProfileResponse(BaseModel):
     has_avatar: bool = False
     has_cv: bool = False
     joined_at: datetime
-    stats: StatsResponse
+    stats: PublicStatsResponse
 
 
 class UpdateCardRequest(BaseModel):

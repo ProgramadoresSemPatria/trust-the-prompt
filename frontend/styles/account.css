@@ -135,6 +135,10 @@
 .account-v2-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .account-v2-assessment > .account-v2-actions { margin-top: 26px; }
 .account-v2-actions .btn { text-decoration: none; }
+.account-v2-certificate .account-v2-actions .btn-line { color: var(--ink); border-color: rgba(20, 27, 23, 0.35); }
+.account-v2-certificate .account-v2-actions .btn-line:hover { text-decoration: underline; text-underline-offset: 3px; }
+.account-v2-certificate .account-v2-actions .btn-line:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+.account-v2-copy-feedback { margin: 10px 0 0; color: var(--muted-ink); font-size: 12px; }
 .account-v2-empty { padding: 24px; border: 1px dashed var(--line); border-radius: 18px; color: var(--muted); }
 .account-v2-empty p { margin: 0 0 14px; }
 .account-v2-empty p:last-child { margin-bottom: 0; }
@@ -172,14 +176,17 @@
   overflow: hidden;
 }
 .account-v2-certificate { padding: clamp(22px, 4vw, 38px); background: var(--pergaminho); color: var(--ink); }
+.account-v2-certificate-list { display: grid; gap: 18px; margin-top: 18px; }
 .account-v2-certificate .account-v2-eyebrow { color: var(--muted-ink); }
 .account-v2-certificate-title { display: flex; align-items: center; gap: 15px; }
 .account-v2-certificate-title h3 { margin-top: 4px; }
 .account-v2-lantern { display: grid; width: 44px; height: 44px; place-items: center; flex: 0 0 auto; border-radius: 12px; background: var(--cadeado); color: var(--lanterna); font-size: 23px; }
 .account-v2-validity { display: flex; align-items: center; gap: 12px; margin-top: 24px; }
+.account-v2-validity.is-expired span { background: rgba(20, 27, 23, 0.12); color: var(--muted-ink); }
 .account-v2-validity small { color: var(--muted-ink); }
 .account-v2-cert-description { max-width: 70ch; margin: 16px 0 22px; }
 .account-v2-cert-meta { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0 0 22px; padding: 18px 0; border-block: 1px solid rgba(20, 27, 23, 0.2); }
+.account-v2-cert-meta-single { grid-template-columns: minmax(0, 1fr); }
 .account-v2-cert-meta > div { display: grid; gap: 7px; padding: 0 16px; border-right: 1px solid rgba(20, 27, 23, 0.2); }
 .account-v2-cert-meta > div:first-child { padding-left: 0; }
 .account-v2-cert-meta > div:last-child { padding-right: 0; border: 0; }
@@ -187,8 +194,9 @@
 .account-v2-cert-meta dd { margin: 0; overflow-wrap: anywhere; font-family: var(--mono); font-size: 12px; }
 .account-v2-qr-wrap { display: grid; align-content: center; justify-items: center; gap: 14px; padding: 24px 12px; }
 .account-v2-qr-wrap .account-v2-eyebrow { color: var(--muted); text-align: center; font-size: 9px; }
-.account-v2-qr { display: grid; grid-template-columns: repeat(17, 8px); grid-auto-rows: 8px; padding: 10px; background: var(--pergaminho); }
-.account-v2-qr span.is-filled { background: var(--cadeado); }
+.account-v2-qr,
+.account-v2-qr-placeholder { display: block; width: min(240px, 100%); height: auto; aspect-ratio: 1; background: var(--pergaminho); }
+.account-v2-qr-placeholder { flex: 0 0 auto; }
 
 @media (max-width: 760px) {
   .account-v2-heading,
@@ -205,7 +213,7 @@
   .account-v2-insights { padding: 12px; }
   .account-v2-certificate-layout { overflow: visible; border: 0; gap: 18px; }
   .account-v2-certificate { border-radius: 18px; }
-  .account-v2-qr-wrap { justify-items: start; padding: 14px 0; }
+  .account-v2-qr-wrap { justify-items: center; padding: 14px 0; }
   .account-v2-cert-meta { grid-template-columns: 1fr; gap: 14px; }
   .account-v2-cert-meta > div,
   .account-v2-cert-meta > div:first-child,

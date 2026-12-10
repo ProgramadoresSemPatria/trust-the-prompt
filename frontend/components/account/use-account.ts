@@ -439,8 +439,8 @@ export function useAccount() {
     if (result) setStatus(result.copied ? "Link copiado." : url);
   }, [draft?.card.slug, runAction, user]);
 
-  const copyCertificateLink = useCallback(async (certificateId: string) => {
-    const url = `${window.location.origin}/verificar/${certificateId}`;
+  const copyCertificateLink = useCallback(async (_certificateId: string, verificationUrl: string) => {
+    const url = verificationUrl;
     const result = await runAction("link", async () => {
       try {
         await navigator.clipboard.writeText(url);
