@@ -13,15 +13,15 @@ import { examPath, loadExam, rememberExam, saveExam } from "@/lib/exam-session";
 const TRACKS: Record<string, { label: string; lead: string }> = {
   fullstack: {
     label: "Full Stack",
-    lead: "Contrato, API e o que a tela faz com a resposta. Escolha até cinco linguagens. O debug depois reparte cinco códigos entre elas.",
+    lead: "Contrato, API e o que a tela faz com a resposta. Escolha até cinco linguagens. O debug depois reparte dois códigos entre elas.",
   },
   "ai-engineer": {
     label: "AI Engineer",
-    lead: "Contexto, modelo e a decisão que sai disso. Escolha até cinco linguagens. O debug depois reparte cinco códigos entre elas.",
+    lead: "Contexto, modelo e a decisão que sai disso. Escolha até cinco linguagens. O debug depois reparte dois códigos entre elas.",
   },
   data: {
     label: "Data Engineer",
-    lead: "Pipeline, modelo e qualidade do dado. Escolha até cinco linguagens. O debug depois reparte cinco códigos entre elas.",
+    lead: "Pipeline, modelo e qualidade do dado. Escolha até cinco linguagens. O debug depois reparte dois códigos entre elas.",
   },
 };
 
@@ -207,7 +207,7 @@ function ProvaScreen() {
         lead=""
         points={[
           `No Free a mesma trilha espera ${currentUser()?.wait_days || WAIT_DAYS} dias. No Membro, 10 dias. A trilha de estudos depois da nota é do Membro.`,
-          "Quinze conceitos, uma escolha em cada. A pergunta é da trilha e das linguagens que você marcou.",
+          "Dez conceitos, uma escolha em cada. A pergunta é da trilha e das linguagens que você marcou.",
           "Não há volta para trocar a resposta depois de enviar. O envio abre a fase de código.",
         ]}
         accepted={accepted}
@@ -253,7 +253,7 @@ function ProvaScreen() {
           <ol className="exam-steps">
             <li className={onQuiz ? "is-done" : "is-on"}>Linguagens do debug</li>
             <li className={onQuiz ? "is-on" : undefined}>Perguntas da trilha</li>
-            <li>Cinco códigos para corrigir</li>
+            <li>Dois códigos para corrigir</li>
             <li>Mini projeto</li>
           </ol>
         </div>}
@@ -262,7 +262,7 @@ function ProvaScreen() {
           <section className="exam-card" aria-label="Linguagens">
             <p className="exam-card-kicker">Até cinco</p>
             <h2>O que entra no debug</h2>
-            <p>O quiz não usa essas linguagens. Elas definem em qual idioma os cinco códigos seguintes aparecem.</p>
+            <p>O quiz não usa essas linguagens. Elas definem em qual idioma os dois códigos seguintes aparecem.</p>
             <div className="lang-row">
               {LANGUAGES.map((language) => {
                 const on = languages.includes(language);
