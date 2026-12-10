@@ -24,7 +24,15 @@ type PublicCard = {
     average: number | null;
     highest: number | null;
     lowest: number | null;
-    certificates: { id: string; track: string; level?: string | null; score?: number | null }[];
+    certificates: {
+      id: string;
+      track: string;
+      level?: string | null;
+      score?: number | null;
+      issued_at?: string | null;
+      valid_until?: string | null;
+      status: "valid" | "expired";
+    }[];
   };
 };
 
@@ -198,8 +206,16 @@ function PublicScreen() {
                       key={item.id}
                       track={item.track}
                       level={item.level}
-                      description={`Avaliação concluída com nota ${item.score ?? "—"}.`}
-                      meta={[{ label: "ID do certificado", value: item.id }]}
+                      description={`${card.name ? `${card.name} concluiu a avaliação` : "Avaliação concluída"} com nota ${item.score ?? "—"}.`}
+                      validity={{
+                        valid: item.status === "valid",
+                        statusText: item.status === "expired" ? "Expirado" : "Válido",
+                      }}
+                      meta={[
+                        ...(formatWhen(item.issued_at) ? [{ label: "Emitido em", value: formatWhen(item.issued_at) }] : []),
+                        ...(formatWhen(item.valid_until) ? [{ label: "Válido até", value: formatWhen(item.valid_until) }] : []),
+                        { label: "ID do certificado", value: item.id },
+                      ]}
                       aside={(
                         <div className="account-v2-qr-wrap account-v2-public-certificate-action">
                           <a className="btn btn-primary" href={`/verificar/${item.id}`}>

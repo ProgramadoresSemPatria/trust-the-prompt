@@ -15,7 +15,7 @@ export function CertificateVisual({
   track?: string | null;
   level?: string | null;
   description: string;
-  validity?: { valid: boolean; label: string };
+  validity?: { valid: boolean; label?: string; statusText?: string };
   meta: CertificateMeta[];
   actions?: ReactNode;
   aside: ReactNode;
@@ -31,9 +31,9 @@ export function CertificateVisual({
           </div>
         </div>
         {validity ? (
-          <div className="account-v2-validity">
-            <span>Válido</span>
-            <small>{validity.label}</small>
+          <div className={`account-v2-validity${validity.statusText === "Expirado" ? " is-expired" : ""}`}>
+            <span>{validity.statusText || "Válido"}</span>
+            {validity.label ? <small>{validity.label}</small> : null}
           </div>
         ) : null}
         <p className="account-v2-cert-description">{description}</p>

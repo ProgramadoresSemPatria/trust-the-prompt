@@ -6,7 +6,9 @@ from sqlalchemy.orm import Session
 
 from src.modules.assessments.application.certificates import sign_payload
 from src.modules.assessments.domain.models import Assessment, Certificate
+from src.modules.identity_auth.api.router import get_public_profile
 from src.modules.identity_auth.application import profiles as profiles_mod
+from src.modules.identity_auth.domain.models import ConsentType, Profile, User, UserConsent
 
 PNG = bytes.fromhex(
     "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489"
@@ -315,6 +317,81 @@ def _publish(client: TestClient, headers: dict, user: dict, headline: str = "Dev
         headers=headers,
     )
     assert response.status_code == 200
+
+
+def test_public_profile_includes_certificate_dates_and_statuses(db_session: Session) -> None:
+    user = User(
+        full_name="Ana Pública",
+        email="ana-public-certs@trusttheprompt.dev",
+        password_hash="not-used-by-this-test",
+    )
+    db_session.add(user)
+    db_session.flush()
+    slug = "ana-public-certs"
+    db_session.add(
+        Profile(
+            user_id=user.id,
+            slug=slug,
+            headline="Dev",
+            is_public=True,
+        )
+    )
+    db_session.add(
+        UserConsent(
+            user_id=user.id,
+            consent_type=ConsentType.PUBLIC_CERTIFICATE_NAME.value,
+            policy_version="1.0",
+        )
+    )
+    now = datetime.now(timezone.utc)
+
+    certificates = []
+    for quiz_id, expires_at in (
+        ("publicvalidquiz01", now + timedelta(days=30)),
+        ("publicexpiredquiz1", now - timedelta(days=1)),
+    ):
+        assessment = Assessment(
+            user_id=user.id,
+            quiz_id=quiz_id,
+            track="fullstack",
+            status="completed",
+            exam_token="secret",
+            finished_at=now,
+            final_score=85,
+            level="Sênior",
+        )
+        db_session.add(assessment)
+        db_session.flush()
+        payload = {
+            "name": "Ana Pública",
+            "score": 85,
+            "track": "fullstack",
+            "issued_at": (now - timedelta(days=10)).isoformat(),
+            "valid_until": expires_at.isoformat(),
+        }
+        payload_hash, signature = sign_payload(payload)
+        certificate = Certificate(
+            assessment_id=assessment.id,
+            payload=payload,
+            payload_hash=payload_hash,
+            signature=signature,
+            valid_until=expires_at,
+        )
+        db_session.add(certificate)
+        certificates.append((certificate, expires_at))
+    db_session.commit()
+
+    response = get_public_profile(slug, db_session)
+    body = response.model_dump(mode="json")
+    public_certs = {item["id"]: item for item in body["stats"]["certificates"]}
+    for certificate, expires_at in certificates:
+        item = public_certs[certificate.id]
+        assert item["issued_at"].startswith((now - timedelta(days=10)).date().isoformat())
+        assert item["valid_until"].startswith(expires_at.date().isoformat())
+        assert item["status"] == ("expired" if expires_at < now else "valid")
+        assert "payload_hash" not in item
+        assert "signature" not in item
+    assert user.id not in str(body)
 
 
 def test_ranking_lists_public_completed_only(client: TestClient, db_session: Session) -> None:
