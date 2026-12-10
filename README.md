@@ -1,6 +1,6 @@
 # Trust the Prompt
 
-Prova técnica das trilhas **Full Stack**, **AI Engineer** e **Data Engineer**. A pessoa cria uma conta, escolhe a trilha e as linguagens, responde um quiz, corrige cinco códigos, monta um mini laboratório com uma IA e defende o que escreveu.
+Prova técnica das trilhas **Full Stack**, **AI Engineer** e **Data Engineer**. A pessoa cria uma conta, escolhe a trilha e as linguagens, responde um quiz, corrige dois códigos, monta um mini laboratório com uma IA e defende o que escreveu.
 
 Participantes do hackathon Bordeless 2026: Estevão Castanhar, Maria Porto, Gustavo Henrique.
 
@@ -99,7 +99,7 @@ Ajuste `DATABASE_URL` no `.env` para o Postgres e rode `alembic upgrade head`.
 
 ### Contexto compartilhado da tentativa
 
-No início da tentativa, a recuperação busca até 10 chunks (dois por tema) e os salva na sessão. Quiz, debugger, laboratório, defesa e nota reutilizam esse contexto; o debugger gera cinco códigos na hora, um por tema, com uma chamada à LLM.
+No início da tentativa, a recuperação busca até 10 chunks (dois por tema) e os salva na sessão. Quiz, debugger, laboratório, defesa e nota reutilizam esse contexto; o debugger gera dois códigos na hora (um chamada LLM por desafio), com validação em sandbox.
 
 ### Testes da API
 
