@@ -204,25 +204,20 @@ function PublicScreen() {
                   {card.stats.certificates.map((item) => (
                     <CertificateVisual
                       key={item.id}
+                      id={item.id}
                       track={item.track}
                       level={item.level}
                       description={`${card.name ? `${card.name} concluiu a avaliação` : "Avaliação concluída"} com nota ${item.score ?? "—"}.`}
                       validity={{
                         valid: item.status === "valid",
                         statusText: item.status === "expired" ? "Expirado" : "Válido",
+                        label: "Verificado agora",
                       }}
                       meta={[
                         ...(formatWhen(item.issued_at) ? [{ label: "Emitido em", value: formatWhen(item.issued_at) }] : []),
                         ...(formatWhen(item.valid_until) ? [{ label: "Válido até", value: formatWhen(item.valid_until) }] : []),
                         { label: "ID do certificado", value: item.id },
                       ]}
-                      aside={(
-                        <div className="account-v2-qr-wrap account-v2-public-certificate-action">
-                          <a className="btn btn-primary" href={`/verificar/${item.id}`}>
-                            Verificar certificado <span aria-hidden="true">↗</span>
-                          </a>
-                        </div>
-                      )}
                     />
                   ))}
                 </div>

@@ -135,6 +135,10 @@
 .account-v2-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .account-v2-assessment > .account-v2-actions { margin-top: 26px; }
 .account-v2-actions .btn { text-decoration: none; }
+.account-v2-certificate .account-v2-actions .btn-line { color: var(--ink); border-color: rgba(20, 27, 23, 0.35); }
+.account-v2-certificate .account-v2-actions .btn-line:hover { text-decoration: underline; text-underline-offset: 3px; }
+.account-v2-certificate .account-v2-actions .btn-line:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+.account-v2-copy-feedback { margin: 10px 0 0; color: var(--muted-ink); font-size: 12px; }
 .account-v2-empty { padding: 24px; border: 1px dashed var(--line); border-radius: 18px; color: var(--muted); }
 .account-v2-empty p { margin: 0 0 14px; }
 .account-v2-empty p:last-child { margin-bottom: 0; }

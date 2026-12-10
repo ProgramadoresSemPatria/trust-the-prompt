@@ -1,25 +1,46 @@
-import type { ReactNode } from "react";
+"use client";
+
+import { useState, type ReactNode } from "react";
 import { TRACK_LABEL } from "./account-format";
+import { MOCK_QR_PATTERN } from "./mock-data";
 
 type CertificateMeta = { label: string; value: ReactNode };
 
 export function CertificateVisual({
+  id,
   track,
   level,
   description,
   validity,
   meta,
-  actions,
-  aside,
+  onCopy,
 }: {
+  id: string;
   track?: string | null;
   level?: string | null;
   description: string;
   validity?: { valid: boolean; label?: string; statusText?: string };
   meta: CertificateMeta[];
-  actions?: ReactNode;
-  aside: ReactNode;
+  onCopy?: (id: string) => Promise<void>;
 }) {
+  const [copyFeedback, setCopyFeedback] = useState("");
+  const verificationPath = `/verificar/${encodeURIComponent(id)}`;
+
+  async function copyVerificationLink() {
+    if (onCopy) {
+      await onCopy(id);
+      return;
+    }
+
+    const url = `${window.location.origin}${verificationPath}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopyFeedback("Link de verificação copiado.");
+    } catch {
+      setCopyFeedback(`Não foi possível copiar. Copie este link: ${url}`);
+    }
+  }
+
   return (
     <div className="account-v2-certificate-layout">
       <article className="account-v2-certificate">
@@ -45,9 +66,25 @@ export function CertificateVisual({
             </div>
           ))}
         </dl>
-        {actions ? <div className="account-v2-actions">{actions}</div> : null}
+        <div className="account-v2-actions">
+          <button className="btn btn-primary" type="button" onClick={() => void copyVerificationLink()}>
+            Copiar link de verificação
+          </button>
+          <a className="btn btn-line" href={verificationPath}>
+            Verificar certificado <span aria-hidden="true">↗</span>
+          </a>
+        </div>
+        {copyFeedback ? <p className="account-v2-copy-feedback" role="status">{copyFeedback}</p> : null}
       </article>
-      {aside}
+      <div className="account-v2-qr-wrap">
+        {/* MOCK: substituir pelo QR real */}
+        <div className="account-v2-qr" aria-hidden="true">
+          {MOCK_QR_PATTERN.map((row, rowIndex) => [...row].map((cell, cellIndex) => (
+            <span className={cell === "1" ? "is-filled" : ""} key={`${rowIndex}-${cellIndex}`} />
+          )))}
+        </div>
+        <p className="account-v2-eyebrow">QR ilustrativo · não escaneável</p>
+      </div>
     </div>
   );
 }
