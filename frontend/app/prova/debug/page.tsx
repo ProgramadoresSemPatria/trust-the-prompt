@@ -15,20 +15,46 @@ type Task = {
   topic?: string;
   language: string;
   filename: string;
-  symptom: string;
   code: string;
-  clientRequest?: string;
-  context?: string;
-  constraints?: string[];
-  ask?: string;
-  signature?: string;
-  returns?: string;
-  example?: string;
-  expect?: string;
-  rules?: string[];
+  client?: { pedido_do_cliente?: string; contexto_do_sistema?: string };
+  examples?: { input: string; output: string; reasoning: string }[];
+  edge_cases?: { situacao: string; input: string; output: string }[];
 };
 
 const TRY_LIMIT = 3;
+const DEBUG_LOAD_ATTEMPTS = 5;
+const DEBUG_LOAD_DELAY_MS = 3000;
+
+function sleep(ms: number) {
+  return new Promise((resolve) => window.setTimeout(resolve, ms));
+}
+
+function debugLoadRetryable(error: string) {
+  return /indisponível|tente novamente|não foi possível|serviço de ia/i.test(error);
+}
+
+async function loadDebugWithRetry(
+  quizId: string,
+  onRetry: (attempt: number) => void,
+) {
+  let last: { error?: string; tasks?: Task[] } = { error: "Não foi possível abrir o debug." };
+  for (let attempt = 0; attempt < DEBUG_LOAD_ATTEMPTS; attempt += 1) {
+    const payload = await loadDebug(quizId);
+    if (Array.isArray(payload?.tasks) && payload.tasks.length > 0) {
+      return payload;
+    }
+    last = payload || last;
+    const message = typeof payload?.error === "string" ? payload.error : "";
+    if (message && !debugLoadRetryable(message)) {
+      return payload;
+    }
+    if (attempt < DEBUG_LOAD_ATTEMPTS - 1) {
+      onRetry(attempt + 1);
+      await sleep(DEBUG_LOAD_DELAY_MS);
+    }
+  }
+  return last;
+}
 
 function formatRunMs(ms: number) {
   const value = Math.max(0, Math.round(ms));
@@ -55,6 +81,7 @@ function DebugScreen() {
   const [card, setCard] = useState<{ ok: boolean; ms: number; output: string; exhausted?: boolean; passedTests?: number; totalTests?: number } | null>(null);
   const [tries, setTries] = useState<Record<string, number>>({});
   const [skipped, setSkipped] = useState<string[]>([]);
+  const [generatingNote, setGeneratingNote] = useState("");
   const started = useRef(Date.now());
 
   useEffect(() => {
@@ -98,8 +125,16 @@ function DebugScreen() {
       setTries(savedTries);
       setSkipped(Array.isArray(state.debugSkipped) ? state.debugSkipped.map(String) : []);
       try {
-        const payload = await loadDebug(quizId);
+        setGeneratingNote("Gerando seus códigos. Espere um pouco.");
+        const payload = await loadDebugWithRetry(quizId, (attempt) => {
+          if (!cancel) {
+            setGeneratingNote(
+              `O provedor de IA falhou na geração. Tentando de novo (${attempt + 1}/${DEBUG_LOAD_ATTEMPTS})…`,
+            );
+          }
+        });
         if (cancel) return;
+        setGeneratingNote("");
         if (payload?.error) {
           setStatus(payload.error);
           setBusy(false);
@@ -266,7 +301,7 @@ function DebugScreen() {
         title="Como vão ser os códigos."
         lead=""
         points={[
-          "Cinco códigos, nas linguagens que você escolheu. Um por vez.",
+          "Dois códigos, nas linguagens que você escolheu. Um por vez.",
           "O erro não é de sintaxe. O programa roda e o resultado mente.",
           "À esquerda está o problema, na linguagem que você escolheu. À direita, o código e o aviso das 3 execuções.",
           "Três testes ocultos chamam a função. Print da resposta não passa.",
@@ -277,10 +312,10 @@ function DebugScreen() {
         accepted={accepted}
         pending={waiting}
         error={waiting && !busy ? status : ""}
-        loadingText="Gerando seus códigos. Espere um pouco."
+        loadingText={generatingNote || "Gerando seus códigos. Espere um pouco."}
         onAgree={() => setAccepted(true)}
       >
-        <WaitTicTacToe />
+        {busy && accepted ? <WaitTicTacToe /> : null}
       </PhaseGate>
     );
   }
@@ -305,56 +340,49 @@ function DebugScreen() {
           <div className="debug-board">
             <aside className="debug-brief">
               <p className="debug-file">{task.topic ? `${task.topic} · ` : ""}{task.language} · {step + 1} / {tasks.length}</p>
-              <h2>{task.filename.replace(/\.[^.]+$/, "").replaceAll("_", " ")}</h2>
-              {task.clientRequest ? (
+              <h2>Desafio de depuração</h2>
+              {task.client?.pedido_do_cliente ? (
                 <section className="debug-customer" aria-label="Pedido do cliente">
                   <p className="debug-customer-label">Pedido do cliente</p>
-                  <p>{task.clientRequest}</p>
+                  <p>{task.client.pedido_do_cliente}</p>
                 </section>
               ) : null}
-              {task.context ? (
+              {task.client?.contexto_do_sistema ? (
                 <section className="debug-customer-context">
                   <p className="debug-customer-label">Contexto do sistema</p>
-                  <p>{task.context}</p>
+                  <p>{task.client.contexto_do_sistema}</p>
                 </section>
               ) : null}
-              <p className="debug-ask">{task.ask}</p>
-              {task.returns ? <p className="debug-returns">{task.returns}</p> : null}
-              {task.signature ? <pre className="debug-sig">{task.signature}</pre> : null}
-              {task.example ? (
-                <div className="debug-example">
-                  <p>Exemplo</p>
-                  <label>
-                    Entrada
-                    <code>{task.example.split(/→|->/)[0]?.trim()}</code>
-                  </label>
-                  <label>
-                    Saída
-                    <code>{task.example.split(/→|->/).slice(1).join("→").trim() || task.example}</code>
-                  </label>
-                </div>
-              ) : null}
-              {(task.rules || []).length > 0 && (
-                <ul className="debug-rules">
-                  {(task.rules ?? []).map((rule) => (
-                    <li key={rule}>{rule}</li>
+              {!!task.examples?.length && (
+                <section className="debug-case-list" aria-label="Exemplos">
+                  <p className="debug-customer-label">Exemplos</p>
+                  {task.examples.map((example, index) => (
+                    <article className="debug-case" key={`${index}-${example.input}`}>
+                      <p><strong>Entrada:</strong> <code>{example.input}</code></p>
+                      <p><strong>Resultado esperado:</strong> <code>{example.output}</code></p>
+                      <p>{example.reasoning}</p>
+                    </article>
                   ))}
-                </ul>
+                </section>
               )}
-              {(task.constraints || []).length > 0 && (
-                <div className="debug-constraints">
-                  <p>Restrições do cenário</p>
-                  <ul>
-                    {task.constraints?.map((constraint, index) => <li key={`${index}-${constraint}`}>{constraint}</li>)}
-                  </ul>
-                </div>
+              {!!task.edge_cases?.length && (
+                <section className="debug-case-list" aria-label="Casos de borda">
+                  <p className="debug-customer-label">Casos de borda</p>
+                  {task.edge_cases.map((edge, index) => (
+                    <article className="debug-case" key={`${index}-${edge.situacao}`}>
+                      <p><strong>{edge.situacao}</strong></p>
+                      <p><strong>Entrada:</strong> <code>{edge.input}</code></p>
+                      <p><strong>Resultado esperado:</strong> <code>{edge.output}</code></p>
+                    </article>
+                  ))}
+                </section>
               )}
               <p className="debug-note">3 testes ocultos chamam a função. Print da resposta não passa.</p>
             </aside>
             <section className="debug-stage">
               <div className="debug-ide">
                 <div className="ide-bar">
-                  <span>{task.filename}</span>
+                  <span>Código do desafio</span>
                   <b>{task.language}</b>
                 </div>
                 <div className="debug-editor">
