@@ -6,8 +6,8 @@ import { tracks } from "@/components/home/content";
 export const metadata: Metadata = { title: "Trilhas" };
 
 const shared = [
-  { n: "01", t: "15 conceitos", d: "Uma escolha em cada. A pergunta sai da trilha, não de um banco genérico." },
-  { n: "02", t: "5 códigos", d: "Você escolhe até cinco linguagens. O debug reparte os códigos entre elas." },
+  { n: "01", t: "10 conceitos", d: "Uma escolha em cada. A pergunta sai da trilha, não de um banco genérico." },
+  { n: "02", t: "2 códigos", d: "Você escolhe até cinco linguagens. O debug reparte dois códigos entre elas." },
   { n: "03", t: "Laboratório", d: "Um cenário para montar. A ajuda tem teto de uso e para quando o limite chega." },
   { n: "04", t: "Defesa", d: "A prova lê o que você escreveu e pede o porquê daquela função, não de um tema solto." },
 ];
