@@ -3202,6 +3202,49 @@ def _defense_confidence(sessions: dict, quiz_id: str, picks: list) -> dict:
     return {"level": level, "reasons": reasons}
 
 
+def _quiz_review_payload(sessions: dict, quiz_id: str) -> dict:
+    questions = [item for item in (sessions.get(quiz_id) or []) if isinstance(item, dict)]
+    if not questions:
+        return {}
+    state = sessions.get(quiz_id + ":state") or {}
+    picked_by_id: dict[str, str] = {}
+    for item in state.get("answers") or []:
+        if isinstance(item, dict) and item.get("id") is not None:
+            picked_by_id[str(item.get("id"))] = str(item.get("choice") if item.get("choice") is not None else "")
+    review: list[dict] = []
+    for item in questions:
+        qid = str(item.get("id") or "")
+        picked_raw = picked_by_id.get(qid, "")
+        picked = int(picked_raw) if picked_raw.isdigit() else None
+        correct = int(item.get("correct", -1))
+        choices = [str(choice) for choice in (item.get("choices") or []) if choice is not None]
+        review.append(
+            {
+                "id": qid,
+                "characteristic": str(item.get("characteristic") or ""),
+                "question": str(item.get("question") or ""),
+                "choices": choices,
+                "picked": picked,
+                "correct": correct,
+                "isCorrect": picked == correct if picked is not None and 0 <= correct < len(choices) else False,
+            }
+        )
+    return {
+        "quizReview": review,
+        "quizSummary": {
+            "correct": int(state.get("correct") if state.get("correct") is not None else sum(1 for row in review if row["isCorrect"])),
+            "total": int(state.get("total") or len(review) or QUIZ_QUESTION_COUNT),
+        },
+    }
+
+
+def _score_with_quiz_review(score: dict, sessions: dict, quiz_id: str) -> dict:
+    extra = _quiz_review_payload(sessions, quiz_id)
+    if not extra:
+        return score
+    return {**score, **extra}
+
+
 def _score_in_pt(score: dict) -> dict:
     if not isinstance(score, dict):
         return score
@@ -3274,7 +3317,7 @@ def run_score(body: dict) -> dict:
         if json.dumps(cleaned, sort_keys=True, ensure_ascii=False) != json.dumps(stored, sort_keys=True, ensure_ascii=False):
             sessions[quiz_id + ":score"] = cleaned
             save_sessions(sessions, quiz_id)
-        return cleaned
+        return _score_with_quiz_review(cleaned, sessions, quiz_id)
     if not body.get("generate"):
         return {"error": "A nota ainda não foi fechada."}
     if not _rate_ok(f"score:{quiz_id}", 3, 120):
@@ -3305,7 +3348,8 @@ def run_score(body: dict) -> dict:
             "score": score,
         },
     )
-    return score
+    localized = _score_in_pt(score)
+    return _score_with_quiz_review(localized, sessions, quiz_id)
 
 
 def run_defense(body: dict) -> dict:
