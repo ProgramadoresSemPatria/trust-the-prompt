@@ -20,6 +20,7 @@ class ExamRef(BaseModel):
 
 class DraftBody(ExamRef):
     kind: str = "quiz"
+    phase: str = ""
     answers: list[dict] | None = None
     drafts: dict | None = None
     files: list[dict] | None = None

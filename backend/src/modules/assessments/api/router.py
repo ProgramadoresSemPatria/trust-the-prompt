@@ -42,7 +42,9 @@ from src.modules.assessments.engine import (
     run_draft,
     run_fixes,
     run_generation,
+    run_phase_enter,
     run_grade,
+    EARLY_PREFETCH_ENABLED,
     run_prefetch,
     run_post_defense_scoring,
     schedule_stage_pipeline,
@@ -126,7 +128,13 @@ def _load_attempt(db: Session, quiz_id: str, user: User) -> Assessment:
 
 
 def _body(payload, user: User, row: Assessment) -> dict:
-    data = with_user(payload.model_dump(), user.id)
+    if hasattr(payload, "model_dump"):
+        raw = payload.model_dump()
+    elif isinstance(payload, dict):
+        raw = dict(payload)
+    else:
+        raw = {}
+    data = with_user(raw, user.id)
     data["quizId"] = row.quiz_id
     data["token"] = row.exam_token or data.get("token") or ""
     return data
@@ -256,7 +264,8 @@ def start_assessment(
     body = with_user(payload.model_dump(), user.id)
     result = _call_engine(run_quiz, body)
     questions = result.get("questions") if isinstance(result, dict) else None
-    if not isinstance(questions, list) or len(questions) != QUIZ_QUESTION_COUNT:
+    streaming = isinstance(result, dict) and result.get("status") == "generating"
+    if not streaming and (not isinstance(questions, list) or len(questions) != QUIZ_QUESTION_COUNT):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"A prova não montou as {QUIZ_QUESTION_COUNT} perguntas. Tente de novo.",
@@ -281,14 +290,38 @@ def start_assessment(
     db.add(row)
     db.commit()
     _remember(db, row)
-    background_tasks.add_task(run_prefetch, str(result["quizId"]))
     return result
 
 
+@router.post("/phase-enter")
+def phase_enter(payload: DraftBody, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    row = _load_attempt(db, payload.quizId, user)
+    phase = str(payload.phase or payload.kind or "quiz")
+    return _call_engine(
+        run_phase_enter,
+        _body({"quizId": row.quiz_id, "phase": phase}, user, row),
+    )
+
+
 @router.get("/generation")
-def generation_status(quizId: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def generation_status(
+    quizId: str,
+    phase: str = "",
+    after: int = -1,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     row = _load_attempt(db, quizId, user)
-    return _call_engine(run_generation, {"quizId": row.quiz_id, "token": row.exam_token, "userId": str(user.id)})
+    return _call_engine(
+        run_generation,
+        {
+            "quizId": row.quiz_id,
+            "token": row.exam_token,
+            "userId": str(user.id),
+            "phase": phase,
+            "after": after,
+        },
+    )
 
 
 @router.get("/current")
@@ -346,7 +379,11 @@ def grade(
 
 
 @router.post("/debug")
-def debug(payload: ExamRef, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def debug(
+    payload: ExamRef,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     started = time.perf_counter()
     row = _load_attempt(db, payload.quizId, user)
     engine_started = time.perf_counter()
@@ -356,7 +393,8 @@ def debug(payload: ExamRef, user: User = Depends(get_current_user), db: Session 
         result = _call_engine(run_debug, _body(payload, user, row))
         engine_ms = int((time.perf_counter() - engine_started) * 1000)
         persist_started = time.perf_counter()
-        _remember(db, row)
+        if not (isinstance(result, dict) and result.get("status") == "generating"):
+            _remember(db, row)
         persist_ms = int((time.perf_counter() - persist_started) * 1000)
         return result
     finally:

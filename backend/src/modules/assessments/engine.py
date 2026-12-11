@@ -8,6 +8,7 @@ if str(ASSESSMENT_ROOT) not in sys.path:
     sys.path.insert(0, str(ASSESSMENT_ROOT))
 
 from main import (  # noqa: E402
+    EARLY_PREFETCH_ENABLED,
     QUIZ_QUESTION_COUNT,
     abandon_exam,
     load_sessions,
@@ -28,6 +29,7 @@ from main import (  # noqa: E402
     run_terminal,
     schedule_consolidation_pipeline,
     run_post_defense_scoring,
+    run_phase_enter,
     schedule_stage_pipeline,
 )
 from runner import run_code, run_files  # noqa: E402

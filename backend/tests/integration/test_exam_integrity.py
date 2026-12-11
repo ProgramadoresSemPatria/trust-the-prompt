@@ -116,7 +116,7 @@ def test_defense_confidence_is_explained_and_separate_from_competency() -> None:
             "lab_total": 3,
         }
     }
-    picks = [{"id": str(index), "text": "Expliquei a decisão e como a solução lida com este caso concreto."} for index in range(1, 9)]
+    picks = [{"id": str(index), "text": "Expliquei a decisão e como a solução lida com este caso concreto."} for index in range(1, DEFENSE_COUNT + 1)]
     confidence = _defense_confidence(sessions, quiz, picks)
     assert confidence["level"] == "consistente"
     assert any("3 testes" in reason for reason in confidence["reasons"])
@@ -135,10 +135,10 @@ def test_defense_finishes_after_eight_answers_and_rejects_a_ninth(tmp_path: Path
     monkeypatch.setattr(attempt_db, "DB", tmp_path / "defense-eight.db")
     monkeypatch.setattr(assessment_engine, "save_defense", lambda *_args, **_kwargs: None)
     quiz = "defenseeight001"
-    questions = [{"id": str(index), "kind": "text", "ask": f"Pergunta {index}"} for index in range(1, 9)]
+    questions = [{"id": str(index), "kind": "text", "ask": f"Pergunta {index}"} for index in range(1, DEFENSE_COUNT + 1)]
     old_answers = [
         {"id": str(index), "text": f"Resposta detalhada para a pergunta {index}."}
-        for index in range(1, 9)
+        for index in range(1, DEFENSE_COUNT + 1)
     ] + [
         {"id": "f1", "text": "Resposta antiga ao follow-up um."},
         {"id": "f2", "text": "Resposta antiga ao follow-up dois."},
@@ -158,7 +158,7 @@ def test_defense_finishes_after_eight_answers_and_rejects_a_ninth(tmp_path: Path
     finished = run_defense({"quizId": quiz, "token": "secret", "userId": "user-1", "stage": "base", "picks": old_answers})
     assert finished == {"saved": True}
     saved = attempt_db.load_session_map()[f"{quiz}:defense"]
-    assert len(saved) == 8
+    assert len(saved) == DEFENSE_COUNT
     assert all(not item["id"].startswith("f") for item in saved)
 
     extra = run_defense({
@@ -166,23 +166,23 @@ def test_defense_finishes_after_eight_answers_and_rejects_a_ninth(tmp_path: Path
         "token": "secret",
         "userId": "user-1",
         "stage": "complete",
-        "picks": old_answers[:8] + [{"id": "9", "text": "Resposta extra"}],
+        "picks": old_answers[:DEFENSE_COUNT] + [{"id": str(DEFENSE_COUNT + 1), "text": "Resposta extra"}],
     })
-    assert "somente as 8 perguntas" in extra["error"]
+    assert f"somente as {DEFENSE_COUNT} perguntas" in extra["error"]
 
 
 def test_legacy_defense_view_hides_followups_and_extra_answers() -> None:
     brief = {
-        "defense": [{"id": str(index), "ask": f"Pergunta {index}"} for index in range(1, 9)],
+        "defense": [{"id": str(index), "ask": f"Pergunta {index}"} for index in range(1, DEFENSE_COUNT + 1)],
         "defense_followups": [{"id": "f1", "ask": "antiga 1"}, {"id": "f2", "ask": "antiga 2"}],
         "defense_picks": [
-            *[{"id": str(index), "text": "Resposta"} for index in range(1, 9)],
+            *[{"id": str(index), "text": "Resposta"} for index in range(1, DEFENSE_COUNT + 1)],
             {"id": "f1", "text": "Extra"},
         ],
     }
     view = _project_view(brief, {})
-    assert len(view["defense"]) == 8
-    assert len(view["defensePicks"]) == 8
+    assert len(view["defense"]) == DEFENSE_COUNT
+    assert len(view["defensePicks"]) == DEFENSE_COUNT
 
 
 def _generated_defense_batch() -> tuple[list[dict], list[dict], str, str]:
@@ -192,7 +192,7 @@ def _generated_defense_batch() -> tuple[list[dict], list[dict], str, str]:
     ]
     debug_snippet = "def depurar_item(item):\n    return item"
     lab_snippet = "def montar_pedido(item):\n    return item"
-    sources = ["Quiz", "Quiz", "Debug", "Debug", "Laboratório", "Laboratório", "Laboratório", "Laboratório"]
+    sources = ["Quiz", "Quiz", "Debug", "Debug", "Laboratório", "Laboratório"]
     questions = []
     for index, source in enumerate(sources):
         if source == "Quiz":
@@ -230,8 +230,8 @@ def test_defense_validation_checks_literal_snippets_source_counts_and_kind_diver
 
     too_few_kinds = [dict(item) for item in questions]
     for index, item in enumerate(too_few_kinds):
-        item["kind"] = assessment_engine.DEFENSE_KINDS[index % 3]
-    assert any("quatro tipos" in ";".join(errors) for errors in assessment_engine._validate_defense(too_few_kinds, dossier, quiz_questions).values())
+        item["kind"] = assessment_engine.DEFENSE_KINDS[index % 2]
+    assert any("três tipos" in ";".join(errors) for errors in assessment_engine._validate_defense(too_few_kinds, dossier, quiz_questions).values())
 
 
 def test_defense_regenerates_only_invalid_slot_and_keeps_rubric_private(monkeypatch) -> None:
@@ -271,7 +271,7 @@ def test_defense_regenerates_only_invalid_slot_and_keeps_rubric_private(monkeypa
     assert all("expect" not in item and item["kind"] == "text" for item in view["defense"])
 
 
-def test_defense_fallback_keeps_eight_questions_when_generation_fails(monkeypatch) -> None:
+def test_defense_fallback_keeps_six_questions_when_generation_fails(monkeypatch) -> None:
     quiz = "defensefallback1"
     _generated, quiz_questions, dossier, debug_snippet = _generated_defense_batch()
     files = [{"name": "pedido.py", "code": "def montar_pedido(item):\n    return item"}]
@@ -290,9 +290,9 @@ def test_defense_fallback_keeps_eight_questions_when_generation_fails(monkeypatc
 
     monkeypatch.setattr(assessment_engine, "ask_json", fail_generation)
     questions, _tokens = assessment_engine._defense_questions(sessions, quiz, {"label": "Backend"}, files)
-    assert len(questions) == 8
+    assert len(questions) == DEFENSE_COUNT
     assert [item["source"] for item in questions] == assessment_engine._defense_slots()
-    assert len({item["kind"] for item in questions}) >= 4
+    assert len({item["kind"] for item in questions}) >= 3
     assert all(item["expect"] and item["ask"] for item in questions)
     assert all(item["snippet"] in dossier for item in questions if item["source"] != "Quiz")
 
@@ -302,7 +302,7 @@ def test_score_prompt_uses_defense_kind_and_expect_as_internal_rubric(monkeypatc
     sessions = {
         f"{quiz}:meta": {"label": "Backend"},
         f"{quiz}:project-brief": {
-            "defense": [{"id": str(index), "source": "Debug", "file": "Debug", "kind": "decisao", "expect": "Justifica a condição pelo contrato."} for index in range(1, 9)],
+            "defense": [{"id": str(index), "source": "Debug", "file": "Debug", "kind": "decisao", "expect": "Justifica a condição pelo contrato."} for index in range(1, DEFENSE_COUNT + 1)],
         },
         f"{quiz}:defense": [{"id": "1", "text": "A condição protege o contrato de entrada."}],
     }
@@ -377,7 +377,7 @@ def test_evaluate_includes_justificativa_notas(monkeypatch) -> None:
             "files": [{"name": "app.py", "code": "def run():\n    return 1\n"}],
             "lab_passed": 2,
             "lab_total": 3,
-            "defense": [{"id": str(index), "source": "Debug", "file": "Debug", "kind": "decisao", "expect": "Rubrica."} for index in range(1, 9)],
+            "defense": [{"id": str(index), "source": "Debug", "file": "Debug", "kind": "decisao", "expect": "Rubrica."} for index in range(1, DEFENSE_COUNT + 1)],
         },
         f"{quiz}:defense": [{"id": "1", "text": "A condição protege o contrato porque valida o tipo antes de usar o valor."}],
     }
@@ -460,6 +460,9 @@ def test_quiz_rejects_choice_text_inside_question_and_repairs_only_that_slot(mon
     monkeypatch.setattr(assessment_engine, "load_sessions", lambda: {})
     monkeypatch.setattr(assessment_engine, "save_sessions", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(assessment_engine, "_issue_token", lambda: "quiz-token")
+    import items_ensure
+
+    monkeypatch.setattr(items_ensure, "USE_QUIZ_STREAMING", False)
 
     result = assessment_engine.run_quiz({"area": area, "languages": ["Python"], "userId": "quiz-test"})
 
@@ -1144,6 +1147,10 @@ def test_run_prefetch_generates_debug_and_lab_without_grade(monkeypatch, tmp_pat
 
     monkeypatch.setattr(assessment_engine, "_build_debug", fake_debug)
     monkeypatch.setattr(assessment_engine, "_build_lab_project", fake_lab)
+    import items_ensure
+
+    monkeypatch.setattr(items_ensure, "ensure_debug_items", lambda *_args, **_kwargs: False)
+    monkeypatch.setattr(items_ensure, "ensure_lab_brief_items", lambda *_args, **_kwargs: False)
     attempt_db.save_session_map(
         {
             f"{quiz}:meta": {"token": "secret", "userId": "user-1", "area": "ai-engineer", "languages": ["Python"]},
@@ -1175,6 +1182,10 @@ def test_run_prefetch_is_idempotent(monkeypatch, tmp_path: Path) -> None:
         return debug_tasks, 0
 
     monkeypatch.setattr(assessment_engine, "_build_debug", fake_debug)
+    import items_ensure
+
+    monkeypatch.setattr(items_ensure, "ensure_debug_items", lambda *_args, **_kwargs: False)
+    monkeypatch.setattr(items_ensure, "ensure_lab_brief_items", lambda *_args, **_kwargs: False)
     monkeypatch.setattr(
         assessment_engine,
         "_build_lab_project",
@@ -1304,9 +1315,9 @@ def test_run_generation_status_endpoint_payload(tmp_path: Path, monkeypatch) -> 
     assert "pipeline" in payload["generation"]
 
 
-def test_defense_distribution_is_2_2_4() -> None:
-    assert DEFENSE_COUNT == 8
-    assert DEFENSE_SOURCE_COUNTS == {"Quiz": 4, "Debug": 2, "Laboratório": 2}
+def test_defense_distribution_is_2_2_2() -> None:
+    assert DEFENSE_COUNT == 6
+    assert DEFENSE_SOURCE_COUNTS == {"Quiz": 2, "Debug": 2, "Laboratório": 2}
 
 
 def test_schedule_stage_pipeline_quiz_jobs_ready(monkeypatch, tmp_path: Path) -> None:
@@ -1407,6 +1418,9 @@ def test_run_score_pipeline_uses_consolidate_once(monkeypatch, tmp_path: Path) -
         }
 
     monkeypatch.setattr(assessment_engine, "_consolidate_final", fake_consolidate)
+    import items_ensure
+
+    monkeypatch.setattr(items_ensure, "USE_ASSESSMENT_ITEMS", False)
     monkeypatch.setattr(
         assessment_engine,
         "_evaluate_stage",
@@ -1439,13 +1453,13 @@ def test_run_score_pipeline_uses_consolidate_once(monkeypatch, tmp_path: Path) -
             },
             f"{quiz}:defense-eval": {
                 str(index): {"nota": 55, "feedback": "ok", "answer": "resposta longa " * 5}
-                for index in range(1, 9)
+                for index in range(1, DEFENSE_COUNT + 1)
             },
             f"{quiz}:project-brief": {
-                "defense": [{"id": str(index), "source": "Quiz", "ask": "q", "expect": "e", "kind": "decisao", "options": []} for index in range(1, 9)],
+                "defense": [{"id": str(index), "source": "Quiz", "ask": "q", "expect": "e", "kind": "decisao", "options": []} for index in range(1, DEFENSE_COUNT + 1)],
                 "files": [{"name": "main.py", "code": "x = 1"}],
             },
-            f"{quiz}:defense": [{"id": str(index), "text": "resposta longa " * 5} for index in range(1, 9)],
+            f"{quiz}:defense": [{"id": str(index), "text": "resposta longa " * 5} for index in range(1, DEFENSE_COUNT + 1)],
             f"{quiz}:state": {"correct": 4, "total": 10},
             f"{quiz}:debug": [{"id": "1"} for _ in range(5)],
             f"{quiz}:debug-passed": {"1": "hash"},
@@ -1501,6 +1515,9 @@ def test_pipeline_idempotency_and_partial_slots_view(monkeypatch, tmp_path: Path
 
     monkeypatch.setattr(assessment_engine, "_defense_questions_for_stage", fake_defense_stage)
     monkeypatch.setattr(assessment_engine, "_evaluate_stage", fake_eval_stage)
+    import items_ensure
+
+    monkeypatch.setattr(items_ensure, "USE_ASSESSMENT_ITEMS", False)
     attempt_db.save_session_map(
         {
             f"{quiz}:meta": {"token": "secret", "userId": "user-1", "area": "fullstack"},
@@ -1516,7 +1533,7 @@ def test_pipeline_idempotency_and_partial_slots_view(monkeypatch, tmp_path: Path
     assert eval_calls["quiz"] == 1
 
     sessions = attempt_db.load_session_map()
-    assert len(sessions[f"{quiz}:project-brief"]["defense_slots"]) == 8
+    assert len(sessions[f"{quiz}:project-brief"]["defense_slots"]) == DEFENSE_COUNT
     view = _project_view(sessions[f"{quiz}:project-brief"], sessions[f"{quiz}:meta"], sessions=sessions, quiz_id=quiz)
     assert len(view["defense"]) == 2
     assert view["defenseStatus"] == {"quiz": "ready", "debug": "pending", "lab": "pending", "ready": False}
@@ -1548,12 +1565,12 @@ def test_defense_questions_for_stage_repairs_non_zero_slot_and_avoids_prior(monk
             "ask": f"Como calcular_total trata entrada no caso {idx}?",
             "expect": "Explica soma dos itens.",
         }
-        for idx in range(4)
+        for idx in range(2)
     ]
     # Invalida especificamente o slot global 6 (índice local 2 dentro do lote do lab)
     broken = [dict(item) for item in valid_lab]
-    broken[2]["snippet"] = "def trecho_inexistente(): pass"
-    repaired_slot = dict(valid_lab[2], ask="Por que calcular_total usa sum neste ponto?")
+    broken[1]["snippet"] = "def trecho_inexistente(): pass"
+    repaired_slot = dict(valid_lab[1], ask="Por que calcular_total usa sum neste ponto?")
 
     calls = []
     responses = iter([{"questions": broken}, {"questions": [repaired_slot]}])
@@ -1568,15 +1585,15 @@ def test_defense_questions_for_stage_repairs_non_zero_slot_and_avoids_prior(monk
         [{"name": "pedido.py", "code": lab_snippet}],
         stage="Laboratório",
         slot_offset=4,
-        count=4,
+        count=2,
         prior_asks=["Pergunta anterior do quiz"],
     )
     assert tokens == 30
-    assert len(stored) == 4
-    assert [item["id"] for item in stored] == ["5", "6", "7", "8"]
+    assert len(stored) == 2
+    assert [item["id"] for item in stored] == ["5", "6"]
     assert "Pergunta anterior do quiz" in calls[0]
     assert stored[0]["ask"] == valid_lab[0]["ask"]
-    assert stored[2]["ask"] == repaired_slot["ask"]
+    assert stored[1]["ask"] == repaired_slot["ask"]
 
 
 def test_evaluate_stage_passes_stage_evidence_and_snaps_scores(monkeypatch) -> None:
@@ -1625,6 +1642,7 @@ def test_evaluate_stage_passes_stage_evidence_and_snaps_scores(monkeypatch) -> N
 def test_run_defense_draft_and_complete_evaluate_incrementally(monkeypatch, tmp_path: Path) -> None:
     import attempt_db
     import time
+    from stage_pipeline import ensure_defense_answers_evaluated
 
     monkeypatch.setattr(attempt_db, "DB", tmp_path / "defense-eval.db")
     quiz = "defenseinc01"
@@ -1637,7 +1655,7 @@ def test_run_defense_draft_and_complete_evaluate_incrementally(monkeypatch, tmp_
     monkeypatch.setattr(assessment_engine, "_evaluate_defense_answer", fake_eval_answer)
     questions = [
         {"id": str(i), "source": "Quiz", "kind": "decisao", "ask": f"P{i}", "expect": "E", "options": []}
-        for i in range(1, 9)
+        for i in range(1, DEFENSE_COUNT + 1)
     ]
     attempt_db.save_session_map(
         {
@@ -1659,13 +1677,14 @@ def test_run_defense_draft_and_complete_evaluate_incrementally(monkeypatch, tmp_
     p2 = {"id": "2", "text": "Explico a segunda escolha com detalhes."}
     run_defense({"quizId": quiz, "token": "secret", "userId": "user-1", "stage": "draft", "picks": [p1, p2]})
 
-    all_picks = [p1, p2] + [{"id": str(i), "text": f"Resposta completa para pergunta {i}."} for i in range(3, 9)]
+    all_picks = [p1, p2] + [{"id": str(i), "text": f"Resposta completa para pergunta {i}."} for i in range(3, DEFENSE_COUNT + 1)]
     done = run_defense({"quizId": quiz, "token": "secret", "userId": "user-1", "stage": "complete", "picks": all_picks})
     assert done == {"saved": True}
 
+    ensure_defense_answers_evaluated(quiz, wait_seconds=5)
     sessions = attempt_db.load_session_map()
     defense_eval = sessions[f"{quiz}:defense-eval"]
-    assert set(defense_eval.keys()) == {str(i) for i in range(1, 9)}
+    assert set(defense_eval.keys()) == {str(i) for i in range(1, DEFENSE_COUNT + 1)}
     assert eval_calls.count("1") == 1
     assert sessions[f"{quiz}:stage-eval"]["defesa"]["nota"] == 80
     assert sessions[f"{quiz}:stage-eval"]["defesa"]["partial"] is False
