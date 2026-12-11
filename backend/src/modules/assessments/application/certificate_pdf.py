@@ -171,16 +171,27 @@ def render_certificate_pdf(
         if isinstance(item, dict) and item.get("name")
     ]
     if top_areas:
-        pdf.set_xy(24, 126)
-        pdf.set_font("Helvetica", "", 8.5)
+        pdf.set_draw_color(0, 112, 53)
+        pdf.set_line_width(0.8)
+        pdf.line(24, 126, 24, 141)
+        pdf.set_xy(28, 125)
+        pdf.set_font("Helvetica", "", 7.8)
         pdf.set_text_color(42, 50, 43)
-        pdf.multi_cell(meta_w, 4.6, _safe("Competências avaliadas: " + "  |  ".join(top_areas)))
+        pdf.multi_cell(
+            meta_w - 4,
+            4,
+            _safe("Competências avaliadas, com notas estimadas de 0 a 100 com base nas evidências observadas nesta avaliação:"),
+        )
+        pdf.set_xy(28, 133)
+        pdf.set_font("Helvetica", "", 7.8)
+        pdf.set_text_color(20, 27, 23)
+        pdf.multi_cell(meta_w - 4, 4, _safe("  |  ".join(top_areas)))
 
     # Prova criptográfica preservada em um rodapé compacto
-    proof_y = 145
+    proof_y = 149
     pdf.set_fill_color(230, 223, 208)
     pdf.set_draw_color(205, 197, 174)
-    pdf.rect(24, proof_y, meta_w, 41, style="DF")
+    pdf.rect(24, proof_y, meta_w, 39, style="DF")
     pdf.set_xy(28, proof_y + 3)
     pdf.set_font("Courier", "B", 6.5)
     pdf.set_text_color(20, 27, 23)
