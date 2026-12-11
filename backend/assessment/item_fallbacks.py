@@ -125,31 +125,91 @@ def lab_fallback_brief(quiz_id: str, _slot: int = 0) -> dict:
     }
 
 
-def debug_fallback_task(slot: int, language: str = "python") -> dict:
-    lang = language or "python"
-    return {
-        "id": f"d{slot + 1}",
-        "language": lang,
-        "filename": f"desafio_{slot + 1}.{ 'py' if lang == 'python' else 'txt'}",
-        "topic": "depuração lógica",
-        "client": {
-            "pedido_do_cliente": "O cliente precisa que a função devolva o dobro do valor recebido em todos os casos válidos.",
-            "contexto_do_sistema": "Função usada no checkout para calcular quantidade final após ajuste promocional.",
+def debug_fallback_task(quiz_id: str, slot: int, language: str = "python") -> dict:
+    """Varia desafios de contingência por avaliação; os slots recebem problemas distintos."""
+    import random
+
+    challenges = [
+        {
+            "topic": "mesclagem de intervalos",
+            "name": "mesclar_intervalos",
+            "request": "Combine intervalos sobrepostos e devolva os intervalos resultantes ordenados pelo início.",
+            "context": "Um calendário consolida janelas de indisponibilidade que podem se sobrepor.",
+            "example": {"input": "[[1, 3], [2, 6], [8, 10]]", "output": "[[1, 6], [8, 10]]", "reasoning": "Os dois primeiros intervalos se sobrepõem e viram um só."},
+            "edge": {"situacao": "nenhum intervalo", "input": "[]", "output": "[]"},
+            "py": "def mesclar_intervalos(intervalos):\n    return sorted(intervalos, key=lambda item: item[0])\n",
+            "js": "function mesclar_intervalos(intervalos) {\n  return [...intervalos].sort((a, b) => a[0] - b[0]);\n}\n",
+            "tests": [
+                {"args": [[[1, 3], [2, 6], [8, 10]]], "expected": [[1, 6], [8, 10]]},
+                {"args": [[[4, 5], [1, 2]]], "expected": [[1, 2], [4, 5]]},
+                {"args": [[[1, 4], [2, 5], [3, 6]]], "expected": [[1, 6]]},
+            ],
         },
-        "examples": [
-            {"input": "2", "output": "4", "reasoning": "2 * 2 = 4"},
-            {"input": "0", "output": "0", "reasoning": "0 * 2 = 0"},
-        ],
-        "edge_cases": [
-            {"situacao": "entrada vazia", "input": "", "output": "0"},
-            {"situacao": "nulo", "input": "None", "output": "0"},
-            {"situacao": "negativo", "input": "-3", "output": "-6"},
-        ],
-        "code": "def dobrar(x):\n    return x\n",
-        "tests": [
-            {"function": "dobrar", "args": [2], "expected": 4},
-            {"function": "dobrar", "args": [0], "expected": 0},
-            {"function": "dobrar", "args": [-3], "expected": -6},
-        ],
-        "function": "dobrar",
+        {
+            "topic": "maior substring sem repetição",
+            "name": "maior_substring_unica",
+            "request": "Encontre o comprimento da maior substring contígua sem caracteres repetidos.",
+            "context": "Um analisador resume o trecho contínuo mais longo de um identificador sem repetição.",
+            "example": {"input": "pwwkew", "output": "3", "reasoning": "A substring sem repetição mais longa tem três caracteres, como wke."},
+            "edge": {"situacao": "texto vazio", "input": "\"\"", "output": "0"},
+            "py": "def maior_substring_unica(texto):\n    return max((texto.count(char) for char in set(texto)), default=0)\n",
+            "js": "function maior_substring_unica(texto) {\n  return Math.max(0, ...[...new Set(texto)].map(char => [...texto].filter(item => item === char).length));\n}\n",
+            "tests": [
+                {"args": ["abcabcbb"], "expected": 3},
+                {"args": ["bbbbb"], "expected": 1},
+                {"args": ["a"], "expected": 1},
+            ],
+        },
+        {
+            "topic": "validação de delimitadores",
+            "name": "sequencia_balanceada",
+            "request": "Verifique se parênteses, colchetes e chaves estão balanceados e corretamente aninhados.",
+            "context": "Um editor valida a estrutura de expressões antes de salvá-las.",
+            "example": {"input": "([{}])", "output": "true", "reasoning": "Cada abertura é fechada na ordem inversa correta."},
+            "edge": {"situacao": "fechamento fora de ordem", "input": "([)]", "output": "false"},
+            "py": "def sequencia_balanceada(texto):\n    abertos = sum(char in '([{' for char in texto)\n    fechados = sum(char in ')]}' for char in texto)\n    return abertos >= fechados\n",
+            "js": "function sequencia_balanceada(texto) {\n  const abertos = [...texto].filter(char => '([{'.includes(char)).length;\n  const fechados = [...texto].filter(char => ')]}'.includes(char)).length;\n  return abertos >= fechados;\n}\n",
+            "tests": [
+                {"args": ["([{}])"], "expected": True},
+                {"args": ["([)]"], "expected": False},
+                {"args": ["((("], "expected": False},
+            ],
+        },
+        {
+            "topic": "menor janela com soma alvo",
+            "name": "menor_janela_soma",
+            "request": "Para uma lista de inteiros positivos, devolva o menor tamanho de trecho contíguo cuja soma seja pelo menos o alvo; devolva zero se não existir.",
+            "context": "Um monitor procura a menor sequência de leituras que acumula o limite definido.",
+            "example": {"input": "([2, 3, 1, 2, 4, 3], 7)", "output": "2", "reasoning": "O trecho [4, 3] alcança o alvo com dois valores."},
+            "edge": {"situacao": "nenhum trecho alcança o alvo", "input": "([1, 1, 1], 5)", "output": "0"},
+            "py": "def menor_janela_soma(valores, alvo):\n    if len(valores) >= 2 and valores[0] + valores[1] >= alvo:\n        return 2\n    return 0\n",
+            "js": "function menor_janela_soma(valores, alvo) {\n  return valores.length >= 2 && valores[0] + valores[1] >= alvo ? 2 : 0;\n}\n",
+            "tests": [
+                {"args": [[2, 3, 1, 2, 4, 3], 7], "expected": 2},
+                {"args": [[1, 4, 4], 4], "expected": 1},
+                {"args": [[1, 1, 1], 5], "expected": 0},
+            ],
+        },
+    ]
+    selected = random.Random(str(quiz_id)).sample(range(len(challenges)), k=2)
+    challenge = challenges[selected[slot % len(selected)]]
+    lang = (language or "python").strip().lower()
+    is_js = lang in {"javascript", "js", "typescript", "ts"}
+    extension = "ts" if lang in {"typescript", "ts"} else "js" if is_js else "py"
+    code = challenge["js"] if is_js else challenge["py"]
+    task = {
+        "id": f"d{slot + 1}",
+        "language": language or "Python",
+        "filename": f"desafio_{slot + 1}.{extension}",
+        "topic": challenge["topic"],
+        "client": {
+            "pedido_do_cliente": challenge["request"],
+            "contexto_do_sistema": challenge["context"],
+        },
+        "examples": [challenge["example"]],
+        "edge_cases": [challenge["edge"]],
+        "code": code,
+        "tests": [{"function": challenge["name"], **test} for test in challenge["tests"]],
+        "function": challenge["name"],
     }
+    return task

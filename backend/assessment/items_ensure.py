@@ -260,7 +260,7 @@ def _apply_debug_items_to_session(quiz_id: str) -> bool:
 
 def _debug_generator(quiz_id: str, slot: int) -> tuple[dict, str]:
     eng = _eng()
-    return eng._build_debug_one_slot(quiz_id, slot), "debug-v1"
+    return eng._build_debug_one_slot(quiz_id, slot), "debug-v2"
 
 
 def _debug_fallback(quiz_id: str, slot: int) -> dict:
@@ -270,7 +270,7 @@ def _debug_fallback(quiz_id: str, slot: int) -> dict:
     state = sessions.get(quiz_id + ":state") or {}
     languages = [str(item) for item in (state.get("languages") or meta.get("languages") or []) if item]
     lang = languages[slot % len(languages)] if languages else "python"
-    task = debug_fallback_task(slot, lang)
+    task = debug_fallback_task(quiz_id, slot, lang)
     task["id"] = f"d{slot + 1}"
     return task
 

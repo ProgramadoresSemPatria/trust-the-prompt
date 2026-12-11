@@ -553,10 +553,12 @@ def _generate_one_slot(
                         pass
             mark_item_ready(quiz_id, phase, slot, content, prompt_version=prompt_version)
             if phase == PHASE_DEBUG:
+                topic = str(content.get("topic") or "") if isinstance(content, dict) else ""
                 logger.info(
-                    "debug_item_cached quiz_id=%s slot=%s used_fallback=0 ms=%s",
+                    "debug_item_cached quiz_id=%s slot=%s topic=%s used_fallback=0 ms=%s",
                     quiz_id,
                     slot + 1,
+                    topic,
                     int((time.perf_counter() - started) * 1000),
                 )
                 print(
@@ -691,10 +693,12 @@ def ensure_items(
                     force=not claimed,
                 )
                 if phase == PHASE_DEBUG:
+                    topic = str(fb.get("topic") or "") if isinstance(fb, dict) else ""
                     logger.info(
-                        "debug_item_cached quiz_id=%s slot=%s used_fallback=1 reason=deadline",
+                        "debug_item_cached quiz_id=%s slot=%s topic=%s used_fallback=1 reason=deadline",
                         quiz_id,
                         slot + 1,
+                        topic,
                     )
                     print(
                         f"[debug-cache] desafio {slot + 1} salvo via fallback por deadline quiz_id={quiz_id}",
@@ -738,10 +742,12 @@ def ensure_items(
                         force=not claimed,
                     )
                     if phase == PHASE_DEBUG:
+                        topic = str(fb.get("topic") or "") if isinstance(fb, dict) else ""
                         logger.info(
-                            "debug_item_cached quiz_id=%s slot=%s used_fallback=1 reason=generation_failed",
+                            "debug_item_cached quiz_id=%s slot=%s topic=%s used_fallback=1 reason=generation_failed",
                             quiz_id,
                             slot + 1,
+                            topic,
                         )
                         print(
                             f"[debug-cache] desafio {slot + 1} salvo via fallback após falha da LLM quiz_id={quiz_id}",

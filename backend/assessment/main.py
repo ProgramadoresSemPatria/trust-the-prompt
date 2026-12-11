@@ -372,13 +372,21 @@ def _ensure_debug_plan(quiz_id: str) -> list[str]:
         if not languages:
             raise RuntimeError("Nenhuma linguagem selecionada")
         existing = meta.get("debug_plan")
-        if (
+        plan_is_valid = (
             isinstance(existing, list)
             and len(existing) == DEBUG_CHALLENGE_COUNT
             and all(language in languages for language in existing)
-        ):
-            return [str(language) for language in existing]
-        plan = _debug_plan(languages)
+        )
+        plan = [str(language) for language in existing] if plan_is_valid else _debug_plan(languages)
+        saved_topics = meta.get("debug_topics")
+        topics_are_valid = (
+            isinstance(saved_topics, list)
+            and len(saved_topics) == DEBUG_CHALLENGE_COUNT
+            and len(set(str(topic) for topic in saved_topics)) == DEBUG_CHALLENGE_COUNT
+            and all(str(topic) in DEBUG_LOGIC_TOPICS for topic in saved_topics)
+        )
+        if not topics_are_valid:
+            meta["debug_topics"] = random.sample(DEBUG_LOGIC_TOPICS, DEBUG_CHALLENGE_COUNT)
         meta["debug_plan"] = plan
         sessions[quiz_id + ":meta"] = meta
         save_sessions(sessions, quiz_id)
@@ -1032,8 +1040,12 @@ def _used_prompts(user_id: str, kind: str) -> str:
                     lines.append(str(item["question"])[:110])
         elif kind == "debug":
             for item in sessions.get(quiz_id + ":debug") or []:
-                if isinstance(item, dict) and item.get("ask"):
-                    lines.append(str(item.get("ask"))[:90])
+                if not isinstance(item, dict):
+                    continue
+                client = item.get("client") if isinstance(item.get("client"), dict) else {}
+                prompt = item.get("client_request") or client.get("pedido_do_cliente") or item.get("ask")
+                if prompt:
+                    lines.append(str(prompt)[:140])
         elif kind == "lab":
             brief = sessions.get(quiz_id + ":project-brief") or {}
             if brief.get("title"):
@@ -1512,6 +1524,29 @@ DEBUG_LOGIC_TOPICS = [
     "listas e dois ponteiros",
     "mapas de frequência",
     "pilhas e sequências",
+    "intervalos e sobreposição",
+    "ordenação e seleção do k-ésimo elemento",
+    "janelas deslizantes em sequências",
+    "validação de palíndromos",
+    "acúmulos e somas prefixadas",
+    "remoção de duplicatas preservando ordem",
+    "mesclagem de sequências ordenadas",
+    "maior sequência contígua",
+    "busca binária em dados ordenados",
+    "análise de frequência em texto",
+    "mesclagem de intervalos sobrepostos",
+    "maior janela sem elementos repetidos",
+    "validação de delimitadores com pilha",
+    "menor janela que atinge uma soma alvo",
+    "elementos mais frequentes com desempate",
+    "soma de intervalos com prefixos",
+    "agrupamento por chave normalizada",
+    "comparação de versões numéricas",
+    "rotação cíclica de uma sequência",
+    "remoção in-place de valores selecionados",
+    "interseção de sequências ordenadas",
+    "compressão de trechos consecutivos",
+    "validação de sequência com estado e ordem",
 ]
 
 
@@ -2467,21 +2502,33 @@ def _build_debug_one_slot(quiz_id: str, slot: int) -> dict:
         and all(str(language) in languages for language in stored_plan)
         else _debug_plan(languages)
     )
-    topics = [
-        DEBUG_LOGIC_TOPICS[(slot + index) % len(DEBUG_LOGIC_TOPICS)]
-        for index in range(DEBUG_CHALLENGE_COUNT)
-    ]
+    stored_topics = meta.get("debug_topics")
+    if (
+        isinstance(stored_topics, list)
+        and len(stored_topics) == DEBUG_CHALLENGE_COUNT
+        and all(str(topic) in DEBUG_LOGIC_TOPICS for topic in stored_topics)
+    ):
+        topics = [str(topic) for topic in stored_topics]
+    else:
+        topics = random.sample(DEBUG_LOGIC_TOPICS, DEBUG_CHALLENGE_COUNT)
+    topic = topics[slot]
     used_prompts = _used_prompts(str(meta.get("userId") or ""), "debug")
     static_prompt = (
         "Crie um exercício curto e claro de lógica de programação, no estilo de problemas introdutórios/intermediários de plataformas "
         "de prática como LeetCode, adequado ao nível pleno. Não copie enunciados, exemplos ou soluções existentes; crie um problema original. "
-        "O exercício deve avaliar uma ideia central (por exemplo, contagem, busca, strings, arrays/listas, mapa de frequência ou dois ponteiros), "
+        "O exercício deve ter dificuldade média, adequada a pleno: exigir alguns passos de raciocínio e uma técnica clara, como mapa de frequência, "
+        "pilha, dois ponteiros, janela deslizante, prefixos, ordenação ou busca binária. Evite tarefas triviais de uma operação, como dobrar, "
+        "somar tudo ou apenas contar sem uma condição relevante. "
+        "Mantenha uma única ideia central e uma solução direta, normalmente O(n) ou O(n log n); não use grafos, programação dinâmica ou prova matemática. "
+        "O exercício deve avaliar essa ideia central (por exemplo, contagem, busca, strings, arrays/listas, mapa de frequência ou dois ponteiros), "
         "com solução esperada em uma única função na linguagem solicitada. O pedido do cliente deve ser o enunciado do exercício; "
         "o contexto do sistema deve explicar apenas as regras de entrada e saída. Não use cenário de produto, infraestrutura ou depuração de sistema. "
         "Forneça uma implementação inicial com um bug lógico sutil, mas justo, que passe no máximo um dos três testes internos; não use erro sintático. "
+        "Crie um problema diferente dos demais desafios desta avaliação e varie a operação, os dados e a regra; não use o mesmo molde de função entre slots. "
         "Não revele nem descreva a correção; fixe fix como null. Para o enunciado visível, gere pedido do cliente e contexto do sistema concisos, "
         "exatamente um example e exatamente um edge_case. O example deve mostrar um caso normal; o edge_case deve cobrir uma única borda importante. "
-        "Seja conciso: pedido em até 80 palavras, contexto em até 50, reasoning em até 2 frases e código inicial com até 30 linhas. "
+        "Seja conciso para manter a geração rápida: pedido em até 80 palavras, contexto em até 50, reasoning em até 2 frases, três testes internos "
+        "e código inicial com até 30 linhas. "
         "Use português nos textos e nomes idiomáticos na linguagem solicitada. O pedido do cliente deve apresentar o problema como exercício "
         "de lógica, sem disfarçá-lo como tarefa de manutenção de software."
     )
@@ -2497,7 +2544,7 @@ def _build_debug_one_slot(quiz_id: str, slot: int) -> dict:
             f"\n\nTentativa: {uuid4().hex[:8]}"
             f"\nStack/trilha: {meta.get('label') or meta.get('area') or 'a trilha'}"
             f"\nLinguagens disponíveis: {', '.join(languages)}"
-            f"\nDesafio solicitado (posição, linguagem e tema): {slot + 1}. {plan[slot]}; {topics[slot]}"
+            f"\nDesafio solicitado (posição, linguagem e tema): {slot + 1}. {plan[slot]}; {topic}"
             f"\n\nPrompts já usados e a evitar:\n{used_prompts}"
         )
         if repair_note:
@@ -2506,11 +2553,11 @@ def _build_debug_one_slot(quiz_id: str, slot: int) -> dict:
         data, _tokens = ask_json(
             static_prompt + dynamic_prompt,
             attempts=1,
-            temperature=0.4,
+            temperature=0.85,
             response_schema=_debug_schema_for_count(1),
             max_tokens=4096,
         )
-        generated = _parse_debug_tasks(data, [plan[slot]], [topics[slot]])
+        generated = _parse_debug_tasks(data, [plan[slot]], [topic])
         if len(generated) != 1:
             raise RuntimeError(f"O modelo não devolveu o desafio {slot + 1}.")
         return generated[0]
@@ -2545,9 +2592,10 @@ def _build_debug_one_slot(quiz_id: str, slot: int) -> dict:
             raise RuntimeError(details or "desafio inválido")
         task["id"] = task.get("id") or f"d{slot + 1}"
         logger.info(
-            "debug_slot_ready quiz_id=%s slot=%s model_calls=%s validation_ms=%s total_ms=%s",
+            "debug_slot_ready quiz_id=%s slot=%s topic=%s model_calls=%s validation_ms=%s total_ms=%s",
             quiz_id,
             slot + 1,
+            topic,
             model_calls,
             validation_ms,
             int((time.perf_counter() - started) * 1000),
