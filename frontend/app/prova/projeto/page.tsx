@@ -16,6 +16,13 @@ type Line = { role: string; text: string };
 type Piece = { name: string; job?: string; file?: string; function?: string; variables?: string[]; must?: string };
 type ClientBrief = { sistema?: string; o_que_o_cliente_quer?: string; desafio?: string; uso_no_mundo_real?: string };
 type Example = { input: string; output: string; reasoning: string };
+type DefenseQuestion = { id: string; ask: string; kind?: string; cite?: string; context?: string; prompt?: string; marked?: string; snippet?: string; file?: string; options?: { id: string; text: string }[] };
+type DefenseLoadPayload = {
+  error?: string;
+  defense?: DefenseQuestion[];
+  status?: string;
+  defensePicks?: { id: string; text?: string; option?: string }[];
+};
 
 type Project = {
   title: string;
@@ -43,11 +50,15 @@ function ProjectScreen() {
   const [status, setStatus] = useState("Abrindo o laboratório.");
   const [change, setChange] = useState("");
   const [phaseNoticeOpen, setPhaseNoticeOpen] = useState(false);
-  const [defense, setDefense] = useState<{ id: string; ask: string; kind?: string; cite?: string; context?: string; prompt?: string; marked?: string; snippet?: string; file?: string; options?: { id: string; text: string }[] }[]>([]);
+  const [defense, setDefense] = useState<DefenseQuestion[]>([]);
+  const defenseSlots = useRef<Record<number, DefenseQuestion>>({});
+  const pendingDefenseStep = useRef<number | null>(null);
+  const defensePrefetch = useRef<Promise<DefenseLoadPayload | null> | null>(null);
   const [defenseStep, setDefenseStep] = useState(0);
   const [defenseGate, setDefenseGate] = useState(false);
   const [defenseAccepted, setDefenseAccepted] = useState(false);
   const [defenseError, setDefenseError] = useState("");
+  const [defenseProgress, setDefenseProgress] = useState("");
   const defenseLoad = useRef<Promise<void> | null>(null);
   const [picks, setPicks] = useState<Record<string, string>>({});
   const [tokens, setTokens] = useState(0);
@@ -68,8 +79,40 @@ function ProjectScreen() {
 
   const LAB_LOAD_ATTEMPTS = 5;
   const LAB_LOAD_DELAY_MS = 3000;
-  const DEFENSE_LOAD_ATTEMPTS = 30;
-  const DEFENSE_LOAD_DELAY_MS = 2000;
+  const DEFENSE_LOAD_ATTEMPTS = 900;
+  const DEFENSE_LOAD_DELAY_MS = 1000;
+
+  function addDefenseQuestion(slot: number, question: DefenseQuestion) {
+    if (slot < 0 || slot >= DEFENSE_COUNT) return;
+    defenseSlots.current[slot] = question;
+    const contiguous: DefenseQuestion[] = [];
+    for (let index = 0; index < DEFENSE_COUNT; index += 1) {
+      const item = defenseSlots.current[index];
+      if (!item) break;
+      contiguous.push(item);
+    }
+    setDefense(contiguous);
+  }
+
+  function allDefenseQuestionsReady() {
+    return Array.from({ length: DEFENSE_COUNT }, (_, index) => Boolean(defenseSlots.current[index])).every(Boolean);
+  }
+
+  function prefetchDefense() {
+    if (!defensePrefetch.current) {
+      defensePrefetch.current = saveProject({ quizId, files, final: true }).catch(() => null);
+    }
+    return defensePrefetch.current;
+  }
+
+  useEffect(() => {
+    const target = pendingDefenseStep.current;
+    if (target !== null && target < defense.length) {
+      pendingDefenseStep.current = null;
+      setDefenseStep(target);
+      setStatus("");
+    }
+  }, [defense]);
 
   async function loadLabWithRetry(id: string) {
     let last: { error?: string; status?: string; brief?: string } = { error: "Não foi possível abrir o laboratório." };
@@ -266,42 +309,51 @@ function ProjectScreen() {
     setDefenseError("");
     const request = (async () => {
       try {
-        type SavePayload = {
-          error?: string;
-          defense?: { id: string; kind?: string }[];
-          status?: string;
-          defensePicks?: { id: string; text?: string; option?: string }[];
-        };
-        await saveProject({ quizId, files, final: true }).catch(() => null);
-        let payload: SavePayload = {};
+        const initial = await prefetchDefense();
+        if (Array.isArray(initial?.defense)) {
+          for (const item of initial.defense) {
+            addDefenseQuestion(Number(item.id) - 1, item);
+          }
+        }
+        const saved: Record<string, string> = {};
+        for (const item of initial?.defensePicks || []) {
+          if (/^[1-6]$/.test(String(item.id))) saved[item.id] = item.text || item.option || "";
+        }
+        setPicks((current) => ({ ...saved, ...current }));
+        let payload: DefenseLoadPayload = {};
+        let cursor = -1;
         for (let round = 0; round < DEFENSE_LOAD_ATTEMPTS; round += 1) {
-          await fetchGenerationStatus(quizId).catch(() => null);
-          payload = await loadProject(quizId).catch(() => ({ error: "retry" }));
-          const defenseCount = Array.isArray(payload.defense) ? payload.defense.length : 0;
-          if (defenseCount >= DEFENSE_COUNT) {
-            break;
+          const generation = await fetchGenerationStatus(quizId, { phase: "defense", after: cursor }).catch(() => null);
+          const stream = generation?.generation?.stream;
+          if (Array.isArray(stream?.items)) {
+            for (const raw of stream.items) {
+              const question = raw.content as DefenseQuestion | undefined;
+              if (question?.id) addDefenseQuestion(raw.slot, question);
+              cursor = Math.max(cursor, raw.slot);
+            }
           }
-          const waiting = payload.status === "generating" || defenseCount < DEFENSE_COUNT || payload.error === "retry";
-          if (waiting && round < DEFENSE_LOAD_ATTEMPTS - 1) {
-            await new Promise((resolve) => window.setTimeout(resolve, DEFENSE_LOAD_DELAY_MS));
-            continue;
+          if (allDefenseQuestionsReady()) break;
+          if (round % 4 === 3) {
+            payload = await loadProject(quizId).catch(() => ({ error: "retry" }));
+            for (const item of payload.defense || []) addDefenseQuestion(Number(item.id) - 1, item);
+            for (const item of payload.defensePicks || []) {
+              if (/^[1-6]$/.test(String(item.id))) saved[item.id] = item.text || item.option || "";
+            }
+            setPicks((current) => ({ ...saved, ...current }));
+            if (allDefenseQuestionsReady()) break;
           }
-          if (Array.isArray(payload.defense) && payload.defense.length >= DEFENSE_COUNT) {
-            break;
-          }
-          break;
+          setDefenseProgress(`${Object.keys(defenseSlots.current).length} de ${DEFENSE_COUNT} perguntas prontas. Você pode responder enquanto as demais são preparadas.`);
+          await new Promise((resolve) => window.setTimeout(resolve, DEFENSE_LOAD_DELAY_MS));
         }
         defenseLoad.current = null;
-        if (!Array.isArray(payload.defense) || payload.defense.length < DEFENSE_COUNT) {
-          setDefenseError("A defesa ainda está sendo preparada. Tente de novo.");
+        if (!allDefenseQuestionsReady()) {
+          if (!defenseSlots.current[0]) setDefenseError("A primeira pergunta ainda está sendo preparada. Tente de novo.");
+          else setDefenseProgress("As perguntas restantes ainda estão sendo preparadas. Você pode continuar respondendo quando aparecerem.");
           return;
         }
-        setDefense(payload.defense.slice(0, DEFENSE_COUNT));
-        const saved: Record<string, string> = {};
-        for (const item of payload.defensePicks || []) {
-          if (/^[1-8]$/.test(String(item.id))) saved[item.id] = item.text || item.option || "";
-        }
-        const existingPicks = payload.defense.slice(0, DEFENSE_COUNT).map((item: { id: string; kind?: string }) => ({
+        setDefenseProgress("");
+        const allQuestions = Object.keys(defenseSlots.current).map(Number).sort((a, b) => a - b).map((slot) => defenseSlots.current[slot]);
+        const existingPicks = allQuestions.map((item) => ({
           id: item.id,
           option: item.kind === "text" ? "" : saved[item.id] || "",
           text: item.kind === "text" ? saved[item.id] || "" : "",
@@ -315,8 +367,8 @@ function ProjectScreen() {
           router.replace(`/prova/resultado?quiz=${quizId}`);
           return;
         }
-        setPicks(saved);
-        const firstMissing = payload.defense.findIndex((item: { id: string }) => !saved[item.id]);
+        setPicks((current) => ({ ...saved, ...current }));
+        const firstMissing = allQuestions.findIndex((item) => !saved[item.id]);
         setDefenseStep(firstMissing < 0 ? 0 : firstMissing);
         setDefenseError("");
       } catch {
@@ -344,7 +396,7 @@ function ProjectScreen() {
       option: item.kind === "text" ? "" : String(picks[item.id] ?? ""),
       text: item.kind === "text" ? String(picks[item.id] ?? "") : "",
     })).filter((item) => item.text.trim() || item.option.trim());
-    if (defenseStep < defense.length - 1) {
+    if (defenseStep < DEFENSE_COUNT - 1) {
       setBusy(true);
       setStatus("Salvando resposta...");
       try {
@@ -353,8 +405,14 @@ function ProjectScreen() {
           setStatus(payload.error || "Não foi possível salvar esta resposta. Tente novamente.");
           return;
         }
-        setDefenseStep((step) => Math.min(defense.length - 1, step + 1));
-        setStatus("");
+        const nextStep = defenseStep + 1;
+        if (nextStep < defense.length) {
+          setDefenseStep(nextStep);
+          setStatus("");
+        } else {
+          pendingDefenseStep.current = nextStep;
+          setStatus("Resposta salva. A próxima pergunta está sendo preparada...");
+        }
       } catch {
         setStatus("Não foi possível salvar esta resposta. Tente novamente.");
       } finally {
@@ -387,7 +445,7 @@ function ProjectScreen() {
         title="Como vai ser a defesa."
         lead=""
         points={[
-          "São 8 perguntas, cada uma olha um pedaço da prova.",
+          "São 6 perguntas, cada uma olha um pedaço da prova.",
           "O quiz entra: o que você marcou e por que, sobretudo onde errou.",
           "O debug entra: o que você mudou no código e o que deixou passar.",
           "O laboratório entra: o arquivo que você escreveu e a mudança de plano.",
@@ -405,6 +463,7 @@ function ProjectScreen() {
         }}
         onRetry={() => {
           defenseLoad.current = null;
+          if (!defenseSlots.current[0]) defensePrefetch.current = null;
           setDefenseError("");
           void loadDefense();
         }}
@@ -479,13 +538,13 @@ function ProjectScreen() {
                   ))}
                 </div>
               )}
-              <p className="status">{status}</p>
+              <p className="status">{status || defenseProgress}</p>
               <div className="flow-actions">
                 <button className="btn btn-line" type="button" disabled={busy || defenseStep === 0} onClick={() => { setDefenseStep((step) => Math.max(0, step - 1)); setStatus(""); }}>
                   Anterior
                 </button>
-                <button className="btn btn-primary" type="button" onClick={finishDefense} disabled={busy}>
-                  {busy ? "Salvando..." : defenseStep < DEFENSE_COUNT - 1 ? "Próxima" : "Encerrar defesa"} <span aria-hidden="true">→</span>
+                <button className="btn btn-primary" type="button" onClick={finishDefense} disabled={busy || (defenseStep === DEFENSE_COUNT - 1 && defense.length < DEFENSE_COUNT)}>
+                  {busy ? "Salvando..." : defenseStep === DEFENSE_COUNT - 1 ? (defense.length < DEFENSE_COUNT ? "Preparando perguntas..." : "Encerrar defesa") : defenseStep + 1 < defense.length ? "Próxima" : "Salvar e aguardar próxima"} <span aria-hidden="true">→</span>
                 </button>
               </div>
             </div>
@@ -684,6 +743,7 @@ function ProjectScreen() {
                       setDefenseGate(true);
                       setDefenseAccepted(false);
                       setDefenseError("");
+                      void prefetchDefense();
                       return;
                     }
                     setStatus("Use Rodar. Cada execução conta uma das 4 tentativas.");
