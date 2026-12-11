@@ -91,18 +91,26 @@ def render_certificate_pdf(
     pdf.set_fill_color(12, 17, 14)
     pdf.rect(panel_x, card_y, card_w - left_w, card_h, style="F")
 
-    # Marca, trilha e nível
+    # Nome em destaque, com trilha e nível logo abaixo.
     pdf.set_xy(24, 25)
-    pdf.set_font("Courier", "", 8)
-    pdf.set_text_color(89, 96, 85)
+    pdf.set_font("Courier", "", 8.5)
+    pdf.set_text_color(54, 62, 55)
     pdf.cell(left_w - 22, 5, _safe("CERTIFICADO TRUST THE PROMPT"))
-    pdf.set_xy(24, 33)
-    pdf.set_font("Helvetica", "B", 20)
+    name_size = 27
+    pdf.set_font("Times", "B", name_size)
+    while pdf.get_string_width(holder) > left_w - 22 and name_size > 15:
+        name_size -= 1
+        pdf.set_font("Times", "B", name_size)
+    pdf.set_xy(24, 32)
     pdf.set_text_color(20, 27, 23)
-    pdf.multi_cell(left_w - 22, 9, _safe(f"{track} | {level}"))
+    pdf.cell(left_w - 22, 11, holder)
+    pdf.set_xy(24, 45)
+    pdf.set_font("Helvetica", "B", 13)
+    pdf.set_text_color(35, 43, 37)
+    pdf.cell(left_w - 22, 7, _safe(f"{track} | {level}"))
 
     # Selo de validade
-    badge_y = 49
+    badge_y = 57
     if expired:
         pdf.set_fill_color(218, 219, 211)
         pdf.set_text_color(69, 76, 70)
@@ -115,15 +123,15 @@ def render_certificate_pdf(
     pdf.set_font("Courier", "B", 7)
     pdf.cell(26, 7, _safe(badge_text), align="C", fill=True)
     pdf.set_xy(54, badge_y + 1)
-    pdf.set_font("Helvetica", "", 8.5)
-    pdf.set_text_color(89, 96, 85)
-    pdf.cell(left_w - 50, 5, _safe("Assinatura verificada"))
+    pdf.set_font("Helvetica", "", 9)
+    pdf.set_text_color(42, 50, 43)
+    pdf.cell(left_w - 50, 5, _safe("Certificado verificado"))
 
     # Resumo do certificado
-    pdf.set_xy(24, 61)
-    pdf.set_font("Helvetica", "", 10)
+    pdf.set_xy(24, 69)
+    pdf.set_font("Helvetica", "", 10.5)
     pdf.set_text_color(20, 27, 23)
-    pdf.multi_cell(left_w - 22, 5.5, _safe(f"{holder} concluiu a avaliação com nota {score}."))
+    pdf.multi_cell(left_w - 22, 5.5, _safe(f"Concluiu a avaliação com nota {score}."))
 
     # Metadados em três colunas, como no card da conta
     meta = [
@@ -131,30 +139,30 @@ def render_certificate_pdf(
         ("VÁLIDO ATÉ", expires_at),
         ("ID DO CERTIFICADO", cert_id),
     ]
-    meta_x, meta_y, meta_w = 24, 82, left_w - 22
+    meta_x, meta_y, meta_w = 24, 87, left_w - 22
     col_w = meta_w / 3
     pdf.set_draw_color(190, 183, 160)
     pdf.set_line_width(0.25)
     pdf.line(meta_x, meta_y, meta_x + meta_w, meta_y)
-    pdf.line(meta_x, meta_y + 24, meta_x + meta_w, meta_y + 24)
+    pdf.line(meta_x, meta_y + 27, meta_x + meta_w, meta_y + 27)
     for index, (label, value) in enumerate(meta):
         x = meta_x + index * col_w
         if index:
-            pdf.line(x, meta_y + 4, x, meta_y + 20)
+            pdf.line(x, meta_y + 4, x, meta_y + 23)
         offset = 0 if index == 0 else 4
         pdf.set_xy(x + offset, meta_y + 5)
-        pdf.set_font("Courier", "", 6.5)
-        pdf.set_text_color(89, 96, 85)
-        pdf.cell(col_w - 8, 4, label)
-        pdf.set_xy(x + offset, meta_y + 12)
-        pdf.set_font("Courier", "", 7.4)
+        pdf.set_font("Courier", "", 8)
         pdf.set_text_color(20, 27, 23)
-        pdf.multi_cell(col_w - 8, 4, _safe(value))
+        pdf.cell(col_w - 8, 4, label)
+        pdf.set_xy(x + offset, meta_y + 14)
+        pdf.set_font("Courier", "", 9)
+        pdf.set_text_color(20, 27, 23)
+        pdf.multi_cell(col_w - 8, 4.5, _safe(value))
 
     # Mantém os detalhes de validação e competências do PDF atual
-    pdf.set_xy(24, 111)
-    pdf.set_font("Courier", "B", 7)
-    pdf.set_text_color(0, 145, 72)
+    pdf.set_xy(24, 119)
+    pdf.set_font("Courier", "B", 8)
+    pdf.set_text_color(0, 112, 53)
     pdf.cell(meta_w, 4.5, _safe(f"CONFIANÇA DA VALIDAÇÃO · {confidence_level.upper()}"))
     areas = data.get("areas") if isinstance(data.get("areas"), list) else []
     top_areas = [
@@ -163,13 +171,13 @@ def render_certificate_pdf(
         if isinstance(item, dict) and item.get("name")
     ]
     if top_areas:
-        pdf.set_xy(24, 117)
-        pdf.set_font("Helvetica", "", 7.5)
-        pdf.set_text_color(89, 96, 85)
-        pdf.multi_cell(meta_w, 4.2, _safe("Competências avaliadas: " + "  |  ".join(top_areas)))
+        pdf.set_xy(24, 126)
+        pdf.set_font("Helvetica", "", 8.5)
+        pdf.set_text_color(42, 50, 43)
+        pdf.multi_cell(meta_w, 4.6, _safe("Competências avaliadas: " + "  |  ".join(top_areas)))
 
     # Prova criptográfica preservada em um rodapé compacto
-    proof_y = 143
+    proof_y = 145
     pdf.set_fill_color(230, 223, 208)
     pdf.set_draw_color(205, 197, 174)
     pdf.rect(24, proof_y, meta_w, 41, style="DF")
@@ -178,12 +186,12 @@ def render_certificate_pdf(
     pdf.set_text_color(20, 27, 23)
     pdf.cell(meta_w - 8, 4, _safe("PROVA CRIPTOGRÁFICA E VERIFICAÇÃO PÚBLICA"))
 
-    pdf.set_font("Courier", "", 5.8)
-    pdf.set_text_color(65, 72, 66)
+    pdf.set_font("Courier", "", 6.2)
+    pdf.set_text_color(35, 43, 37)
     lines = [
         f"Algoritmo: {algo}  |  Key ID: {key_id}  |  Identidade: {'Verificada via Didit' if kyc_verified else 'Não verificada'}",
         f"Hash SHA-256: {payload_hash}",
-        f"Verificação online: {verification_url or verification_path}",
+        f"Verificação online: {verification_url or 'Configure PUBLIC_SITE_URL'}",
         "Chave pública: /api/v1/certificates/public-key",
     ]
     if kyc_commitment:
@@ -197,8 +205,8 @@ def render_certificate_pdf(
     # QR real gerado no servidor; nenhum dado é enviado a terceiros.
     panel_w = card_w - left_w
     pdf.set_xy(panel_x + 5, 42)
-    pdf.set_font("Courier", "", 7)
-    pdf.set_text_color(120, 132, 122)
+    pdf.set_font("Courier", "", 7.5)
+    pdf.set_text_color(224, 229, 218)
     pdf.cell(panel_w - 10, 5, _safe("TRUST THE PROMPT"), align="C")
     if verification_url:
         qr = qrcode.QRCode(
@@ -216,8 +224,8 @@ def render_certificate_pdf(
         qr_size = 46
         pdf.image(qr_buffer, x=panel_x + (panel_w - qr_size) / 2, y=66, w=qr_size, h=qr_size)
         pdf.set_xy(panel_x + 3, 116)
-        pdf.set_font("Courier", "", 6)
-        pdf.set_text_color(189, 198, 188)
+        pdf.set_font("Courier", "", 7)
+        pdf.set_text_color(224, 229, 218)
         pdf.cell(panel_w - 6, 5, _safe("ESCANEIE PARA VERIFICAR"), align="C")
     else:
         pdf.set_xy(panel_x + 5, 85)

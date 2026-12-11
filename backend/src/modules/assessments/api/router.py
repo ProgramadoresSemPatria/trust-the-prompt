@@ -2,6 +2,7 @@ import logging
 import re
 import time
 from datetime import datetime, timedelta, timezone
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response, status
 from sqlalchemy import select
@@ -631,16 +632,20 @@ def download_certificate_pdf(certificate_id: str, db: Session = Depends(get_db))
     expires_at = _aware(cert.valid_until)
     expired = bool(expires_at is not None and expires_at <= datetime.now(timezone.utc))
     settings = get_settings()
-    site_url = settings.public_site_url.strip().rstrip("/")
+    site_url = settings.public_site_url.strip() or settings.next_public_site_url.strip()
+    site_url = site_url.rstrip("/")
     if not site_url:
-        site_url = next(
-            (
-                origin.strip().rstrip("/")
-                for origin in settings.cors_origins
-                if origin.startswith(("http://", "https://"))
-            ),
-            "",
-        )
+        for origin in settings.cors_origins:
+            parsed_origin = urlsplit(origin.strip())
+            hostname = (parsed_origin.hostname or "").lower()
+            is_local = (
+                hostname == "localhost"
+                or hostname.endswith(".localhost")
+                or hostname in {"127.0.0.1", "::1"}
+            )
+            if parsed_origin.scheme in {"http", "https"} and hostname and not is_local:
+                site_url = origin.strip().rstrip("/")
+                break
     pdf_bytes = render_certificate_pdf(
         cert.id,
         cert.payload if isinstance(cert.payload, dict) else {},
