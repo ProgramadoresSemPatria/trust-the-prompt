@@ -3,7 +3,7 @@ import re
 import time
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -22,6 +22,7 @@ from src.modules.assessments.api.schemas import (
     ScoreBody,
     TerminalBody,
 )
+from src.modules.assessments.application.certificate_pdf import render_certificate_pdf
 from src.modules.assessments.application.certificates import (
     public_key_fingerprint,
     public_key_pem,
@@ -616,6 +617,36 @@ def verify_certificate(certificate_id: str, db: Session = Depends(get_db)):
         "signature": cert.signature,
         "valid_until": expires_at,
     }
+
+
+@verify_router.get("/verify/{certificate_id}/pdf")
+def download_certificate_pdf(certificate_id: str, db: Session = Depends(get_db)) -> Response:
+    cert = db.scalar(select(Certificate).where(Certificate.id == certificate_id))
+    if not cert:
+        raise HTTPException(status_code=404, detail="Certificado não encontrado.")
+    signature_ok = verify_signature(cert.payload, cert.payload_hash, cert.signature)
+    if not signature_ok:
+        raise HTTPException(status_code=400, detail="Assinatura do certificado inválida.")
+    expires_at = _aware(cert.valid_until)
+    expired = bool(expires_at is not None and expires_at <= datetime.now(timezone.utc))
+    pdf_bytes = render_certificate_pdf(
+        cert.id,
+        cert.payload if isinstance(cert.payload, dict) else {},
+        cert.payload_hash,
+        cert.signature,
+        expires_at,
+        expired=expired,
+    )
+    safe_id = re.sub(r"[^A-Za-z0-9_-]+", "", cert.id) or "certificado"
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="certificado-{safe_id}.pdf"',
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 @notifications_router.post("/notifications/dispatch", response_model=NotificationDispatchResponse)

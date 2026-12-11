@@ -189,3 +189,30 @@ def test_didit_kyc_flow_and_privacy_preserving_certificate(
 def test_settings_require_didit_keys_when_enabled() -> None:
     with pytest.raises(ValidationError):
         Settings(didit_enabled=True, didit_api_key="", didit_workflow_id="", didit_webhook_secret="")
+
+
+def test_download_certificate_pdf_success_404_and_tampered(client: TestClient, db_session: Session) -> None:
+    assert client.get("/api/v1/verify/nao-existe/pdf").status_code == 404
+
+    headers, user = _register(client, "ana-pdf@trusttheprompt.dev")
+    _add_completed_assessment(db_session, user["id"], "pdfcertquiz001")
+    issued = client.post("/api/v1/assessments/certificate", json={"quizId": "pdfcertquiz001", "token": ""}, headers=headers)
+    assert issued.status_code == 200
+    cert_id = issued.json()["id"]
+
+    pdf_resp = client.get(f"/api/v1/verify/{cert_id}/pdf")
+    assert pdf_resp.status_code == 200
+    assert pdf_resp.headers["content-type"] == "application/pdf"
+    assert f'filename="certificado-{cert_id}.pdf"' in pdf_resp.headers["content-disposition"]
+    assert pdf_resp.content.startswith(b"%PDF")
+    assert len(pdf_resp.content) > 500
+
+    # Certificado adulterado no banco deve ser recusado com 400
+    cert = db_session.get(Certificate, cert_id)
+    assert cert is not None
+    cert.payload = {**cert.payload, "score": 100}
+    db_session.add(cert)
+    db_session.commit()
+
+    tampered = client.get(f"/api/v1/verify/{cert_id}/pdf")
+    assert tampered.status_code == 400
