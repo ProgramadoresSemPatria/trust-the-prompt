@@ -26,6 +26,10 @@ export function PublicProfileForm({
   onCvDownload: () => Promise<void>;
   onCvRemove: () => Promise<void>;
 }) {
+  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL?.trim().replace(/\/+$/, "") || "";
+  const addressPreview = draft.slug.toLowerCase() || "seu-endereco";
+  const profilePath = `/u/${addressPreview}`;
+
   return (
     <form className="exam-card account-public-profile-form" onSubmit={(event) => { event.preventDefault(); void onSave(); }}>
       <p className="exam-card-kicker">Presença</p>
@@ -45,12 +49,18 @@ export function PublicProfileForm({
       </div>
       <div className="account-public-field-grid">
         <label className="account-public-address">
-          Endereço
+          Endereço do perfil
           <input value={draft.slug} onChange={(event) => onDraftChange("slug", event.target.value.toLowerCase())} required minLength={3} maxLength={40} />
+          <small className="account-public-field-hint">
+            <span>Seu link: {siteUrl ? `${siteUrl}${profilePath}` : profilePath}</span>
+          </small>
         </label>
         <label className="account-public-contact">
-          Contato público
-          <input type="email" value={draft.contact_email} onChange={(event) => onDraftChange("contact_email", event.target.value)} placeholder="opcional, separado do login" />
+          E-mail de contato
+          <input type="email" value={draft.contact_email} onChange={(event) => onDraftChange("contact_email", event.target.value)} placeholder="voce@exemplo.com" />
+          <small className="account-public-field-hint">
+            Opcional. Só aparece na sua página se 'Mostrar o contato na página' estiver ligado.
+          </small>
         </label>
         <label className="account-public-github">
           GitHub
