@@ -395,6 +395,13 @@ def _stream_expected_total(phase: str) -> int | None:
             return int(eng.QUIZ_QUESTION_COUNT)
         except Exception:
             return 5
+    if phase == PHASE_DEFENSE:
+        try:
+            import main as eng
+
+            return int(eng.DEFENSE_COUNT)
+        except Exception:
+            return 6
     return None
 
 
