@@ -11,8 +11,8 @@ logger = logging.getLogger(__name__)
 
 PIPELINE_STAGES = ("quiz", "debug", "lab")
 STAGE_SOURCE = {"quiz": "Quiz", "debug": "Debug", "lab": "Laboratório"}
-STAGE_SLOT_OFFSET = {"quiz": 0, "debug": 4, "lab": 6}
-STAGE_SLOT_COUNT = {"quiz": 4, "debug": 2, "lab": 2}
+STAGE_SLOT_OFFSET = {"quiz": 0, "debug": 2, "lab": 4}
+STAGE_SLOT_COUNT = {"quiz": 2, "debug": 2, "lab": 2}
 CONSOLIDATION_JOB = "consolidacao"
 _DEFENSE_EVAL_THREADS: dict[str, set[threading.Thread]] = {}
 _DEFENSE_EVAL_GUARD = threading.Lock()
@@ -143,9 +143,18 @@ def pipeline_jobs_status(sessions: dict, quiz_id: str) -> dict:
 
 def merge_defense_into_brief(sessions: dict, quiz_id: str) -> list:
     eng = _eng()
+    merged: list = [None] * eng.DEFENSE_COUNT
+    try:
+        from items import ITEM_STATUS_PRONTO, PHASE_DEFENSE, list_items, uses_item_store
+
+        if uses_item_store(quiz_id):
+            for row in list_items(quiz_id, PHASE_DEFENSE):
+                if row.get("status") == ITEM_STATUS_PRONTO and isinstance(row.get("content"), dict):
+                    merged[int(row["slot"])] = row["content"]
+    except Exception:
+        pass
     pipeline = sessions.get(_pipeline_key(quiz_id)) or {}
     jobs = pipeline.get("jobs") if isinstance(pipeline.get("jobs"), dict) else {}
-    merged: list = [None] * eng.DEFENSE_COUNT
     for stage in PIPELINE_STAGES:
         job = jobs.get(f"{stage}:perguntas_defesa") or {}
         if job.get("status") != "ready":
@@ -176,12 +185,37 @@ def merge_defense_into_brief(sessions: dict, quiz_id: str) -> list:
 
 def defense_status_for_view(sessions: dict, quiz_id: str) -> dict:
     jobs = pipeline_jobs_status(sessions, quiz_id)
-    return {
+    out = {
         "quiz": jobs["quiz"]["perguntas_defesa"],
         "debug": jobs["debug"]["perguntas_defesa"],
         "lab": jobs["lab"]["perguntas_defesa"],
         "ready": bool(jobs.get("defense_ready")),
     }
+    try:
+        from items import ITEM_STATUS_PRONTO, PHASE_DEFENSE, list_items, uses_item_store
+
+        eng = _eng()
+        if uses_item_store(quiz_id):
+            rows = {
+                int(row["slot"]): row for row in list_items(quiz_id, PHASE_DEFENSE) if int(row.get("slot", -1)) >= 0
+            }
+
+            def _stage_ready(offset: int, count: int) -> bool:
+                return all(
+                    rows.get(slot, {}).get("status") == ITEM_STATUS_PRONTO for slot in range(offset, offset + count)
+                )
+
+            if _stage_ready(STAGE_SLOT_OFFSET["quiz"], STAGE_SLOT_COUNT["quiz"]):
+                out["quiz"] = "ready"
+            if _stage_ready(STAGE_SLOT_OFFSET["debug"], STAGE_SLOT_COUNT["debug"]):
+                out["debug"] = "ready"
+            if _stage_ready(STAGE_SLOT_OFFSET["lab"], STAGE_SLOT_COUNT["lab"]):
+                out["lab"] = "ready"
+            if len([row for row in rows.values() if row.get("status") == ITEM_STATUS_PRONTO]) >= eng.DEFENSE_COUNT:
+                out["ready"] = True
+    except Exception:
+        pass
+    return out
 
 
 def _prior_asks(sessions: dict, quiz_id: str, stage: str) -> list[str]:
@@ -208,6 +242,40 @@ def _run_defense_job(quiz_id: str, stage: str, *, allow_retry_failed: bool = Fal
     eng = _eng()
     started = time.perf_counter()
     try:
+        from items import ITEM_STATUS_PRONTO, PHASE_DEFENSE, list_items, uses_item_store
+        from items_ensure import USE_ASSESSMENT_ITEMS, ensure_defense_slots
+
+        if USE_ASSESSMENT_ITEMS or uses_item_store(quiz_id):
+            from items_ensure import _force_defense_fallback_slot, merge_defense_items_to_brief
+
+            slot_start = STAGE_SLOT_OFFSET[stage]
+            count = STAGE_SLOT_COUNT[stage]
+            ensure_defense_slots(quiz_id, slot_start, count)
+            rows = list_items(quiz_id, PHASE_DEFENSE)
+            questions = []
+            for slot in range(slot_start, slot_start + count):
+                row = next((item for item in rows if int(item["slot"]) == slot), None)
+                if not row or row.get("status") != ITEM_STATUS_PRONTO:
+                    _force_defense_fallback_slot(quiz_id, slot)
+                    row = next((item for item in list_items(quiz_id, PHASE_DEFENSE) if int(item["slot"]) == slot), None)
+                if not row or row.get("status") != ITEM_STATUS_PRONTO:
+                    raise RuntimeError("defesa incompleta")
+                questions.append(row.get("content"))
+            merge_defense_items_to_brief(quiz_id)
+            if pipeline_should_stop(quiz_id):
+                raise RuntimeError("cancelled")
+            _finish_job(quiz_id, job_key, content=questions)
+            with eng._quiz_lock(quiz_id):
+                sessions = eng.load_sessions()
+                merge_defense_into_brief(sessions, quiz_id)
+                eng.save_sessions(sessions, quiz_id)
+            logger.info(
+                "pipeline_ready quiz_id=%s job=%s ms=%s via=items",
+                quiz_id,
+                job_key,
+                int((time.perf_counter() - started) * 1000),
+            )
+            return
         if pipeline_should_stop(quiz_id):
             raise RuntimeError("cancelled")
         sessions = eng.load_sessions()
@@ -261,6 +329,26 @@ def _run_stage_eval_job(quiz_id: str, stage: str) -> None:
     eng = _eng()
     started = time.perf_counter()
     try:
+        from items import ITEM_STATUS_PRONTO, list_items, uses_item_store
+        from items_ensure import STAGE_RESULT_SLOT, USE_ASSESSMENT_ITEMS, ensure_result_eval_slots
+
+        if USE_ASSESSMENT_ITEMS or uses_item_store(quiz_id):
+            slot = STAGE_RESULT_SLOT.get(stage)
+            if slot is None:
+                raise RuntimeError("etapa inválida")
+            ensure_result_eval_slots(quiz_id, [slot])
+            row = next((item for item in list_items(quiz_id, "result_eval") if int(item["slot"]) == slot), None)
+            if not row or row.get("status") != ITEM_STATUS_PRONTO:
+                raise RuntimeError("avaliação incompleta")
+            result = row.get("content") if isinstance(row.get("content"), dict) else {}
+            _finish_job(quiz_id, job_key, content=result)
+            logger.info(
+                "pipeline_ready quiz_id=%s job=%s ms=%s via=items",
+                quiz_id,
+                job_key,
+                int((time.perf_counter() - started) * 1000),
+            )
+            return
         if pipeline_should_stop(quiz_id):
             raise RuntimeError("cancelled")
         sessions = eng.load_sessions()
@@ -303,6 +391,32 @@ def _run_consolidation_job(quiz_id: str) -> None:
         return
     started = time.perf_counter()
     try:
+        from items import ITEM_STATUS_PRONTO, list_items, uses_item_store
+        from items import PHASE_RESULT_EVAL, RESULT_SLOT_CONSOLIDATE
+        from items_ensure import USE_ASSESSMENT_ITEMS, ensure_result_consolidate
+
+        if USE_ASSESSMENT_ITEMS or uses_item_store(quiz_id):
+            ensure_result_consolidate(quiz_id)
+            row = next(
+                (
+                    item
+                    for item in list_items(quiz_id, PHASE_RESULT_EVAL)
+                    if int(item["slot"]) == RESULT_SLOT_CONSOLIDATE
+                ),
+                None,
+            )
+            if not row or row.get("status") != ITEM_STATUS_PRONTO:
+                raise RuntimeError("consolidação incompleta")
+            payload = row.get("content") if isinstance(row.get("content"), dict) else {}
+            tokens = 0
+            _finish_job(quiz_id, CONSOLIDATION_JOB, content=payload)
+            logger.info(
+                "pipeline_ready quiz_id=%s job=consolidacao ms=%s via=items tokens=%s",
+                quiz_id,
+                int((time.perf_counter() - started) * 1000),
+                tokens,
+            )
+            return
         if pipeline_should_stop(quiz_id):
             raise RuntimeError("cancelled")
         eng = _eng()
@@ -539,19 +653,39 @@ def wait_consolidation_if_generating(quiz_id: str, *, wait_seconds: float = 20.0
         time.sleep(0.3)
 
 
-def ensure_defense_ready_sync(quiz_id: str) -> None:
+def ensure_defense_ready_sync(quiz_id: str, *, retry_failed: bool = True) -> None:
     """Fallback síncrono caso algum job de perguntas da defesa tenha falhado."""
     quiz_id = str(quiz_id or "")
-    if not quiz_id or pipeline_should_stop(quiz_id):
+    if not quiz_id or pipeline_should_stop(quiz_id) or not retry_failed:
         return
     eng = _eng()
     sessions = eng.load_sessions()
     if not pipeline_has_artifacts(sessions, quiz_id):
         return
+    brief = sessions.get(quiz_id + ":project-brief") or {}
+    if len(eng._standard_defense_questions(brief)) >= eng.DEFENSE_COUNT:
+        return
     jobs = pipeline_jobs_status(sessions, quiz_id)
+    if jobs.get("defense_ready"):
+        return
     for stage in PIPELINE_STAGES:
-        if jobs[stage]["perguntas_defesa"] == "failed":
+        if jobs[stage]["perguntas_defesa"] != "failed":
+            continue
+        try:
+            from items import uses_item_store
+            from items_ensure import USE_ASSESSMENT_ITEMS, ensure_defense_slots
+
+            if USE_ASSESSMENT_ITEMS or uses_item_store(quiz_id):
+                ensure_defense_slots(
+                    quiz_id,
+                    STAGE_SLOT_OFFSET[stage],
+                    STAGE_SLOT_COUNT[stage],
+                )
             _run_defense_job(quiz_id, stage, allow_retry_failed=True)
+            continue
+        except Exception:
+            pass
+        _run_defense_job(quiz_id, stage, allow_retry_failed=True)
 
 
 def ensure_pipeline_jobs(quiz_id: str, *, wait_seconds: float = 12.0) -> None:
