@@ -1,6 +1,6 @@
 from functools import lru_cache
 
-from pydantic import field_validator, model_validator
+from pydantic import AliasChoices, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEFAULT_JWT_SECRET = "dev-secret-change-me-in-production-min-32-chars"
@@ -22,6 +22,10 @@ class Settings(BaseSettings):
     api_v1_prefix: str = "/api/v1"
 
     cors_origins: list[str] = ["http://localhost:3000"]
+    public_site_url: str = Field(
+        default="",
+        validation_alias=AliasChoices("PUBLIC_SITE_URL", "NEXT_PUBLIC_SITE_URL"),
+    )
 
     database_url: str = "sqlite:///./trust_the_prompt_dev.db"
 

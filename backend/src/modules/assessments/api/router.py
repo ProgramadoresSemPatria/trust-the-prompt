@@ -65,6 +65,7 @@ from src.modules.identity_auth.application.service import public_name_allowed
 from src.modules.identity_auth.application.plans import has_study_path, wait_days_for
 from src.modules.identity_auth.domain.models import User, UserRole
 from src.config.llm import load_llm_config
+from src.config.settings import get_settings
 from src.modules.tracks_catalog.domain.models import Track
 from src.platform.database.session import get_db
 
@@ -629,6 +630,17 @@ def download_certificate_pdf(certificate_id: str, db: Session = Depends(get_db))
         raise HTTPException(status_code=400, detail="Assinatura do certificado inválida.")
     expires_at = _aware(cert.valid_until)
     expired = bool(expires_at is not None and expires_at <= datetime.now(timezone.utc))
+    settings = get_settings()
+    site_url = settings.public_site_url.strip().rstrip("/")
+    if not site_url:
+        site_url = next(
+            (
+                origin.strip().rstrip("/")
+                for origin in settings.cors_origins
+                if origin.startswith(("http://", "https://"))
+            ),
+            "",
+        )
     pdf_bytes = render_certificate_pdf(
         cert.id,
         cert.payload if isinstance(cert.payload, dict) else {},
@@ -636,6 +648,7 @@ def download_certificate_pdf(certificate_id: str, db: Session = Depends(get_db))
         cert.signature,
         expires_at,
         expired=expired,
+        site_url=site_url,
     )
     safe_id = re.sub(r"[^A-Za-z0-9_-]+", "", cert.id) or "certificado"
     return Response(

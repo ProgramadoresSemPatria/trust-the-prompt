@@ -1,7 +1,10 @@
 """Geração de PDF oficial e verificável para certificados emitidos."""
 
 from datetime import datetime, timezone
+from io import BytesIO
+from urllib.parse import quote
 
+import qrcode
 from fpdf import FPDF
 
 from src.modules.assessments.application.certificates import public_key_fingerprint, signature_algorithm
@@ -48,8 +51,9 @@ def render_certificate_pdf(
     valid_until: datetime | None,
     *,
     expired: bool = False,
+    site_url: str = "",
 ) -> bytes:
-    """Renderiza o certificado em PDF A4 paisagem pronto para download."""
+    """Renderiza um certificado A4 paisagem no visual do card da conta."""
     data = payload if isinstance(payload, dict) else {}
     holder = _safe(data.get("name") or "Candidato")
     track = _safe(_track_label(data.get("track")))
@@ -66,90 +70,92 @@ def render_certificate_pdf(
 
     validation_conf = data.get("validation_confidence") if isinstance(data.get("validation_confidence"), dict) else {}
     confidence_level = _safe(validation_conf.get("level") or "inconclusiva")
+    verification_path = f"/verificar/{quote(cert_id, safe='')}"
+    verification_url = f"{site_url.rstrip('/')}{verification_path}" if site_url else ""
 
     pdf = FPDF(orientation="L", unit="mm", format="A4")
     pdf.set_auto_page_break(auto=False)
     pdf.add_page()
 
-    # Fundo escuro elegante (#121417) e moldura dourada (#D99B43)
-    pdf.set_fill_color(18, 20, 23)
+    # Fundo escuro com o card em pergaminho e painel de QR, seguindo /conta.
+    pdf.set_fill_color(12, 17, 14)
     pdf.rect(0, 0, 297, 210, style="F")
 
-    pdf.set_draw_color(217, 155, 67)
-    pdf.set_line_width(0.8)
-    pdf.rect(10, 10, 277, 190)
-    pdf.set_draw_color(72, 62, 46)
-    pdf.set_line_width(0.3)
-    pdf.rect(13.5, 13.5, 270, 183)
+    card_x, card_y, card_w, card_h = 13, 17, 271, 176
+    left_w = 207
+    panel_x = card_x + left_w
+    pdf.set_fill_color(242, 233, 208)
+    pdf.set_draw_color(42, 52, 45)
+    pdf.set_line_width(0.45)
+    pdf.rect(card_x, card_y, card_w, card_h, style="DF")
+    pdf.set_fill_color(12, 17, 14)
+    pdf.rect(panel_x, card_y, card_w - left_w, card_h, style="F")
 
-    # Cabeçalho
-    pdf.set_xy(22, 22)
-    pdf.set_font("Helvetica", "B", 11)
-    pdf.set_text_color(217, 155, 67)
-    pdf.cell(160, 7, _safe("TRUST THE PROMPT  |  CERTIFICADO VERIFICÁVEL"))
+    # Marca, trilha e nível
+    pdf.set_xy(24, 25)
+    pdf.set_font("Courier", "", 8)
+    pdf.set_text_color(89, 96, 85)
+    pdf.cell(left_w - 22, 5, _safe("CERTIFICADO TRUST THE PROMPT"))
+    pdf.set_xy(24, 33)
+    pdf.set_font("Helvetica", "B", 20)
+    pdf.set_text_color(20, 27, 23)
+    pdf.multi_cell(left_w - 22, 9, _safe(f"{track} | {level}"))
 
-    # Selo de status no canto superior direito
-    badge_text = "CERTIFICADO EXPIRADO" if expired else "DOCUMENTO AUTÊNTICO"
+    # Selo de validade
+    badge_y = 49
     if expired:
-        pdf.set_fill_color(145, 52, 52)
+        pdf.set_fill_color(218, 219, 211)
+        pdf.set_text_color(69, 76, 70)
+        badge_text = "EXPIRADO"
     else:
-        pdf.set_fill_color(38, 102, 72)
-    pdf.set_text_color(246, 243, 234)
-    pdf.set_font("Helvetica", "B", 9)
-    pdf.set_xy(215, 21)
-    pdf.cell(60, 8, _safe(badge_text), align="C", fill=True)
+        pdf.set_fill_color(61, 220, 106)
+        pdf.set_text_color(12, 17, 14)
+        badge_text = "VÁLIDO"
+    pdf.set_xy(24, badge_y)
+    pdf.set_font("Courier", "B", 7)
+    pdf.cell(26, 7, _safe(badge_text), align="C", fill=True)
+    pdf.set_xy(54, badge_y + 1)
+    pdf.set_font("Helvetica", "", 8.5)
+    pdf.set_text_color(89, 96, 85)
+    pdf.cell(left_w - 50, 5, _safe("Assinatura verificada"))
 
-    # Título e titular
-    pdf.set_xy(22, 42)
-    pdf.set_font("Helvetica", "", 11)
-    pdf.set_text_color(178, 173, 162)
-    pdf.cell(253, 7, _safe("Certificamos que"))
+    # Resumo do certificado
+    pdf.set_xy(24, 61)
+    pdf.set_font("Helvetica", "", 10)
+    pdf.set_text_color(20, 27, 23)
+    pdf.multi_cell(left_w - 22, 5.5, _safe(f"{holder} concluiu a avaliação com nota {score}."))
 
-    pdf.set_xy(22, 51)
-    pdf.set_font("Helvetica", "B", 28)
-    pdf.set_text_color(246, 243, 234)
-    pdf.cell(253, 14, holder)
-
-    pdf.set_xy(22, 69)
-    pdf.set_font("Helvetica", "", 12)
-    pdf.set_text_color(205, 200, 188)
-    summary = (
-        f"concluiu a avaliação técnica prática da trilha {track}, alcançando o nível {level} "
-        f"com pontuação geral de {score}."
-    )
-    pdf.multi_cell(253, 6.5, _safe(summary))
-
-    # Cards de resumo (Trilha, Nível/Nota, Validade, Identidade KYC)
-    cards = [
-        ("TRILHA", track),
-        ("NÍVEL / NOTA", f"{level} ({score})"),
-        ("EMISSÃO / VALIDADE", f"{issued_at} a {expires_at}"),
-        ("IDENTIDADE (KYC)", "Verificada via Didit" if kyc_verified else "Não verificada"),
+    # Metadados em três colunas, como no card da conta
+    meta = [
+        ("EMITIDO EM", issued_at),
+        ("VÁLIDO ATÉ", expires_at),
+        ("ID DO CERTIFICADO", cert_id),
     ]
-    card_w = 60.5
-    gap = 3.5
-    start_x = 22.0
-    card_y = 94.0
-    for idx, (label, val) in enumerate(cards):
-        x = start_x + idx * (card_w + gap)
-        pdf.set_fill_color(28, 31, 36)
-        pdf.set_draw_color(60, 64, 72)
-        pdf.rect(x, card_y, card_w, 26, style="DF")
-        pdf.set_xy(x + 4, card_y + 4.5)
-        pdf.set_font("Helvetica", "B", 7.5)
-        pdf.set_text_color(217, 155, 67)
-        pdf.cell(card_w - 8, 5, _safe(label))
-        pdf.set_xy(x + 4, card_y + 12)
-        pdf.set_font("Helvetica", "B", 10.5)
-        pdf.set_text_color(246, 243, 234)
-        pdf.cell(card_w - 8, 8, _safe(val))
+    meta_x, meta_y, meta_w = 24, 82, left_w - 22
+    col_w = meta_w / 3
+    pdf.set_draw_color(190, 183, 160)
+    pdf.set_line_width(0.25)
+    pdf.line(meta_x, meta_y, meta_x + meta_w, meta_y)
+    pdf.line(meta_x, meta_y + 24, meta_x + meta_w, meta_y + 24)
+    for index, (label, value) in enumerate(meta):
+        x = meta_x + index * col_w
+        if index:
+            pdf.line(x, meta_y + 4, x, meta_y + 20)
+        offset = 0 if index == 0 else 4
+        pdf.set_xy(x + offset, meta_y + 5)
+        pdf.set_font("Courier", "", 6.5)
+        pdf.set_text_color(89, 96, 85)
+        pdf.cell(col_w - 8, 4, label)
+        pdf.set_xy(x + offset, meta_y + 12)
+        pdf.set_font("Courier", "", 7.4)
+        pdf.set_text_color(20, 27, 23)
+        pdf.multi_cell(col_w - 8, 4, _safe(value))
 
-    # Confiança da validação + resumo das competências (até 6 principais)
-    pdf.set_xy(22, 128)
-    pdf.set_font("Helvetica", "B", 9.5)
-    pdf.set_text_color(217, 155, 67)
-    pdf.cell(253, 6, _safe(f"CONFIANÇA DA VALIDAÇÃO: {confidence_level.upper()}"))
-
+    # Mantém os detalhes de validação e competências do PDF atual
+    pdf.set_xy(24, 111)
+    pdf.set_font("Courier", "B", 7)
+    pdf.set_text_color(0, 145, 72)
+    pdf.cell(meta_w, 4.5, _safe(f"CONFIANÇA DA VALIDAÇÃO · {confidence_level.upper()}"))
     areas = data.get("areas") if isinstance(data.get("areas"), list) else []
     top_areas = [
         f"{item.get('name')}: {round(float(item.get('score') or 0))}"
@@ -157,35 +163,71 @@ def render_certificate_pdf(
         if isinstance(item, dict) and item.get("name")
     ]
     if top_areas:
-        pdf.set_xy(22, 135)
-        pdf.set_font("Helvetica", "", 9.5)
-        pdf.set_text_color(192, 187, 176)
-        pdf.multi_cell(253, 5.5, _safe("Competências avaliadas: " + "  |  ".join(top_areas)))
+        pdf.set_xy(24, 117)
+        pdf.set_font("Helvetica", "", 7.5)
+        pdf.set_text_color(89, 96, 85)
+        pdf.multi_cell(meta_w, 4.2, _safe("Competências avaliadas: " + "  |  ".join(top_areas)))
 
-    # Bloco criptográfico de verificação para empresas
-    pdf.set_fill_color(24, 26, 30)
-    pdf.set_draw_color(68, 60, 48)
-    pdf.rect(22, 154, 253, 34, style="DF")
+    # Prova criptográfica preservada em um rodapé compacto
+    proof_y = 143
+    pdf.set_fill_color(230, 223, 208)
+    pdf.set_draw_color(205, 197, 174)
+    pdf.rect(24, proof_y, meta_w, 41, style="DF")
+    pdf.set_xy(28, proof_y + 3)
+    pdf.set_font("Courier", "B", 6.5)
+    pdf.set_text_color(20, 27, 23)
+    pdf.cell(meta_w - 8, 4, _safe("PROVA CRIPTOGRÁFICA E VERIFICAÇÃO PÚBLICA"))
 
-    pdf.set_xy(26, 157.5)
-    pdf.set_font("Helvetica", "B", 8.5)
-    pdf.set_text_color(217, 155, 67)
-    pdf.cell(245, 5, _safe("PROVA CRIPTOGRÁFICA E VERIFICAÇÃO PÚBLICA"))
-
-    pdf.set_font("Courier", "", 7.8)
-    pdf.set_text_color(214, 210, 200)
+    pdf.set_font("Courier", "", 5.8)
+    pdf.set_text_color(65, 72, 66)
     lines = [
-        f"ID: {cert_id}    |    Algoritmo: {algo}    |    Key ID: {key_id}",
+        f"Algoritmo: {algo}  |  Key ID: {key_id}  |  Identidade: {'Verificada via Didit' if kyc_verified else 'Não verificada'}",
         f"Hash SHA-256: {payload_hash}",
-        f"Verificação online: /verificar/{cert_id}    |    Chave pública: /api/v1/certificates/public-key",
+        f"Verificação online: {verification_url or verification_path}",
+        "Chave pública: /api/v1/certificates/public-key",
     ]
     if kyc_commitment:
         lines.append(f"Prova KYC: {kyc_commitment}")
-    y = 164.0
+    y = proof_y + 10
     for line in lines:
         pdf.set_xy(26, y)
-        pdf.cell(245, 5.2, _safe(line))
-        y += 5.3
+        pdf.cell(meta_w - 4, 4.5, _safe(line))
+        y += 5
+
+    # QR real gerado no servidor; nenhum dado é enviado a terceiros.
+    panel_w = card_w - left_w
+    pdf.set_xy(panel_x + 5, 42)
+    pdf.set_font("Courier", "", 7)
+    pdf.set_text_color(120, 132, 122)
+    pdf.cell(panel_w - 10, 5, _safe("TRUST THE PROMPT"), align="C")
+    if verification_url:
+        qr = qrcode.QRCode(
+            version=None,
+            error_correction=qrcode.constants.ERROR_CORRECT_M,
+            box_size=10,
+            border=4,
+        )
+        qr.add_data(verification_url)
+        qr.make(fit=True)
+        qr_image = qr.make_image(fill_color=(20, 27, 23), back_color=(242, 233, 208))
+        qr_buffer = BytesIO()
+        qr_image.save(qr_buffer, format="PNG")
+        qr_buffer.seek(0)
+        qr_size = 46
+        pdf.image(qr_buffer, x=panel_x + (panel_w - qr_size) / 2, y=66, w=qr_size, h=qr_size)
+        pdf.set_xy(panel_x + 3, 116)
+        pdf.set_font("Courier", "", 6)
+        pdf.set_text_color(189, 198, 188)
+        pdf.cell(panel_w - 6, 5, _safe("ESCANEIE PARA VERIFICAR"), align="C")
+    else:
+        pdf.set_xy(panel_x + 5, 85)
+        pdf.set_font("Helvetica", "", 8)
+        pdf.set_text_color(189, 198, 188)
+        pdf.multi_cell(panel_w - 10, 4.5, _safe("Configure PUBLIC_SITE_URL para gerar o QR."), align="C")
+
+    pdf.set_draw_color(42, 52, 45)
+    pdf.set_line_width(0.45)
+    pdf.rect(card_x, card_y, card_w, card_h)
 
     raw = pdf.output()
     return bytes(raw)
