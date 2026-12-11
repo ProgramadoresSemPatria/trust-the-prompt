@@ -49,7 +49,9 @@ export function IdentityVerification({
             Verificação em andamento{checkingReturn ? ". Estamos aguardando a confirmação da Didit." : "."}
           </p>
         ) : null}
-        {currentStatus === "verified" ? <p>Identidade verificada</p> : null}
+        {currentStatus === "verified" ? (
+          <p>Sua identidade foi verificada. Agora, volte e escolha uma trilha para iniciar a avaliação.</p>
+        ) : null}
         {currentStatus === "declined" ? <p>Não foi possível verificar sua identidade.</p> : null}
         {feedback ? <p className="account-kyc-feedback" role="alert">{feedback}</p> : null}
       </div>
@@ -65,7 +67,9 @@ export function IdentityVerification({
             {checkingReturn || refreshing ? "Atualizando status…" : "Atualizar status"}
           </button>
         ) : null}
-        {currentStatus === "verified" ? <span className="account-kyc-badge">Identidade verificada</span> : null}
+        {currentStatus === "verified" ? (
+          <a className="btn btn-line" href="/avaliacao">Escolher trilha</a>
+        ) : null}
       </div>
     </section>
   );

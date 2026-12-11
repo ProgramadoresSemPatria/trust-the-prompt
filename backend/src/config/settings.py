@@ -60,6 +60,7 @@ class Settings(BaseSettings):
     didit_api_url: str = "https://verification.didit.me"
     didit_callback_url: str = ""
     didit_timeout_seconds: float = 10.0
+    kyc_required: bool = False
 
     @field_validator("database_url", mode="before")
     @classmethod
@@ -99,6 +100,12 @@ class Settings(BaseSettings):
                 raise ValueError(
                     "DIDIT_API_KEY, DIDIT_WORKFLOW_ID e DIDIT_WEBHOOK_SECRET precisam ser definidos quando DIDIT_ENABLED=true."
                 )
+        return self
+
+    @model_validator(mode="after")
+    def require_didit_when_kyc_required(self):
+        if self.kyc_required and not self.didit_enabled:
+            raise ValueError("DIDIT_ENABLED precisa ser true quando KYC_REQUIRED=true.")
         return self
 
 
