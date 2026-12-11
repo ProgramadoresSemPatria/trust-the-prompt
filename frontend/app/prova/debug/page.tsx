@@ -7,6 +7,7 @@ import { NoCopy } from "@/components/no-copy";
 import { PhaseGate } from "@/components/phase-gate";
 import { enterExamPhase, fetchGenerationStatus, loadDebug, preloadLab, progress, runDebug, saveDebug, saveDraft } from "@/lib/api";
 import { accessToken, loginUrl } from "@/lib/auth";
+import { handleCodeTabKey } from "@/lib/code-indent";
 import { examPath, loadExam, rememberExam, saveExam } from "@/lib/exam-session";
 
 type Task = {
@@ -436,6 +437,19 @@ function DebugScreen() {
                       setDrafts((current) => ({ ...current, [task.id]: event.target.value }));
                     }}
                     onKeyDown={(event) => {
+                      if (
+                        handleCodeTabKey(event, {
+                          value: drafts[task.id] ?? "",
+                          hint: task.filename || task.language,
+                          onChange: (nextValue) => {
+                            setLastOk(false);
+                            setPassedCode("");
+                            setDrafts((current) => ({ ...current, [task.id]: nextValue }));
+                          },
+                        })
+                      ) {
+                        return;
+                      }
                       if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
                         event.preventDefault();
                         if (!taskSkipped) void runFile();

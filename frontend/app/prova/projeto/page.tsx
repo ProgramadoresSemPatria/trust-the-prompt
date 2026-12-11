@@ -6,6 +6,7 @@ import { NoCopy } from "@/components/no-copy";
 import { PhaseGate } from "@/components/phase-gate";
 import { chatProject, fetchGenerationStatus, loadProject, progress, saveDefense, saveDraft, saveProject } from "@/lib/api";
 import { accessToken, loginUrl } from "@/lib/auth";
+import { handleCodeTabKey } from "@/lib/code-indent";
 import { examPath, rememberExam } from "@/lib/exam-session";
 
 const WAITING = ["Pensando...", "Raciocinando...", "Projetando...", "Escrevendo os arquivos...", "Revisando a sugestão..."];
@@ -725,6 +726,18 @@ function ProjectScreen() {
                     setFiles((current) => {
                       if (!current.length) return [{ name: "main.py", code: value }];
                       return current.map((file, index) => (index === open ? { ...file, code: value } : file));
+                    });
+                  }}
+                  onKeyDown={(event) => {
+                    handleCodeTabKey(event, {
+                      value: files[open]?.code || "",
+                      hint: files[open]?.name || project.language || project.languages?.[0],
+                      onChange: (nextValue) => {
+                        setFiles((current) => {
+                          if (!current.length) return [{ name: "main.py", code: nextValue }];
+                          return current.map((file, index) => (index === open ? { ...file, code: nextValue } : file));
+                        });
+                      },
                     });
                   }}
                 />
