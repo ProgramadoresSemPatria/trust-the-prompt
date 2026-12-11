@@ -13,6 +13,8 @@ def _connect() -> sqlite3.Connection:
     connection = sqlite3.connect(DB, timeout=20)
     connection.execute("PRAGMA foreign_keys = ON")
     connection.execute("PRAGMA journal_mode=WAL")
+    connection.execute("PRAGMA busy_timeout=30000")
+    connection.execute("PRAGMA synchronous=NORMAL")
     connection.executescript(
         """
         CREATE TABLE IF NOT EXISTS attempt (
@@ -55,9 +57,99 @@ def _connect() -> sqlite3.Connection:
             key TEXT PRIMARY KEY,
             value TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS assessment_item (
+            quiz_id TEXT NOT NULL,
+            phase TEXT NOT NULL,
+            slot INTEGER NOT NULL,
+            source TEXT,
+            status TEXT NOT NULL DEFAULT 'pendente',
+            content TEXT,
+            attempts INTEGER NOT NULL DEFAULT 0,
+            last_error TEXT,
+            prompt_version TEXT,
+            used_fallback INTEGER NOT NULL DEFAULT 0,
+            rubric_version TEXT,
+            created_at REAL NOT NULL,
+            updated_at REAL NOT NULL,
+            PRIMARY KEY (quiz_id, phase, slot)
+        );
+        CREATE INDEX IF NOT EXISTS idx_assessment_item_status
+            ON assessment_item(quiz_id, phase, status);
+        CREATE TABLE IF NOT EXISTS assessment_items (
+            session_id TEXT NOT NULL,
+            phase TEXT NOT NULL,
+            source TEXT NOT NULL DEFAULT '',
+            slot INTEGER NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pendente',
+            content TEXT,
+            attempts INTEGER NOT NULL DEFAULT 0,
+            last_error TEXT,
+            prompt_version TEXT,
+            rubric_version TEXT,
+            is_fallback INTEGER NOT NULL DEFAULT 0,
+            created_at REAL NOT NULL,
+            updated_at REAL NOT NULL,
+            PRIMARY KEY (session_id, phase, source, slot)
+        );
+        CREATE INDEX IF NOT EXISTS idx_assessment_items_session_phase_status
+            ON assessment_items(session_id, phase, status);
         """
     )
+    _migrate_assessment_items(connection)
     return connection
+
+
+def _migrate_assessment_items(connection: sqlite3.Connection) -> None:
+    row = connection.execute("SELECT COUNT(*) FROM assessment_items").fetchone()
+    if row and int(row[0]) > 0:
+        return
+    legacy = connection.execute(
+        "SELECT quiz_id, phase, slot, source, status, content, attempts, last_error, "
+        "prompt_version, used_fallback, rubric_version, created_at, updated_at FROM assessment_item"
+    ).fetchall()
+    if not legacy:
+        return
+    for item in legacy:
+        (
+            quiz_id,
+            phase,
+            slot,
+            source,
+            status,
+            content,
+            attempts,
+            last_error,
+            prompt_version,
+            used_fallback,
+            rubric_version,
+            created_at,
+            updated_at,
+        ) = item
+        connection.execute(
+            """
+            INSERT INTO assessment_items (
+                session_id, phase, source, slot, status, content, attempts, last_error,
+                prompt_version, rubric_version, is_fallback, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(session_id, phase, source, slot) DO NOTHING
+            """,
+            (
+                quiz_id,
+                phase,
+                str(source or ""),
+                int(slot),
+                status,
+                content,
+                int(attempts or 0),
+                last_error,
+                prompt_version,
+                rubric_version or "",
+                int(used_fallback or 0),
+                created_at,
+                updated_at,
+            ),
+        )
+    connection.commit()
 
 
 def load_session_map() -> dict:
@@ -110,6 +202,8 @@ def drop_session_prefix(prefix: str) -> None:
     connection = _connect()
     try:
         connection.execute("DELETE FROM session_kv WHERE key = ? OR key LIKE ?", (prefix, prefix + ":%"))
+        connection.execute("DELETE FROM assessment_item WHERE quiz_id = ?", (prefix,))
+        connection.execute("DELETE FROM assessment_items WHERE session_id = ?", (prefix,))
         connection.execute("DELETE FROM attempt WHERE quiz_id = ?", (prefix,))
         connection.commit()
     finally:
