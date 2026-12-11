@@ -4,7 +4,7 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { PhaseGate } from "@/components/phase-gate";
 import { fetchGenerationStatus, fetchMe, issueCertificate, loadScore, progress } from "@/lib/api";
-import { accessToken, currentUser, loginUrl, saveProfile } from "@/lib/auth";
+import { API_BASE, accessToken, currentUser, loginUrl, saveProfile } from "@/lib/auth";
 import { examPath, rememberExam } from "@/lib/exam-session";
 
 type Area = { name: string; score: number };
@@ -653,7 +653,11 @@ function Resultado() {
                         </p>
                       )}
                       <div className="flow-actions">
-                        <button className="btn btn-primary" type="button" onClick={() => window.print()}>Imprimir</button>
+                        {certId && (
+                          <a className="btn btn-primary" href={`${API_BASE}/api/v1/verify/${encodeURIComponent(certId)}/pdf`}>
+                            Baixar certificado em PDF
+                          </a>
+                        )}
                         <button className="btn btn-line" type="button" onClick={() => setPanel("")}>Fechar</button>
                       </div>
                     </>

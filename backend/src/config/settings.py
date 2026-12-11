@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     api_v1_prefix: str = "/api/v1"
 
     cors_origins: list[str] = ["http://localhost:3000"]
+    public_site_url: str = ""
+    next_public_site_url: str = ""
 
     database_url: str = "sqlite:///./trust_the_prompt_dev.db"
 
