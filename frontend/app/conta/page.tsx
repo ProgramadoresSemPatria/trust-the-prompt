@@ -110,16 +110,18 @@ export default function ContaPage() {
               onClose={() => setEditPanelOpen(false)}
             />
 
-            <IdentityVerification
-              status={account.user.kyc_status}
-              verified={account.user.kyc_verified}
-              starting={Boolean(account.busy.kyc)}
-              refreshing={Boolean(account.busy.kycRefresh)}
-              checkingReturn={checkingDiditReturn}
-              feedback={account.kycFeedback}
-              onStart={() => void account.startIdentityVerification()}
-              onRefresh={() => void account.refreshKycStatus()}
-            />
+            {account.user.kyc_verified !== true ? (
+              <IdentityVerification
+                status={account.user.kyc_status}
+                verified={account.user.kyc_verified}
+                starting={Boolean(account.busy.kyc)}
+                refreshing={Boolean(account.busy.kycRefresh)}
+                checkingReturn={checkingDiditReturn}
+                feedback={account.kycFeedback}
+                onStart={() => void account.startIdentityVerification()}
+                onRefresh={() => void account.refreshKycStatus()}
+              />
+            ) : null}
 
             <section className="account-v2-section account-v2-profile-section" id="perfil-extraido">
               <div className="account-v2-heading">
