@@ -10,6 +10,7 @@ import {
   listAssessments,
   progress,
   readPrivateFile,
+  startKycSession,
   updateCard,
   updateMe,
   updatePassword,
@@ -36,7 +37,7 @@ export type AccountDraft = {
   card: PublicCardDraft;
 };
 
-type BusyAction = "name" | "password" | "card" | "link" | "avatar" | "cv" | "cvDownload" | "abandon" | "resume" | "history";
+type BusyAction = "name" | "password" | "card" | "link" | "avatar" | "cv" | "cvDownload" | "abandon" | "resume" | "history" | "kyc" | "kycRefresh";
 
 type AssessmentsPayload = {
   attempts?: AccountAttempt[];
@@ -122,6 +123,7 @@ export function useAccount() {
   const [status, setStatus] = useState("");
   const [nameFeedback, setNameFeedback] = useState<AccountFormFeedback>(null);
   const [passwordFeedback, setPasswordFeedback] = useState<AccountFormFeedback>(null);
+  const [kycFeedback, setKycFeedback] = useState("");
   const [busy, setBusy] = useState<Partial<Record<BusyAction, boolean>>>({});
   const initialLoadRef = useRef<Promise<InitialLoad> | null>(null);
 
@@ -482,6 +484,58 @@ export function useAccount() {
     }
   }, [refreshHistory]);
 
+  const refreshKycStatus = useCallback(async () => {
+    setBusy((current) => ({ ...current, kycRefresh: true }));
+    setKycFeedback("");
+    try {
+      const payload = await fetchMe();
+      const error = payloadError(payload);
+      if (error) {
+        setKycFeedback("Não foi possível atualizar o status da verificação.");
+        return null;
+      }
+      const profile = payload as Profile;
+      saveProfile(profile);
+      setUser(profile);
+      return profile.kyc_status || (profile.kyc_verified ? "verified" : "unverified");
+    } catch {
+      setKycFeedback("Não foi possível atualizar o status da verificação.");
+      return null;
+    } finally {
+      setBusy((current) => ({ ...current, kycRefresh: false }));
+    }
+  }, []);
+
+  const startIdentityVerification = useCallback(async () => {
+    setBusy((current) => ({ ...current, kyc: true }));
+    setKycFeedback("");
+    try {
+      const payload = await startKycSession();
+      const error = payloadError(payload);
+      if (error) {
+        if (error.includes("já foi verificada")) {
+          await refreshKycStatus();
+          setKycFeedback("Sua identidade já foi verificada.");
+        } else if (error.includes("não está ativada")) {
+          setKycFeedback("Verificação de identidade indisponível no momento.");
+        } else {
+          setKycFeedback("Não foi possível iniciar a verificação. Tente novamente.");
+        }
+        return;
+      }
+      const verificationUrl = typeof payload?.verification_url === "string" ? payload.verification_url : "";
+      if (!verificationUrl) {
+        setKycFeedback("Não foi possível iniciar a verificação. Tente novamente.");
+        return;
+      }
+      window.location.assign(verificationUrl);
+    } catch {
+      setKycFeedback("Não foi possível iniciar a verificação. Tente novamente.");
+    } finally {
+      setBusy((current) => ({ ...current, kyc: false }));
+    }
+  }, [refreshKycStatus]);
+
   return {
     user,
     draft,
@@ -498,6 +552,7 @@ export function useAccount() {
     status,
     nameFeedback,
     passwordFeedback,
+    kycFeedback,
     busy,
     setStatus,
     setFullName: (fullName: string) => setDraft((current) => current ? { ...current, fullName } : current),
@@ -515,5 +570,7 @@ export function useAccount() {
     abandonAttempt,
     resumeAttempt,
     retryHistory,
+    refreshKycStatus,
+    startIdentityVerification,
   };
 }
