@@ -21,8 +21,8 @@ type Task = {
 };
 
 const TRY_LIMIT = 3;
-const DEBUG_LOAD_ATTEMPTS = 5;
-const DEBUG_LOAD_DELAY_MS = 3000;
+const DEBUG_LOAD_MAX_WAIT_MS = 12 * 60 * 1000;
+const DEBUG_LOAD_DELAY_MS = 2500;
 
 function sleep(ms: number) {
   return new Promise((resolve) => window.setTimeout(resolve, ms));
@@ -32,49 +32,64 @@ function debugLoadRetryable(error: string) {
   return /indisponível|tente novamente|não foi possível|serviço de ia|generating|preparando/i.test(error);
 }
 
-async function waitForDebugItemSlots(quizId: string, onNote: (text: string) => void) {
-  for (let attempt = 0; attempt < DEBUG_LOAD_ATTEMPTS * 2; attempt += 1) {
-    const gen = await fetchGenerationStatus(quizId).catch(() => null);
-    const slots = gen?.generation?.items?.debug;
-    if (Array.isArray(slots) && slots.length > 0) {
-      const pending = slots.filter((row) => !row.ready);
-      if (pending.length === 0) return true;
-      const labels = pending.map((row) => String(row.slot + 1)).join(" e ");
-      onNote(`Preparando desafio${pending.length > 1 ? "s" : ""} ${labels}…`);
-    } else if (attempt >= 1) {
-      return true;
+async function debugGenerationNote(
+  quizId: string,
+  onNote: (text: string) => void,
+): Promise<"failed" | "pending"> {
+  const gen = await fetchGenerationStatus(quizId).catch(() => null);
+  if (gen?.generation?.debug === "failed") return "failed";
+  const slots = gen?.generation?.items?.debug;
+  if (Array.isArray(slots) && slots.length > 0) {
+    const pending = slots.filter((row) => !row.ready);
+    if (pending.length === 0) {
+      onNote("Desafios prontos; carregando do cache…");
+      return "pending";
     }
-    await sleep(DEBUG_LOAD_DELAY_MS);
+    const labels = pending.map((row) => String(row.slot + 1)).join(" e ");
+    onNote(`Preparando desafio${pending.length > 1 ? "s" : ""} ${labels}…`);
+    return "pending";
   }
-  return false;
+  onNote("Aguardando a geração do debug…");
+  return "pending";
 }
 
 async function loadDebugWithRetry(
   quizId: string,
-  onRetry: (attempt: number) => void,
+  onRetry: (attempt: number, note?: string) => void,
 ) {
-  await waitForDebugItemSlots(quizId, (text) => onRetry(0));
-  let last: { error?: string; tasks?: Task[] } = { error: "Não foi possível abrir o debug." };
-  for (let attempt = 0; attempt < DEBUG_LOAD_ATTEMPTS; attempt += 1) {
-    const payload = await loadDebug(quizId);
-    if (Array.isArray(payload?.tasks) && payload.tasks.length > 0) {
-      return payload;
+  const started = Date.now();
+  let attempt = 0;
+  let lastError = "";
+  while (Date.now() - started < DEBUG_LOAD_MAX_WAIT_MS) {
+    const elapsedSeconds = Math.floor((Date.now() - started) / 1000);
+    onRetry(attempt);
+    try {
+      const payload = await loadDebug(quizId);
+      if (Array.isArray(payload?.tasks) && payload.tasks.length > 0) return payload;
+      if (payload?.status === "generating") {
+        lastError = "";
+      } else {
+        const message = typeof payload?.error === "string" ? payload.error : "";
+        if (message && !debugLoadRetryable(message)) return payload;
+        lastError = message;
+      }
+    } catch (error) {
+      lastError = error instanceof Error ? error.message : "Falha temporária de conexão";
     }
-    if (payload?.status === "generating") {
-      last = { error: "generating" };
-    } else {
-      last = payload || last;
+
+    const generationState = await debugGenerationNote(quizId, (text) => onRetry(attempt, text));
+    if (generationState === "failed") {
+      return { error: "A geração do debug falhou. Tente novamente para iniciar outra tentativa." };
     }
-    const message = payload?.status === "generating" ? "generating" : typeof payload?.error === "string" ? payload.error : "";
-    if (message && !debugLoadRetryable(message)) {
-      return payload;
-    }
-    if (attempt < DEBUG_LOAD_ATTEMPTS - 1) {
-      onRetry(attempt + 1);
-      await sleep(DEBUG_LOAD_DELAY_MS);
-    }
+    onRetry(attempt, `Preparando o debug… ${elapsedSeconds}s`);
+    attempt += 1;
+    await sleep(DEBUG_LOAD_DELAY_MS);
   }
-  return last;
+  return {
+    error: lastError
+      ? `O debug não ficou pronto após alguns minutos. Último erro: ${lastError}`
+      : "O debug ainda está sendo gerado após alguns minutos. Tente novamente em instantes.",
+  };
 }
 
 function formatRunMs(ms: number) {
@@ -148,9 +163,9 @@ function DebugScreen() {
       setSkipped(Array.isArray(state.debugSkipped) ? state.debugSkipped.map(String) : []);
       try {
         setGeneratingNote("Preparando o debug…");
-        const payload = await loadDebugWithRetry(quizId, (attempt) => {
+        const payload = await loadDebugWithRetry(quizId, (_attempt, note) => {
           if (!cancel) {
-            setGeneratingNote(`Preparando o debug… (${attempt + 1}/${DEBUG_LOAD_ATTEMPTS})`);
+            setGeneratingNote(note || "Preparando o debug…");
           }
         });
         if (cancel) return;

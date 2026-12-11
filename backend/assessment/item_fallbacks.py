@@ -83,28 +83,45 @@ def lab_fallback_brief(quiz_id: str, _slot: int = 0) -> dict:
     meta = sessions.get(f"{quiz_id}:meta") or {}
     area = str(meta.get("area") or "fullstack")
     label = eng.AREAS.get(area, eng.AREAS["fullstack"])["label"]
+    selected = [str(value).strip() for value in (meta.get("languages") or []) if str(value).strip()]
+    language = selected[0] if selected else "Python"
+    extension = {
+        "javascript": "js", "typescript": "ts", "java": "java", "go": "go",
+        "c#": "cs", "rust": "rs", "sql": "sql",
+    }.get(language.lower(), "py")
     return {
-        "title": f"Laboratório {label}",
-        "scenario": "Serviço interno com validação de entrada e resposta JSON.",
-        "brief": "Implemente uma função que valida um pedido e devolve status coerente com o contrato da API.",
+        "title": "Total do carrinho e taxa de entrega",
+        "language": language,
+        "scenario": f"Uma loja online da trilha {label} precisa calcular o valor dos pedidos antes de cobrar o cliente.",
+        "brief": "Implemente calcular_subtotal(itens). Cada item tem preco_centavos e quantidade. Retorne a soma de preco_centavos × quantidade para todos os itens. Comece com o arquivo vazio.",
         "client": {
-            "sistema": "Checkout",
-            "o_que_o_cliente_quer": "Rejeitar pedidos inválidos sem efeitos colaterais.",
-            "desafio": "Manter idempotência em retentativas.",
-            "uso_no_mundo_real": "Pagamentos e filas de pedidos.",
+            "sistema": "Checkout de uma loja online",
+            "o_que_o_cliente_quer": "Calcular corretamente o subtotal do carrinho antes do pagamento.",
+            "desafio": "Somar o preço de cada produto multiplicado pela quantidade, sem erros de arredondamento.",
+            "uso_no_mundo_real": "Exibir o valor dos itens no checkout antes de frete e pagamento.",
         },
         "examples": [
-            {"input": "{}", "output": '{"ok": false}', "reasoning": "Entrada vazia falha na validação."},
-            {"input": '{"sku": "A1"}', "output": '{"ok": true}', "reasoning": "SKU válido aceito."},
+            {"input": "[{preco_centavos: 1250, quantidade: 2}, {preco_centavos: 500, quantidade: 1}]", "output": "3000", "reasoning": "1250 × 2 + 500 × 1 = 3000 centavos."},
+            {"input": "[]", "output": "0", "reasoning": "Um carrinho sem itens tem subtotal zero."},
         ],
-        "change": "Passar a exigir campo quantidade positivo.",
-        "change_acceptance": ["Rejeita quantidade zero ou negativa."],
+        "change": "A loja agora cobra delivery_fee_centavos apenas quando o subtotal fica abaixo de 5000 centavos. Adapte calcular_subtotal(itens, delivery_fee_centavos) para retornar subtotal mais a taxa quando ela se aplica.",
+        "change_acceptance": ["A taxa é somada quando o subtotal é menor que 5000 centavos.", "A taxa não é somada a partir de 5000 centavos."],
         "change_revealed": False,
-        "pieces": [{"name": "validar", "file": "main.py", "function": "validar_pedido", "must": "retorna dict com chave ok"}],
-        "acceptance": ["Função retorna dict com boolean ok."],
-        "tests": [{"function": "validar_pedido", "args": [{}], "expected": {"ok": False}}],
+        "change_completed": False,
+        "pieces": [{"name": "Subtotal do carrinho", "file": f"main.{extension}", "function": "calcular_subtotal", "variables": ["itens"], "must": "retorna a soma de preço em centavos multiplicado pela quantidade"}],
+        "acceptance": ["Cada preço é expresso em centavos.", "O subtotal é a soma de preço × quantidade."],
+        "tests": [
+            {"file": f"main.{extension}", "function": "calcular_subtotal", "args": [[{"preco_centavos": 1250, "quantidade": 2}, {"preco_centavos": 500, "quantidade": 1}]], "expected": 3000},
+            {"file": f"main.{extension}", "function": "calcular_subtotal", "args": [[]], "expected": 0},
+            {"file": f"main.{extension}", "function": "calcular_subtotal", "args": [[{"preco_centavos": 299, "quantidade": 3}]], "expected": 897},
+        ],
+        "change_tests": [
+            {"file": f"main.{extension}", "function": "calcular_subtotal", "args": [[{"preco_centavos": 1000, "quantidade": 3}], 500], "expected": 3500},
+            {"file": f"main.{extension}", "function": "calcular_subtotal", "args": [[{"preco_centavos": 3000, "quantidade": 2}], 500], "expected": 6000},
+            {"file": f"main.{extension}", "function": "calcular_subtotal", "args": [[], 500], "expected": 500},
+        ],
         "chat": [],
-        "files": [{"name": "main.py", "code": "def validar_pedido(pedido):\n    return {'ok': bool(pedido)}\n"}],
+        "files": [],
     }
 
 

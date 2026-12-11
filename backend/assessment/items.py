@@ -519,7 +519,26 @@ def _generate_one_slot(
             try:
                 from llm_context import reset_llm_context, set_llm_context
 
-                token = set_llm_context(session_id=quiz_id, phase=phase, slot=slot)
+                request_started_perf = 0.0
+                if phase in (PHASE_QUIZ, PHASE_DEBUG):
+                    try:
+                        import main as eng
+
+                        meta = eng.load_sessions().get(quiz_id + ":meta") or {}
+                        timer_key = (
+                            "quiz_request_started_perf"
+                            if phase == PHASE_QUIZ
+                            else "debug_prefetch_started_perf"
+                        )
+                        request_started_perf = float(meta.get(timer_key) or 0.0)
+                    except Exception:
+                        request_started_perf = 0.0
+                token = set_llm_context(
+                    session_id=quiz_id,
+                    phase=phase,
+                    slot=slot,
+                    request_started_perf=request_started_perf,
+                )
             except Exception:
                 token = None
             try:
@@ -533,6 +552,17 @@ def _generate_one_slot(
                     except Exception:
                         pass
             mark_item_ready(quiz_id, phase, slot, content, prompt_version=prompt_version)
+            if phase == PHASE_DEBUG:
+                logger.info(
+                    "debug_item_cached quiz_id=%s slot=%s used_fallback=0 ms=%s",
+                    quiz_id,
+                    slot + 1,
+                    int((time.perf_counter() - started) * 1000),
+                )
+                print(
+                    f"[debug-cache] desafio {slot + 1} salvo no cache quiz_id={quiz_id}",
+                    flush=True,
+                )
             logger.info(
                 "item_ready quiz_id=%s phase=%s slot=%s ms=%s",
                 quiz_id,
@@ -556,6 +586,13 @@ def _generate_one_slot(
         except Exception as exc:
             error = str(exc) or "falha"
             mark_item_failed(quiz_id, phase, slot, error)
+            if phase == PHASE_LAB_BRIEF:
+                logger.exception(
+                    "lab_brief_generation_exception quiz_id=%s slot=%s attempt=%s",
+                    quiz_id,
+                    slot,
+                    int((item or {}).get("attempts") or 0),
+                )
             logger.warning(
                 "item_failed quiz_id=%s phase=%s slot=%s error=%s ms=%s",
                 quiz_id,
@@ -617,6 +654,7 @@ def ensure_items(
     *,
     sources: list[str | None] | None = None,
     max_concurrency: int = 2,
+    slot_max_attempts: int | None = None,
     fallback: Callable[[str, int], Any] | None = None,
     deadline_at: float | None = None,
 ) -> bool:
@@ -652,6 +690,16 @@ def ensure_items(
                     prompt_version="deadline-fallback",
                     force=not claimed,
                 )
+                if phase == PHASE_DEBUG:
+                    logger.info(
+                        "debug_item_cached quiz_id=%s slot=%s used_fallback=1 reason=deadline",
+                        quiz_id,
+                        slot + 1,
+                    )
+                    print(
+                        f"[debug-cache] desafio {slot + 1} salvo via fallback por deadline quiz_id={quiz_id}",
+                        flush=True,
+                    )
                 if phase == PHASE_QUIZ:
                     try:
                         from items_ensure import on_quiz_slot_ready
@@ -662,7 +710,13 @@ def ensure_items(
                 return True
         except Exception:
             pass
-        ok = _generate_one_slot(quiz_id, phase, slot, generator)
+        ok = _generate_one_slot(
+            quiz_id,
+            phase,
+            slot,
+            generator,
+            max_attempts=slot_max_attempts,
+        )
         if ok:
             return True
         if fallback:
@@ -683,6 +737,16 @@ def ensure_items(
                         prompt_version="fallback",
                         force=not claimed,
                     )
+                    if phase == PHASE_DEBUG:
+                        logger.info(
+                            "debug_item_cached quiz_id=%s slot=%s used_fallback=1 reason=generation_failed",
+                            quiz_id,
+                            slot + 1,
+                        )
+                        print(
+                            f"[debug-cache] desafio {slot + 1} salvo via fallback após falha da LLM quiz_id={quiz_id}",
+                            flush=True,
+                        )
                     logger.info(
                         "item_fallback quiz_id=%s phase=%s slot=%s attempts=%s",
                         quiz_id,
@@ -690,6 +754,12 @@ def ensure_items(
                         slot,
                         int(item.get("attempts") or 0),
                     )
+                    if phase == PHASE_LAB_BRIEF:
+                        print(
+                            f"[lab-cache] usando desafio de fallback quiz_id={quiz_id} slot={slot + 1} "
+                            f"tentativas_llm={int(item.get('attempts') or 0)} editor_vazio=1",
+                            flush=True,
+                        )
                     if phase == PHASE_QUIZ:
                         try:
                             from items_ensure import on_quiz_slot_ready
@@ -698,7 +768,13 @@ def ensure_items(
                         except Exception:
                             pass
                     return True
-        return _generate_one_slot(quiz_id, phase, slot, generator)
+        return _generate_one_slot(
+            quiz_id,
+            phase,
+            slot,
+            generator,
+            max_attempts=slot_max_attempts,
+        )
 
     workers = min(max_concurrency, len(pending_slots))
     with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="ensure-items") as executor:

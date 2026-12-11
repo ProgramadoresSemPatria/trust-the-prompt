@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { AccountBar } from "@/components/account-bar";
+import { API_BASE } from "@/lib/auth";
 import { faqs, slides, tracks } from "./content";
 
 export function HomeLanding() {
@@ -13,6 +14,13 @@ export function HomeLanding() {
   const [score, setScore] = useState(0);
   const [progress, setProgress] = useState(0);
   const counted = useRef(false);
+
+  useEffect(() => {
+    void fetch(`${API_BASE}/api/v1/assessments/warmup/embedder`, {
+      method: "POST",
+      keepalive: true,
+    }).catch(() => undefined);
+  }, []);
 
   useEffect(() => {
     const nodes = slides

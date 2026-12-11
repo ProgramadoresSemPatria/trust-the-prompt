@@ -1,5 +1,6 @@
 import logging
 import re
+import threading
 import time
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
@@ -47,6 +48,7 @@ from src.modules.assessments.engine import (
     run_phase_enter,
     run_grade,
     EARLY_PREFETCH_ENABLED,
+    load_sessions,
     run_prefetch,
     run_post_defense_scoring,
     schedule_stage_pipeline,
@@ -74,6 +76,38 @@ router = APIRouter(prefix="/assessments", tags=["Prova"])
 verify_router = APIRouter(tags=["Certificado"])
 notifications_router = APIRouter(tags=["Notificações"])
 logger = logging.getLogger(__name__)
+_QUIZ_FIRST_QUESTION_SERVED_LOCK = threading.Lock()
+_QUIZ_FIRST_QUESTION_SERVED: set[str] = set()
+
+
+def _log_first_quiz_question_served(quiz_id: str, source: str) -> None:
+    with _QUIZ_FIRST_QUESTION_SERVED_LOCK:
+        if quiz_id in _QUIZ_FIRST_QUESTION_SERVED:
+            return
+        _QUIZ_FIRST_QUESTION_SERVED.add(quiz_id)
+    try:
+        meta = load_sessions().get(quiz_id + ":meta") or {}
+        request_started = float(meta.get("quiz_request_started_perf") or 0.0)
+        elapsed_ms = int((time.perf_counter() - request_started) * 1000) if request_started > 0 else -1
+    except Exception:
+        elapsed_ms = -1
+    logger.info(
+        "quiz_first_question_served quiz_id=%s elapsed_since_click_ms=%s source=%s",
+        quiz_id,
+        elapsed_ms,
+        source,
+    )
+    print(
+        f"[quiz-timing] primeira pergunta entregue ao frontend quiz_id={quiz_id} ms_desde_clique={elapsed_ms} origem={source}",
+        flush=True,
+    )
+
+
+@router.post("/warmup/embedder", status_code=status.HTTP_202_ACCEPTED)
+def warmup_embedder():
+    from store import schedule_embedding_model_warmup
+
+    return {"status": schedule_embedding_model_warmup()}
 
 
 def _sanitized_engine_error(exc: RuntimeError) -> str:
@@ -241,6 +275,9 @@ def start_assessment(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    request_started_perf = time.perf_counter()
+    logger.info("quiz_request_received user_id=%s track=%s", user.id, payload.area)
+    print(f"[quiz-timing] requisição recebida user_id={user.id} trilha={payload.area}", flush=True)
     open_row = _open_row(db, user.id)
     if open_row:
         raise HTTPException(
@@ -265,6 +302,7 @@ def start_assessment(
             },
         )
     body = with_user(payload.model_dump(), user.id)
+    body["_quiz_request_started_perf"] = request_started_perf
     result = _call_engine(run_quiz, body)
     questions = result.get("questions") if isinstance(result, dict) else None
     streaming = isinstance(result, dict) and result.get("status") == "generating"
@@ -293,6 +331,20 @@ def start_assessment(
     db.add(row)
     db.commit()
     _remember(db, row)
+    response_ms = int((time.perf_counter() - request_started_perf) * 1000)
+    logger.info(
+        "quiz_start_api_response quiz_id=%s status=%s initial_questions=%s ms=%s",
+        row.quiz_id,
+        result.get("status") or "ready",
+        len(questions) if isinstance(questions, list) else 0,
+        response_ms,
+    )
+    print(
+        f"[quiz-timing] resposta inicial da API quiz_id={row.quiz_id} status={result.get('status') or 'ready'} perguntas_iniciais={len(questions) if isinstance(questions, list) else 0} ms_desde_clique={response_ms}",
+        flush=True,
+    )
+    if isinstance(questions, list) and questions:
+        _log_first_quiz_question_served(row.quiz_id, "start_response")
     return result
 
 
@@ -315,7 +367,7 @@ def generation_status(
     db: Session = Depends(get_db),
 ):
     row = _load_attempt(db, quizId, user)
-    return _call_engine(
+    result = _call_engine(
         run_generation,
         {
             "quizId": row.quiz_id,
@@ -325,6 +377,13 @@ def generation_status(
             "after": after,
         },
     )
+    if phase == "quiz":
+        generation = result.get("generation") if isinstance(result, dict) else None
+        stream = generation.get("stream") if isinstance(generation, dict) else None
+        items = stream.get("items") if isinstance(stream, dict) else None
+        if isinstance(items, list) and any(int(item.get("slot", -1)) == 0 for item in items if isinstance(item, dict)):
+            _log_first_quiz_question_served(row.quiz_id, "generation_poll")
+    return result
 
 
 @router.get("/current")

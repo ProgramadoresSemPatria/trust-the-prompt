@@ -29,6 +29,15 @@ from items import (
 )
 
 logger = logging.getLogger(__name__)
+_DEBUG_PREFETCH_LOCK = threading.Lock()
+_DEBUG_PREFETCH_RUNNING: set[str] = set()
+_FIRST_QUIZ_QUESTION_READY_LOCK = threading.Lock()
+_FIRST_QUIZ_QUESTION_READY: set[str] = set()
+_QUIZ_ALL_QUESTIONS_READY_LOCK = threading.Lock()
+_QUIZ_ALL_QUESTIONS_READY: set[str] = set()
+_QUIZ_ENSURE_RUNNING_LOCK = threading.Lock()
+_QUIZ_ENSURE_RUNNING: set[str] = set()
+_QUIZ_RECOVERY_QUEUED: set[str] = set()
 
 USE_ASSESSMENT_ITEMS = os.environ.get("USE_ASSESSMENT_ITEMS", "true").lower() not in ("0", "false", "no")
 USE_QUIZ_STREAMING = os.environ.get("USE_QUIZ_STREAMING", "true").lower() not in ("0", "false", "no")
@@ -88,6 +97,63 @@ def on_quiz_slot_ready(quiz_id: str) -> None:
         ready=int(ready),
     )
     _apply_quiz_items_to_session(quiz_id)
+    first_item = next(
+        (
+            row
+            for row in list_items(quiz_id, PHASE_QUIZ)
+            if int(row.get("slot", -1)) == 0 and row.get("status") == ITEM_STATUS_PRONTO
+        ),
+        None,
+    )
+    if first_item:
+        with _FIRST_QUIZ_QUESTION_READY_LOCK:
+            should_log_first_ready = quiz_id not in _FIRST_QUIZ_QUESTION_READY
+            if should_log_first_ready:
+                _FIRST_QUIZ_QUESTION_READY.add(quiz_id)
+        if should_log_first_ready:
+            try:
+                meta = eng.load_sessions().get(quiz_id + ":meta") or {}
+                request_started = float(meta.get("quiz_request_started_perf") or 0.0)
+                elapsed_ms = int((__import__("time").perf_counter() - request_started) * 1000) if request_started > 0 else -1
+            except Exception:
+                elapsed_ms = -1
+            logger.info(
+                "quiz_first_question_backend_ready quiz_id=%s elapsed_since_click_ms=%s item_status=%s",
+                quiz_id,
+                elapsed_ms,
+                first_item.get("status"),
+            )
+            print(
+                f"[quiz-timing] primeira pergunta pronta no backend quiz_id={quiz_id} ms_desde_clique={elapsed_ms}",
+                flush=True,
+            )
+    if ready >= eng.QUIZ_QUESTION_COUNT:
+        with _QUIZ_ALL_QUESTIONS_READY_LOCK:
+            should_start_debug = quiz_id not in _QUIZ_ALL_QUESTIONS_READY
+            if should_start_debug:
+                _QUIZ_ALL_QUESTIONS_READY.add(quiz_id)
+        if should_start_debug:
+            try:
+                meta = eng.load_sessions().get(quiz_id + ":meta") or {}
+                request_started = float(meta.get("quiz_request_started_perf") or 0.0)
+                elapsed_since_click_ms = (
+                    int((__import__("time").perf_counter() - request_started) * 1000)
+                    if request_started > 0
+                    else -1
+                )
+            except Exception:
+                elapsed_since_click_ms = -1
+            logger.info(
+                "quiz_all_questions_ready quiz_id=%s ready=%s elapsed_since_click_ms=%s action=debug_prefetch",
+                quiz_id,
+                ready,
+                elapsed_since_click_ms,
+            )
+            print(
+                f"[debug-prefetch] quiz completo {ready}/{eng.QUIZ_QUESTION_COUNT} ms_desde_clique={elapsed_since_click_ms}; iniciando geração do debug agora quiz_id={quiz_id}",
+                flush=True,
+            )
+            schedule_prepare_debug(quiz_id, trigger="quiz_all_questions_ready")
 
 
 def _force_quiz_fallback_slot(quiz_id: str, slot: int, reason: str = "") -> bool:
@@ -184,6 +250,11 @@ def _apply_debug_items_to_session(quiz_id: str) -> bool:
     sessions[quiz_id + ":debug"] = tasks
     eng._sync_stage_status(sessions, quiz_id, "debug", "ready")
     eng.save_sessions(sessions, quiz_id)
+    logger.info("debug_items_cached quiz_id=%s count=%s source=assessment_items", quiz_id, len(tasks))
+    print(
+        f"[debug-cache] dois desafios prontos e salvos no cache do quiz quiz_id={quiz_id}",
+        flush=True,
+    )
     return True
 
 
@@ -214,7 +285,8 @@ def ensure_debug_items(quiz_id: str) -> bool:
         PHASE_DEBUG,
         eng.DEBUG_CHALLENGE_COUNT,
         _debug_generator,
-        max_concurrency=_fast_max_concurrency(2),
+        max_concurrency=eng.DEBUG_CHALLENGE_COUNT,
+        slot_max_attempts=1,
         fallback=_debug_fallback,
         deadline_at=_phase_deadline_at(),
     )
@@ -236,6 +308,18 @@ def _apply_lab_brief_to_session(quiz_id: str) -> bool:
     sessions[quiz_id + ":project-brief"] = project
     eng._sync_stage_status(sessions, quiz_id, "lab", "ready")
     eng.save_sessions(sessions, quiz_id)
+    logger.info(
+        "lab_brief_cached quiz_id=%s source=assessment_items examples=%s pieces=%s tests=%s",
+        quiz_id,
+        len(project.get("examples") or []),
+        len(project.get("pieces") or []),
+        len(project.get("tests") or []),
+    )
+    print(
+        f"[lab-cache] desafio salvo no cache quiz_id={quiz_id} exemplos={len(project.get('examples') or [])} "
+        f"editor_vazio={int(not any(str(row.get('code') or '').strip() for row in project.get('files') or [] if isinstance(row, dict)))}",
+        flush=True,
+    )
     return True
 
 
@@ -632,6 +716,10 @@ def _quiz_generator(quiz_id: str, slot: int) -> tuple[dict, str]:
     data, _tokens = eng.ask_json(static + "\n\n" + dynamic, attempts=1, temperature=0.85)
     raw = data.get("questions") if isinstance(data, dict) else None
     if not isinstance(raw, list) or not raw or not isinstance(raw[0], dict):
+        print(
+            f"[quiz-llm] validação estrutural reprovada quiz_id={quiz_id} pergunta={slot + 1} resultado=parse_invalido",
+            flush=True,
+        )
         logger.warning(
             "quiz_gen_parse_failed quiz_id=%s slot=%s batch=%s attempt=%s ms=%s",
             quiz_id,
@@ -646,6 +734,10 @@ def _quiz_generator(quiz_id: str, slot: int) -> tuple[dict, str]:
     item["characteristic"] = topic
     q, err = eng._validated_quiz_item(item, topic)
     if not q:
+        print(
+            f"[quiz-llm] validação estrutural reprovada quiz_id={quiz_id} pergunta={slot + 1} motivo={(err or 'validação quiz')[:120]}",
+            flush=True,
+        )
         logger.warning(
             "quiz_gen_validation_failed quiz_id=%s slot=%s batch=%s attempt=%s reason=%s ms=%s",
             quiz_id,
@@ -663,6 +755,17 @@ def _quiz_generator(quiz_id: str, slot: int) -> tuple[dict, str]:
     random.shuffle(order)
     q["choices"] = [q["choices"][i] for i in order]
     q["correct"] = order.index(correct)
+    logger.info(
+        "quiz_model_quality_check quiz_id=%s slot=%s result=valid check=structure topic=%s choice_count=%s",
+        quiz_id,
+        slot + 1,
+        topic,
+        len(q["choices"]),
+    )
+    print(
+        f"[quiz-llm] validação estrutural aprovada quiz_id={quiz_id} pergunta={slot + 1} tema={topic} alternativas={len(q['choices'])} tokens={_tokens}",
+        flush=True,
+    )
     logger.info(
         "quiz_gen_ok quiz_id=%s slot=%s batch=%s attempt=%s ms=%s",
         quiz_id,
@@ -742,11 +845,84 @@ def ensure_quiz_items(quiz_id: str) -> bool:
 
 
 def schedule_ensure_quiz(quiz_id: str) -> None:
+    quiz_id = str(quiz_id or "")
+    if not quiz_id:
+        return
+    with _QUIZ_ENSURE_RUNNING_LOCK:
+        if quiz_id in _QUIZ_ENSURE_RUNNING:
+            return
+        _QUIZ_ENSURE_RUNNING.add(quiz_id)
     try:
         ensure_quiz_items(quiz_id)
     except Exception as error:
         logger.exception("ensure_quiz_items_failed quiz_id=%s error=%s", quiz_id, str(error)[:200])
         _set_quiz_gen_status(quiz_id, "failed", error=str(error)[:200])
+    finally:
+        with _QUIZ_ENSURE_RUNNING_LOCK:
+            _QUIZ_ENSURE_RUNNING.discard(quiz_id)
+
+
+def schedule_recover_incomplete_quiz(quiz_id: str) -> bool:
+    """Tenta uma única recuperação automática se o streaming terminou incompleto."""
+    eng = _eng()
+    quiz_id = str(quiz_id or "")
+    if not quiz_id:
+        return False
+    with _QUIZ_ENSURE_RUNNING_LOCK:
+        if quiz_id in _QUIZ_ENSURE_RUNNING or quiz_id in _QUIZ_RECOVERY_QUEUED:
+            return False
+        sessions = eng.load_sessions()
+        gen = sessions.get(quiz_id + ":quiz-gen") or {}
+        if not isinstance(gen, dict) or gen.get("status") not in ("partial", "failed"):
+            return False
+        ready = sum(
+            1
+            for row in list_items(quiz_id, PHASE_QUIZ)
+            if row.get("status") == ITEM_STATUS_PRONTO
+            and 0 <= int(row.get("slot", -1)) < eng.QUIZ_QUESTION_COUNT
+        )
+        if ready >= eng.QUIZ_QUESTION_COUNT or int(gen.get("recovery_attempts") or 0) >= 1:
+            return False
+        _QUIZ_RECOVERY_QUEUED.add(quiz_id)
+        gen.update(
+            {
+                "status": "running",
+                "ready": ready,
+                "expected": int(eng.QUIZ_QUESTION_COUNT),
+                "recovery_attempts": int(gen.get("recovery_attempts") or 0) + 1,
+                "recovery_reason": f"partial_{ready}_of_{eng.QUIZ_QUESTION_COUNT}",
+            }
+        )
+        sessions[quiz_id + ":quiz-gen"] = gen
+        eng.save_sessions(sessions, quiz_id)
+    try:
+        from perf_cache import bump_generation_cache
+
+        bump_generation_cache(quiz_id)
+    except Exception:
+        pass
+    logger.warning(
+        "quiz_recovery_started quiz_id=%s ready=%s expected=%s attempt=%s",
+        quiz_id,
+        ready,
+        eng.QUIZ_QUESTION_COUNT,
+        gen["recovery_attempts"],
+    )
+    def recover() -> None:
+        try:
+            with _QUIZ_ENSURE_RUNNING_LOCK:
+                _QUIZ_RECOVERY_QUEUED.discard(quiz_id)
+            schedule_ensure_quiz(quiz_id)
+        finally:
+            with _QUIZ_ENSURE_RUNNING_LOCK:
+                _QUIZ_RECOVERY_QUEUED.discard(quiz_id)
+
+    threading.Thread(
+        target=recover,
+        name=f"quiz-recover-{quiz_id[:6]}",
+        daemon=True,
+    ).start()
+    return True
 
 
 def _chain_prefetch_lab_enabled() -> bool:
@@ -756,7 +932,7 @@ def _chain_prefetch_lab_enabled() -> bool:
 def run_prepare_on_phase_enter(quiz_id: str, phase: str) -> None:
     phase = str(phase or "").lower()
     if phase == "quiz":
-        _prepare_debug_worker(quiz_id)
+        schedule_prepare_debug(quiz_id, trigger="phase_enter_quiz")
     elif phase == "debug":
         _prepare_lab_worker(quiz_id)
         from items import PHASE_LAB_OBJECTIVE, PHASE_LAB_CHANGE
@@ -779,9 +955,24 @@ def schedule_run_prepare_on_phase_enter(quiz_id: str, phase: str) -> None:
     ).start()
 
 
-def _prepare_debug_worker(quiz_id: str) -> None:
+def _prepare_debug_worker(quiz_id: str, *, force: bool = False) -> None:
+    started = __import__("time").perf_counter()
     try:
-        ok = ensure_debug_items(quiz_id)
+        eng = _eng()
+        result = eng._generate_debug_if_missing(quiz_id, force=force)
+        ok = bool(result.get("ok"))
+        logger.info(
+            "debug_prefetch_finished quiz_id=%s ok=%s ms=%s",
+            quiz_id,
+            int(ok),
+            int((__import__("time").perf_counter() - started) * 1000),
+        )
+        if not ok:
+            logger.warning(
+                "debug_prefetch_not_ready quiz_id=%s error=%s",
+                quiz_id,
+                str(result.get("error") or "unknown")[:160],
+            )
         if ok and _chain_prefetch_lab_enabled():
             threading.Thread(
                 target=_prepare_lab_worker,
@@ -791,6 +982,9 @@ def _prepare_debug_worker(quiz_id: str) -> None:
             ).start()
     except Exception as error:
         logger.warning("ensure_debug_items_failed quiz_id=%s error=%s", quiz_id, error)
+    finally:
+        with _DEBUG_PREFETCH_LOCK:
+            _DEBUG_PREFETCH_RUNNING.discard(quiz_id)
 
 
 def _prepare_lab_worker(quiz_id: str) -> None:
@@ -800,13 +994,92 @@ def _prepare_lab_worker(quiz_id: str) -> None:
         logger.warning("ensure_lab_brief_failed quiz_id=%s error=%s", quiz_id, error)
 
 
-def schedule_prepare_debug(quiz_id: str) -> None:
-    threading.Thread(
-        target=_prepare_debug_worker,
-        args=(str(quiz_id),),
-        name=f"prefetch-debug-{str(quiz_id)[:6]}",
-        daemon=True,
-    ).start()
+def schedule_prepare_debug(
+    quiz_id: str,
+    *,
+    trigger: str = "quiz_all_questions_ready",
+    force: bool = False,
+) -> None:
+    quiz_id = str(quiz_id or "")
+    if not quiz_id:
+        return
+    eng = _eng()
+    sessions = eng.load_sessions()
+    quiz_ready = len(eng._public_quiz_questions(quiz_id, sessions)) >= eng.QUIZ_QUESTION_COUNT
+    if not quiz_ready:
+        rows = list_items(quiz_id, PHASE_QUIZ)
+        ready = sum(
+            1
+            for row in rows
+            if row.get("status") == ITEM_STATUS_PRONTO
+            and 0 <= int(row.get("slot", -1)) < eng.QUIZ_QUESTION_COUNT
+        )
+        logger.info(
+            "debug_prefetch_deferred quiz_id=%s trigger=%s ready=%s expected=%s reason=quiz_incomplete",
+            quiz_id,
+            trigger,
+            ready,
+            eng.QUIZ_QUESTION_COUNT,
+        )
+        return
+    with _DEBUG_PREFETCH_LOCK:
+        if quiz_id in _DEBUG_PREFETCH_RUNNING:
+            logger.info(
+                "debug_prefetch_already_running quiz_id=%s trigger=%s",
+                quiz_id,
+                trigger,
+            )
+            print(
+                f"[debug-prefetch] já em andamento quiz_id={quiz_id} trigger_duplicado={trigger}",
+                flush=True,
+            )
+            return
+        _DEBUG_PREFETCH_RUNNING.add(quiz_id)
+    try:
+        sessions = eng.load_sessions()
+        if force:
+            prefetch = eng._ensure_prefetch_record(sessions, quiz_id)
+            if str((prefetch.get("debug") or {}).get("status") or "pending") == "failed":
+                prefetch["debug"]["status"] = "pending"
+                prefetch["debug"]["error"] = ""
+                prefetch["debug"]["updated_at"] = int(__import__("time").time())
+                sessions[quiz_id + ":prefetch"] = prefetch
+                eng.save_sessions(sessions, quiz_id)
+        meta = sessions.get(quiz_id + ":meta") or {}
+        if not meta.get("debug_prefetch_started_perf"):
+            meta["debug_prefetch_started_perf"] = __import__("time").perf_counter()
+            sessions[quiz_id + ":meta"] = meta
+            eng.save_sessions(sessions, quiz_id)
+        request_started = float(meta.get("quiz_request_started_perf") or 0.0)
+        elapsed_since_click_ms = (
+            int((__import__("time").perf_counter() - request_started) * 1000)
+            if request_started > 0
+            else -1
+        )
+    except Exception:
+        elapsed_since_click_ms = -1
+    logger.info(
+        "debug_prefetch_started quiz_id=%s trigger=%s elapsed_since_click_ms=%s",
+        quiz_id,
+        trigger,
+        elapsed_since_click_ms,
+    )
+    print(
+        f"[debug-prefetch] iniciando chamadas à LLM quiz_id={quiz_id} trigger={trigger} ms_desde_clique={elapsed_since_click_ms}",
+        flush=True,
+    )
+    try:
+        threading.Thread(
+            target=_prepare_debug_worker,
+            kwargs={"force": force},
+            args=(quiz_id,),
+            name=f"prefetch-debug-{quiz_id[:6]}",
+            daemon=True,
+        ).start()
+    except Exception:
+        with _DEBUG_PREFETCH_LOCK:
+            _DEBUG_PREFETCH_RUNNING.discard(quiz_id)
+        raise
 
 
 def schedule_prepare_lab(quiz_id: str) -> None:

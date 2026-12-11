@@ -28,6 +28,7 @@ type Project = {
   title: string;
   scenario?: string;
   brief: string;
+  language?: string;
   client?: ClientBrief;
   examples?: Example[];
   pieces?: Piece[];
@@ -41,7 +42,22 @@ type Project = {
   phaseRunsLimit?: number;
   phaseNoticeDismissed?: boolean;
   showPhaseNotice?: boolean;
+  changeAcceptance?: string[];
+  changeCompleted?: boolean;
+  changeExhausted?: boolean;
 };
+
+function emptyLabFile(language?: string): Source {
+  const normalized = (language || "Python").trim().toLowerCase();
+  const extension = normalized === "javascript" ? "js"
+    : normalized === "typescript" ? "ts"
+      : normalized === "java" ? "java"
+        : normalized === "go" ? "go"
+          : normalized === "c#" ? "cs"
+            : normalized === "rust" ? "rs"
+              : normalized === "sql" ? "sql" : "py";
+  return { name: `main.${extension}`, code: "" };
+}
 
 function ProjectScreen() {
   const router = useRouter();
@@ -84,7 +100,10 @@ function ProjectScreen() {
 
   function addDefenseQuestion(slot: number, question: DefenseQuestion) {
     if (slot < 0 || slot >= DEFENSE_COUNT) return;
-    defenseSlots.current[slot] = question;
+    // Defense questions are always open-ended. Streamed item content carries
+    // the internal rubric kind (e.g. "decisao"), while the regular project
+    // payload already maps it to the UI kind "text". Normalize both paths.
+    defenseSlots.current[slot] = { ...question, kind: "text", options: [] };
     const contiguous: DefenseQuestion[] = [];
     for (let index = 0; index < DEFENSE_COUNT; index += 1) {
       const item = defenseSlots.current[index];
@@ -178,6 +197,9 @@ function ProjectScreen() {
           setFiles(payload.files);
           setOpen(0);
           setRename(payload.files[0]?.name || "");
+        } else {
+          setFiles([emptyLabFile(payload.language || payload.languages?.[0])]);
+          setOpen(0);
         }
         setStatus("");
       })
@@ -264,6 +286,8 @@ function ProjectScreen() {
           phaseRunsUsed: Number(payload.phaseRunsUsed || 0),
           phaseRunsRemaining: Number(payload.phaseRunsRemaining || 0),
           phaseRunsLimit: Number(payload.phaseRunsLimit || limit),
+          changeCompleted: Boolean(payload.changeCompleted ?? current.changeCompleted),
+          changeExhausted: Boolean(payload.changeExhausted ?? current.changeExhausted),
           showPhaseNotice: payload.phaseTransitioned ? true : current.showPhaseNotice,
         } : current);
       }
@@ -273,7 +297,7 @@ function ProjectScreen() {
       }
       setLog((current) => [
         ...current,
-        ...(payload.phaseTransitioned ? ["── PLANO MUDOU: nova fase ──"] : []),
+        ...(payload.phaseTransitioned ? ["── O DESAFIO MUDOU: nova fase ──"] : []),
         "$ testes ocultos",
         [attempt, body].filter(Boolean).join("\n"),
       ]);
@@ -436,6 +460,8 @@ function ProjectScreen() {
   }
 
   const defenseQuestion = defenseAccepted ? defense[defenseStep] : undefined;
+  const changeAvailable = Boolean(change && change !== "O plano mudou.");
+  const changeComplete = Boolean(project?.changeCompleted || project?.changeExhausted);
 
   if (defenseGate && !(defenseAccepted && defense.length)) {
     return (
@@ -474,8 +500,8 @@ function ProjectScreen() {
   return (
     <main className="flow lab-page">
       <div className="wrap">
-        <p className="kicker">{defenseQuestion ? `3.3 · Defesa ${defenseStep + 1} de ${DEFENSE_COUNT}` : change && change !== "O plano mudou." ? "3.2 · Mudança de plano" : `Passo 4 de 4 · ${project?.label || "Laboratório"}`}</p>
-        {!defenseQuestion && <h1>{project?.title || "Monte as peças."}</h1>}
+        <p className="kicker">{defenseQuestion ? `3.3 · Defesa ${defenseStep + 1} de ${DEFENSE_COUNT}` : change && change !== "O plano mudou." ? "3.2 · Mudança do desafio" : `Passo 4 de 4 · ${project?.label || "Laboratório"}`}</p>
+        {!defenseQuestion && <h1>{project?.title || "Implemente do zero."}</h1>}
         {!project && <p className="lead">{status}</p>}
         {defenseQuestion && (
           <NoCopy className="plea" as="section">
@@ -554,7 +580,7 @@ function ProjectScreen() {
           <>
           {phaseNoticeOpen && (
             <div className="debug-warning lab-phase-notice" role="alert">
-              <span>ATENÇÃO: O PLANO MUDOU. Leia o novo requisito com cuidado. Seu contador de rodagens foi zerado: você tem 4 rodagens nesta fase.</span>
+              <span>O DESAFIO MUDOU. Leia o novo requisito com cuidado. Seu contador foi zerado: você tem 4 rodagens para adaptar a solução.</span>
               <button className="btn btn-line" type="button" onClick={() => void dismissPhaseNotice()} disabled={busy}>Entendi</button>
             </div>
           )}
@@ -562,7 +588,7 @@ function ProjectScreen() {
             <NoCopy className="bench-brief" as="aside">
               <p className="exam-card-kicker">O que entregar</p>
               <p className="bench-lead">
-                Escreva o código no campo escuro. Rodar dispara 3 testes ocultos. Você tem até 4 rodagens no objetivo e mais 4 quando o plano mudar. Print da resposta não passa. Um arquivo vazio não conta.
+                Comece com o arquivo vazio e implemente a função pedida. Rodar dispara 3 testes ocultos. Você tem até 4 rodagens no objetivo e mais 4 quando o requisito mudar. Print da resposta não passa.
               </p>
               {project.scenario && <p>{project.scenario}</p>}
               <p>{project.brief}</p>
@@ -589,8 +615,13 @@ function ProjectScreen() {
               )}
               {change && change !== "O plano mudou." && (
                 <div className="bench-change">
-                  <p className="exam-card-kicker">O plano mudou</p>
+                  <p className="exam-card-kicker">Mudança do desafio</p>
                   <p>{change}</p>
+                  {!!project.changeAcceptance?.length && (
+                    <ul className="bench-checks">
+                      {project.changeAcceptance.map((item) => <li key={item}>{item}</li>)}
+                    </ul>
+                  )}
                 </div>
               )}
               {!!project.pieces?.length && (
@@ -699,7 +730,7 @@ function ProjectScreen() {
                 />
                 <div className="bench-terminal copy-ok">
                   <div className="lab-phase-status" aria-live="polite">
-                    <span className="lab-phase-badge">{project.phase === "change_plan" ? "Mudança de plano" : "Objetivo"}</span>
+                    <span className="lab-phase-badge">{project.phase === "change_plan" ? "Mudança do desafio" : "Desafio inicial"}</span>
                     <span>Rodagens restantes: {project.phaseRunsRemaining ?? 4}/{project.phaseRunsLimit ?? 4}</span>
                   </div>
                   <p className="bench-terminal-label">Terminal</p>
@@ -737,7 +768,11 @@ function ProjectScreen() {
                   className="btn btn-primary"
                   type="button"
                   onClick={() => {
-                    if (change && change !== "O plano mudou.") {
+                    if (changeAvailable && !changeComplete) {
+                      setStatus("Implemente a mudança e rode os testes antes de ir para a defesa.");
+                      return;
+                    }
+                    if (changeAvailable) {
                       setStatus("");
                       setDefenseError("");
                       setDefenseGate(true);
@@ -750,7 +785,7 @@ function ProjectScreen() {
                   }}
                   disabled={busy || phaseNoticeOpen}
                 >
-                  {change && change !== "O plano mudou." ? "Ir para a defesa" : "Continuar"} <span aria-hidden="true">→</span>
+                  {changeAvailable ? (changeComplete ? "Ir para a defesa" : "Concluir a mudança") : "Continuar"} <span aria-hidden="true">→</span>
                 </button>
               </div>
             </section>

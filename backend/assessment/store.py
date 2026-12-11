@@ -2,16 +2,19 @@
 
 import hashlib
 import json
+import logging
 import re
+import threading
+import time
 import unicodedata
 import zlib
 from collections import Counter
-from functools import lru_cache
 from pathlib import Path
 
 from qdrant_client import QdrantClient, models
 
 ROOT = Path(__file__).resolve().parents[1]
+logger = logging.getLogger(__name__)
 DATA = ROOT / "qdrant_data"
 COLLECTION = "ai-engineer"
 COLLECTIONS = ("ai-engineer", "data", "fullstack")
@@ -27,11 +30,100 @@ STOPWORDS = {
 }
 
 
-@lru_cache(maxsize=1)
-def _embedding_model():
-    from sentence_transformers import SentenceTransformer
+_EMBEDDING_MODEL_INSTANCE = None
+_EMBEDDING_MODEL_LOCK = threading.Lock()
+_EMBEDDING_WARMUP_RUNNING = False
 
-    return SentenceTransformer(EMBEDDING_MODEL)
+
+def _embedding_model():
+    global _EMBEDDING_MODEL_INSTANCE
+    if _EMBEDDING_MODEL_INSTANCE is not None:
+        return _EMBEDDING_MODEL_INSTANCE
+
+    with _EMBEDDING_MODEL_LOCK:
+        if _EMBEDDING_MODEL_INSTANCE is not None:
+            return _EMBEDDING_MODEL_INSTANCE
+        started = time.perf_counter()
+        print(f"[embedder] iniciando carregamento do modelo {EMBEDDING_MODEL}", flush=True)
+        logger.info("embedding_model_load_started model=%s", EMBEDDING_MODEL)
+        try:
+            from sentence_transformers import SentenceTransformer
+
+            _EMBEDDING_MODEL_INSTANCE = SentenceTransformer(EMBEDDING_MODEL)
+        except Exception as error:
+            print(
+                f"[embedder] falha ao carregar {EMBEDDING_MODEL}: {type(error).__name__}: {str(error)[:200]}",
+                flush=True,
+            )
+            logger.exception(
+                "embedding_model_load_failed model=%s ms=%s",
+                EMBEDDING_MODEL,
+                int((time.perf_counter() - started) * 1000),
+            )
+            raise
+        logger.info(
+            "embedding_model_loaded model=%s ms=%s",
+            EMBEDDING_MODEL,
+            int((time.perf_counter() - started) * 1000),
+        )
+        print(
+            f"[embedder] modelo carregado {EMBEDDING_MODEL} em {int((time.perf_counter() - started) * 1000)} ms",
+            flush=True,
+        )
+        return _EMBEDDING_MODEL_INSTANCE
+
+
+def _embedding_warmup_worker() -> None:
+    global _EMBEDDING_WARMUP_RUNNING
+    started = time.perf_counter()
+    try:
+        embed_many(["warmup"], is_query=True)
+        logger.info(
+            "embedding_model_warmup_complete model=%s ms=%s",
+            EMBEDDING_MODEL,
+            int((time.perf_counter() - started) * 1000),
+        )
+        print(
+            f"[embedder] aquecimento concluído {EMBEDDING_MODEL} em {int((time.perf_counter() - started) * 1000)} ms",
+            flush=True,
+        )
+    except Exception:
+        # _embedding_model logs the exception and a later request can retry.
+        pass
+    finally:
+        with _EMBEDDING_MODEL_LOCK:
+            _EMBEDDING_WARMUP_RUNNING = False
+
+
+def schedule_embedding_model_warmup() -> str:
+    global _EMBEDDING_WARMUP_RUNNING
+    with _EMBEDDING_MODEL_LOCK:
+        if _EMBEDDING_MODEL_INSTANCE is not None:
+            logger.info("embedding_model_warmup_skipped model=%s status=already_loaded", EMBEDDING_MODEL)
+            print(f"[embedder] já estava carregado: {EMBEDDING_MODEL}", flush=True)
+            return "ready"
+        if _EMBEDDING_WARMUP_RUNNING:
+            print(f"[embedder] aquecimento já está em andamento: {EMBEDDING_MODEL}", flush=True)
+            return "loading"
+        _EMBEDDING_WARMUP_RUNNING = True
+    print(f"[embedder] iniciando processo de warmup: {EMBEDDING_MODEL}", flush=True)
+    try:
+        threading.Thread(
+            target=_embedding_warmup_worker,
+            name="embedding-model-warmup",
+            daemon=True,
+        ).start()
+    except Exception as error:
+        with _EMBEDDING_MODEL_LOCK:
+            _EMBEDDING_WARMUP_RUNNING = False
+        print(
+            f"[embedder] não foi possível iniciar warmup: {type(error).__name__}: {str(error)[:200]}",
+            flush=True,
+        )
+        logger.exception("embedding_model_warmup_schedule_failed model=%s", EMBEDDING_MODEL)
+        return "failed"
+    logger.info("embedding_model_warmup_scheduled model=%s", EMBEDDING_MODEL)
+    return "loading"
 
 
 def client() -> QdrantClient:

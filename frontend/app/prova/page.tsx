@@ -27,28 +27,34 @@ const TRACKS: Record<string, { label: string; lead: string }> = {
 
 const LANGUAGES = ["Python", "JavaScript", "TypeScript", "Java", "Go", "C#", "Rust", "SQL"];
 const WAIT_DAYS = 30;
+const QUIZ_QUESTION_COUNT = 5;
 
-type Question = { id: string; question: string; choices: string[] };
+type Question = { id: string; question: string; choices: string[]; slot?: number };
 
 function mergeQuizStreamItems(
   collected: Question[],
-  batch: Array<{ slot?: number; content?: Question }>,
-): { items: Question[]; cursor: number } {
-  const byId = new Map(collected.map((item) => [item.id, item]));
-  let cursor = -1;
+  batch: Array<{ slot?: number; content?: { id?: string; question?: string; choices?: string[] } }>,
+): Question[] {
+  const bySlot = new Map<number, Question>();
+  collected.forEach((item, index) => {
+    const parsedId = Number(item.id);
+    const slot = Number.isInteger(item.slot) ? item.slot! : Number.isInteger(parsedId) && parsedId > 0 ? parsedId - 1 : index;
+    bySlot.set(slot, { ...item, slot, id: String(slot + 1) });
+  });
   for (const row of batch) {
-    if (typeof row.slot === "number") cursor = Math.max(cursor, row.slot);
     const content = row.content;
     if (content?.question) {
-      byId.set(String(content.id), {
-        id: String(content.id),
+      const slot = typeof row.slot === "number" ? row.slot : Number(content.id) - 1;
+      if (!Number.isInteger(slot) || slot < 0) continue;
+      bySlot.set(slot, {
+        id: String(slot + 1),
         question: content.question,
         choices: content.choices || [],
+        slot,
       });
     }
   }
-  const items = Array.from(byId.values()).sort((a, b) => Number(a.id) - Number(b.id));
-  return { items, cursor };
+  return Array.from(bySlot.entries()).sort(([slotA], [slotB]) => slotA - slotB).map(([, item]) => item);
 }
 
 function ProvaScreen() {
@@ -148,26 +154,44 @@ function ProvaScreen() {
   }, [accepted, questions.length]);
 
   useEffect(() => {
-    if (!quizId || questions.length >= 5) return;
+    if (!quizId || questions.length >= QUIZ_QUESTION_COUNT) return;
     let cancelled = false;
-    let cursor = -1;
     void (async () => {
       for (let round = 0; round < 40 && !cancelled; round += 1) {
-        const gen = await fetchGenerationStatus(quizId, { phase: "quiz", after: cursor }).catch(() => null);
+        // Fetch the full ready snapshot each time. A slot cursor can skip a late
+        // item when parallel generation completes slots out of order.
+        const gen = await fetchGenerationStatus(quizId, { phase: "quiz", after: -1 }).catch(() => null);
         const stream = gen?.generation?.stream;
         const batch = stream?.items || [];
+        const mergedCount = mergeQuizStreamItems(questions, batch).length;
         if (batch.length) {
           setQuestions((prev) => {
             const merged = mergeQuizStreamItems(prev, batch);
-            cursor = Math.max(cursor, stream?.nextCursor ?? merged.cursor);
-            return merged.items.slice(0, 5);
+            return merged.slice(0, QUIZ_QUESTION_COUNT);
           });
         }
-        const expected = stream?.expectedTotal ?? 5;
+        const expected = stream?.expectedTotal ?? QUIZ_QUESTION_COUNT;
         const ready = stream?.readyCount ?? 0;
         const terminal = Boolean(stream?.terminal) || stream?.status === "done" || stream?.status === "failed";
-        if (ready >= expected || (terminal && ready > 0)) return;
-        await new Promise((resolve) => window.setTimeout(resolve, Math.min(1200 + round * 300, 3200)));
+        if (mergedCount >= expected) {
+          setStatus("");
+          return;
+        }
+        if (terminal && ready < expected) {
+          setStatus(`A geração terminou com ${ready} de ${expected} perguntas. Tentando recuperar as que faltam…`);
+        } else if (ready >= expected) {
+          setStatus(`O servidor concluiu ${ready} perguntas; sincronizando a lista (${mergedCount} de ${expected})…`);
+        }
+        await new Promise((resolve) => window.setTimeout(resolve, ready >= expected ? 500 : Math.min(1200 + round * 300, 3200)));
+      }
+      if (!cancelled) {
+        const latest = await fetchGenerationStatus(quizId, { phase: "quiz", after: -1 }).catch(() => null);
+        const stream = latest?.generation?.stream;
+        const ready = Number(stream?.readyCount || 0);
+        const expected = Number(stream?.expectedTotal || QUIZ_QUESTION_COUNT);
+        if (ready < expected) {
+          setStatus(`Ainda faltam perguntas do quiz (${ready} de ${expected}). Tente atualizar a tela em instantes.`);
+        }
       }
     })();
     return () => {
@@ -238,26 +262,10 @@ function ProvaScreen() {
       saveExam({ quizId: payload.quizId, token: payload.token, area });
       setQuizId(payload.quizId);
       let collected = Array.isArray(payload.questions) ? [...payload.questions] : [];
-      if (payload.status === "generating" && collected.length < 5) {
-        let cursor = -1;
-        for (let round = 0; round < 25; round += 1) {
-          const gen = await fetchGenerationStatus(payload.quizId, { phase: "quiz", after: cursor }).catch(() => null);
-          const stream = gen?.generation?.stream;
-          const merged = mergeQuizStreamItems(collected, stream?.items || []);
-          collected = merged.items;
-          cursor = Math.max(cursor, stream?.nextCursor ?? merged.cursor);
-          setQuestions(collected.slice(0, 5));
-          const expected = stream?.expectedTotal ?? 5;
-          const ready = stream?.readyCount ?? collected.length;
-          const terminal = Boolean(stream?.terminal) || stream?.status === "done" || stream?.status === "failed";
-          if (collected.length >= expected || (terminal && ready >= expected)) break;
-          await new Promise((resolve) => window.setTimeout(resolve, Math.min(1200 + round * 250, 3000)));
-        }
-      }
       if (payload.status !== "generating" && Array.isArray(payload.questions) && payload.questions.length) {
         collected = payload.questions;
       }
-      setQuestions(collected.slice(0, 5));
+      setQuestions(mergeQuizStreamItems([], collected).slice(0, QUIZ_QUESTION_COUNT));
       setAnswers({});
       setStatus("");
       asking.current = false;
@@ -273,6 +281,10 @@ function ProvaScreen() {
   }
 
   async function gradeQuiz() {
+    if (questions.length < QUIZ_QUESTION_COUNT) {
+      setStatus(`Aguarde as ${QUIZ_QUESTION_COUNT} perguntas do quiz. ${questions.length} de ${QUIZ_QUESTION_COUNT} chegaram até agora.`);
+      return;
+    }
     const missing = questions.filter((question) => !answers[question.id]).length;
     if (missing) {
       setStatus(missing === 1 ? "Falta 1 pergunta." : `Faltam ${missing} perguntas.`);
@@ -301,6 +313,7 @@ function ProvaScreen() {
   }
 
   const answered = questions.filter((question) => answers[question.id]).length;
+  const quizComplete = questions.length === QUIZ_QUESTION_COUNT && answered === QUIZ_QUESTION_COUNT;
   const onQuiz = questions.length > 0 && !gate;
 
   if (gate) {
@@ -425,9 +438,9 @@ function ProvaScreen() {
           <NoCopy className="quiz-board" as="section" aria-label="Perguntas">
             <aside className="quiz-q">
               <p className="exam-card-kicker">{track?.label}</p>
-              <p className="quiz-index">{String(quizIndex + 1).padStart(2, "0")}<span> / {String(questions.length).padStart(2, "0")}</span></p>
+              <p className="quiz-index">{String(quizIndex + 1).padStart(2, "0")}<span> / {String(QUIZ_QUESTION_COUNT).padStart(2, "0")}</span></p>
               <h1>{questions[quizIndex].question}</h1>
-              <p className="quiz-note">{answered} de {questions.length} respondidas.</p>
+              <p className="quiz-note">{answered} de {QUIZ_QUESTION_COUNT} respondidas · {questions.length} de {QUIZ_QUESTION_COUNT} perguntas prontas.</p>
               <div className="quiz-map" aria-label="Mapa das questões">
                 {questions.map((question, index) => (
                   <button
@@ -472,12 +485,12 @@ function ProvaScreen() {
                     Próxima <span aria-hidden="true">→</span>
                   </button>
                 ) : (
-                  <button className="btn btn-primary" type="button" onClick={gradeQuiz} disabled={busy || answered < questions.length}>
-                    {busy ? "Enviando" : "Enviar e abrir o código"} <span aria-hidden="true">→</span>
+                  <button className="btn btn-primary" type="button" onClick={gradeQuiz} disabled={busy || !quizComplete}>
+                    {busy ? "Enviando" : questions.length < QUIZ_QUESTION_COUNT ? "Aguardando perguntas" : "Enviar e abrir o código"} <span aria-hidden="true">→</span>
                   </button>
                 )}
               </div>
-              <p className="status" role="status">{status}</p>
+              <p className="status" role="status">{status || (questions.length < QUIZ_QUESTION_COUNT ? `Aguardando a geração: ${questions.length} de ${QUIZ_QUESTION_COUNT} perguntas prontas.` : "")}</p>
             </div>
           </NoCopy>
         )}

@@ -111,6 +111,8 @@ export type GenerationItemSlot = {
 export type GenerationStatusPayload = {
   quizId?: string;
   generation?: {
+    debug?: string;
+    lab?: string;
     prefetch?: Record<string, unknown>;
     pipeline?: Record<string, unknown>;
     items?: Record<string, GenerationItemSlot[]>;
