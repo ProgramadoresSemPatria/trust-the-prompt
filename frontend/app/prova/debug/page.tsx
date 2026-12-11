@@ -29,7 +29,7 @@ function sleep(ms: number) {
 }
 
 function debugLoadRetryable(error: string) {
-  return /indisponível|tente novamente|não foi possível|serviço de ia/i.test(error);
+  return /indisponível|tente novamente|não foi possível|serviço de ia|generating|preparando/i.test(error);
 }
 
 async function loadDebugWithRetry(
@@ -42,8 +42,12 @@ async function loadDebugWithRetry(
     if (Array.isArray(payload?.tasks) && payload.tasks.length > 0) {
       return payload;
     }
-    last = payload || last;
-    const message = typeof payload?.error === "string" ? payload.error : "";
+    if (payload?.status === "generating") {
+      last = { error: "generating" };
+    } else {
+      last = payload || last;
+    }
+    const message = payload?.status === "generating" ? "generating" : typeof payload?.error === "string" ? payload.error : "";
     if (message && !debugLoadRetryable(message)) {
       return payload;
     }
@@ -124,12 +128,10 @@ function DebugScreen() {
       setTries(savedTries);
       setSkipped(Array.isArray(state.debugSkipped) ? state.debugSkipped.map(String) : []);
       try {
-        setGeneratingNote("Gerando seus códigos. Espere um pouco.");
+        setGeneratingNote("Preparando o debug…");
         const payload = await loadDebugWithRetry(quizId, (attempt) => {
           if (!cancel) {
-            setGeneratingNote(
-              `O provedor de IA falhou na geração. Tentando de novo (${attempt + 1}/${DEBUG_LOAD_ATTEMPTS})…`,
-            );
+            setGeneratingNote(`Preparando o debug… (${attempt + 1}/${DEBUG_LOAD_ATTEMPTS})`);
           }
         });
         if (cancel) return;

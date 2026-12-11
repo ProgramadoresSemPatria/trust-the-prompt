@@ -117,8 +117,8 @@ def load_llm_config(anchor: str | Path | None = None) -> LLMConfig:
 
     # Variáveis do processo têm precedência sobre valores do .env; a chave nova
     # tem precedência sobre a variável legada dentro da mesma origem.
-    process_key = os.environ.get("LLM_API_KEY", "").strip() or os.environ.get("GROK_API_KEY", "").strip()
-    file_key = dotenv_values.get("LLM_API_KEY", "").strip() or dotenv_values.get("GROK_API_KEY", "").strip()
+    process_key = os.environ.get("GROK_API_KEY", "").strip() or os.environ.get("LLM_API_KEY", "").strip()
+    file_key = dotenv_values.get("GROK_API_KEY", "").strip() or dotenv_values.get("LLM_API_KEY", "").strip()
     api_key = process_key or file_key
 
     return LLMConfig(

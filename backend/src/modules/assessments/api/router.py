@@ -3,7 +3,7 @@ import re
 import time
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -41,7 +41,11 @@ from src.modules.assessments.engine import (
     run_defense,
     run_draft,
     run_fixes,
+    run_generation,
     run_grade,
+    run_prefetch,
+    run_post_defense_scoring,
+    schedule_stage_pipeline,
     run_progress,
     run_project,
     run_project_chat,
@@ -220,7 +224,12 @@ def list_assessments(user: User = Depends(get_current_user), db: Session = Depen
 
 
 @router.post("")
-def start_assessment(payload: QuizStart, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def start_assessment(
+    payload: QuizStart,
+    background_tasks: BackgroundTasks,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     open_row = _open_row(db, user.id)
     if open_row:
         raise HTTPException(
@@ -272,7 +281,14 @@ def start_assessment(payload: QuizStart, user: User = Depends(get_current_user),
     db.add(row)
     db.commit()
     _remember(db, row)
+    background_tasks.add_task(run_prefetch, str(result["quizId"]))
     return result
+
+
+@router.get("/generation")
+def generation_status(quizId: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    row = _load_attempt(db, quizId, user)
+    return _call_engine(run_generation, {"quizId": row.quiz_id, "token": row.exam_token, "userId": str(user.id)})
 
 
 @router.get("/current")
@@ -315,10 +331,17 @@ def draft(payload: DraftBody, user: User = Depends(get_current_user), db: Sessio
 
 
 @router.post("/grade")
-def grade(payload: QuizGrade, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def grade(
+    payload: QuizGrade,
+    background_tasks: BackgroundTasks,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     row = _load_attempt(db, payload.quizId, user)
     result = _call_engine(run_grade, _body(payload, user, row))
     _remember(db, row)
+    if isinstance(result, dict) and result.get("saved"):
+        background_tasks.add_task(schedule_stage_pipeline, row.quiz_id, "quiz")
     return result
 
 
@@ -354,10 +377,17 @@ def debug_run(payload: DebugRunBody, user: User = Depends(get_current_user), db:
 
 
 @router.post("/debug/save")
-def debug_save(payload: FixesBody, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def debug_save(
+    payload: FixesBody,
+    background_tasks: BackgroundTasks,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     row = _load_attempt(db, payload.quizId, user)
     result = _call_engine(run_fixes, _body(payload, user, row))
     _remember(db, row)
+    if isinstance(result, dict) and result.get("saved"):
+        background_tasks.add_task(schedule_stage_pipeline, row.quiz_id, "debug")
     return result
 
 
@@ -378,10 +408,17 @@ def project_chat(payload: ChatBody, user: User = Depends(get_current_user), db: 
 
 
 @router.post("/project/save")
-def project_save(payload: SaveBody, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def project_save(
+    payload: SaveBody,
+    background_tasks: BackgroundTasks,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     row = _load_attempt(db, payload.quizId, user)
     result = _call_engine(run_project_save, _body(payload, user, row))
     _remember(db, row)
+    if payload.final and isinstance(result, dict) and result.get("saved"):
+        background_tasks.add_task(schedule_stage_pipeline, row.quiz_id, "lab")
     return result
 
 
@@ -394,10 +431,17 @@ def project_run(payload: TerminalBody, user: User = Depends(get_current_user), d
 
 
 @router.post("/defense")
-def defense(payload: DefenseBody, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def defense(
+    payload: DefenseBody,
+    background_tasks: BackgroundTasks,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     row = _load_attempt(db, payload.quizId, user)
     result = _call_engine(run_defense, _body(payload, user, row))
     _remember(db, row)
+    if payload.stage != "draft" and isinstance(result, dict) and result.get("saved"):
+        background_tasks.add_task(run_post_defense_scoring, row.quiz_id)
     return result
 
 

@@ -101,6 +101,11 @@ export function progress(quizId?: string) {
   return request("/api/v1/assessments/progress", examBody({ quizId }));
 }
 
+export function fetchGenerationStatus(quizId: string) {
+  const id = quizId || loadExam()?.quizId || "";
+  return request(`/api/v1/assessments/generation?quizId=${encodeURIComponent(id)}`, undefined, "GET");
+}
+
 export function saveDraft(kind: string, extra: Record<string, unknown>) {
   return request("/api/v1/assessments/draft", examBody({ kind, ...extra }));
 }
@@ -333,7 +338,7 @@ export function preloadLab(quizId: string): Promise<any> {
   if (current) return current;
   const requestPromise = loadProject(quizId)
     .then((payload) => {
-      if (payload?.error) pending.delete(quizId);
+      if (payload?.error || payload?.status === "generating") pending.delete(quizId);
       return payload;
     })
     .catch(() => {

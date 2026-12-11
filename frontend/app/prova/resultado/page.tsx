@@ -2,7 +2,8 @@
 
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
-import { fetchMe, issueCertificate, loadScore, progress } from "@/lib/api";
+import { PhaseGate } from "@/components/phase-gate";
+import { fetchGenerationStatus, fetchMe, issueCertificate, loadScore, progress } from "@/lib/api";
 import { accessToken, currentUser, loginUrl, saveProfile } from "@/lib/auth";
 import { examPath, rememberExam } from "@/lib/exam-session";
 
@@ -16,6 +17,7 @@ type QuizReviewItem = {
   correct: number;
   isCorrect: boolean;
 };
+type StageJustification = { nota: number; justificativa: string };
 type Score = {
   areas: Area[];
   average: number;
@@ -27,9 +29,51 @@ type Score = {
   message?: string;
   quizReview?: QuizReviewItem[];
   quizSummary?: { correct: number; total: number };
+  justificativa_notas?: {
+    debug: StageJustification;
+    defesa: StageJustification;
+    lab: StageJustification;
+  };
 };
 
 const CHOICE_MARKS = ["A", "B", "C", "D"];
+
+const STAGE_LABELS: Record<"debug" | "defesa" | "lab", string> = {
+  debug: "Debug",
+  defesa: "Defesa",
+  lab: "Laboratório",
+};
+
+function StageJustificationsSection({
+  blocks,
+}: {
+  blocks: NonNullable<Score["justificativa_notas"]>;
+}) {
+  const order: Array<keyof typeof STAGE_LABELS> = ["debug", "defesa", "lab"];
+  return (
+    <section className="stage-justifications" aria-labelledby="stage-justifications-title">
+      <header className="stage-justifications-head">
+        <h2 id="stage-justifications-title">Justificativa das notas</h2>
+        <p>O avaliador explica o que observou em cada etapa e como isso se reflete na nota.</p>
+      </header>
+      <ul className="stage-justifications-grid">
+        {order.map((key) => {
+          const item = blocks[key];
+          if (!item) return null;
+          return (
+            <li key={key}>
+              <p className="stage-justifications-meta">
+                <span>{STAGE_LABELS[key]}</span>
+                <strong>{item.nota}</strong>
+              </p>
+              <p className="bubble">{item.justificativa}</p>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
 
 function QuizReviewSection({ items, summary }: { items: QuizReviewItem[]; summary?: { correct: number; total: number } }) {
   if (!items.length) return null;
@@ -290,6 +334,7 @@ function Resultado() {
   const [status, setStatus] = useState("");
   const [panel, setPanel] = useState<"cert" | "path" | "locked" | "">("");
   const [making, setMaking] = useState(false);
+  const [resultsAccepted, setResultsAccepted] = useState(false);
   const [certId, setCertId] = useState("");
   const [hasPath, setHasPath] = useState(Boolean(currentUser()?.has_study_path));
 
@@ -316,16 +361,58 @@ function Resultado() {
     }).catch(() => undefined);
   }, [quizId]);
 
+  useEffect(() => {
+    if (!quizId || score || !resultsAccepted) return;
+    void generate();
+  }, [quizId, score, resultsAccepted]);
+
+  async function waitConsolidationPipeline(id: string) {
+    const POLL_ATTEMPTS = 20;
+    const POLL_DELAY_MS = 1500;
+    let pendingChecks = 0;
+    for (let attempt = 0; attempt < POLL_ATTEMPTS; attempt += 1) {
+      const gen = await fetchGenerationStatus(id).catch(() => null);
+      const pipeline = gen?.generation?.pipeline;
+      const status = pipeline?.consolidacao;
+      if (!status || status === "ready" || status === "failed") {
+        return;
+      }
+      if (status === "pending") {
+        pendingChecks += 1;
+        if (pendingChecks >= 4) {
+          return;
+        }
+      } else {
+        pendingChecks = 0;
+      }
+      if (attempt < POLL_ATTEMPTS - 1) {
+        await new Promise((resolve) => window.setTimeout(resolve, POLL_DELAY_MS));
+      }
+    }
+  }
+
   async function generate() {
     setMaking(true);
     setStatus("");
     try {
-      const payload = await loadScore({ quizId, generate: true });
-      if (payload.error || !payload.areas) {
-        setStatus(payload.error || "Não foi possível fechar a nota.");
-        return;
+      for (let attempt = 0; attempt < 40; attempt += 1) {
+        await waitConsolidationPipeline(quizId);
+        const payload = await loadScore({ quizId, generate: true });
+        if (payload?.areas) {
+          setScore(payload);
+          return;
+        }
+        const cached = await loadScore({ quizId }).catch(() => null);
+        if (cached?.areas) {
+          setScore(cached);
+          return;
+        }
+        if (attempt < 39) {
+          await new Promise((resolve) => window.setTimeout(resolve, 1500));
+        } else {
+          setStatus(payload?.error || "Não foi possível fechar a nota. Tente de novo.");
+        }
       }
-      setScore(payload);
     } catch {
       setStatus("Não foi possível fechar a nota.");
     } finally {
@@ -352,32 +439,40 @@ function Resultado() {
     ? score.next
     : "Refaça um fluxo pequeno de ponta a ponta: contrato, validação, erro e um teste.";
 
+  if (!score && !resultsAccepted) {
+    return (
+      <PhaseGate
+        step="Próxima fase · Resultado"
+        kicker="Resultado"
+        title="Como vão ser as notas."
+        lead=""
+        points={[
+          "As notas usam quiz, debug, laboratório, terminal, chat da IA e defesa.",
+          "Você vê pontos fortes, lacunas e justificativa por etapa.",
+          "A consolidação pode levar um minuto; ao concordar, acompanhamos o progresso.",
+        ]}
+        accepted={false}
+        pending={false}
+        loadingText="Preparando suas notas."
+        onAgree={() => setResultsAccepted(true)}
+      />
+    );
+  }
+
   return (
     <main className="result-flow">
-      {!score && (
+      {!score && resultsAccepted && (
         <section className="result-slide">
           <div className="wrap wait-loading">
             {making && <span className="spinner" aria-hidden="true" />}
             <p className="kicker">Resultado</p>
-            <h1>{making ? "Fechando as notas." : "A defesa já está no dossiê."}</h1>
-            <p>
-              {making
-                ? "O avaliador está lendo quiz, debug, laboratório, terminal, chat e defesa."
-                : "A próxima tela junta tudo o que você fez e dá a nota de cada tema. Só gera quando você pedir."}
-            </p>
-            {!making && (
-              <ul className="debug-wait">
-                <li>Quiz: o que você marcou e o que acertou.</li>
-                <li>Debug: o código que você corrigiu.</li>
-                <li>Laboratório, terminal e o chat da IA.</li>
-                <li>A defesa que você escreveu agora.</li>
-              </ul>
-            )}
+            <h1>Preparando seus resultados.</h1>
+            <p>Consolidando quiz, debug, laboratório, terminal, chat e defesa. Isso pode levar um minuto.</p>
             {status && <p className="status">{status}</p>}
-            {!making && (
+            {!making && status && (
               <div className="flow-actions">
                 <button className="btn btn-primary" type="button" onClick={generate} disabled={!quizId}>
-                  Gerar resultados <span aria-hidden="true">→</span>
+                  Tentar de novo <span aria-hidden="true">→</span>
                 </button>
               </div>
             )}
@@ -453,6 +548,7 @@ function Resultado() {
                 </ul>
               </header>
               <QuizReviewSection items={score.quizReview || []} summary={score.quizSummary} />
+              {score.justificativa_notas ? <StageJustificationsSection blocks={score.justificativa_notas} /> : null}
               <div className="reading">
                 <div className="reading-side">
                   <h2>Pontos fortes</h2>

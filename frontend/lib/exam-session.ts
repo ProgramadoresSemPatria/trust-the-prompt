@@ -2,6 +2,16 @@ const KEY = "ttp-exam";
 
 export type ExamSession = { quizId: string; token: string; area: string };
 
+export function normalizeTrack(area: string): string {
+  const value = String(area || "").trim();
+  if (value === "ai") return "ai-engineer";
+  return value;
+}
+
+export function sameTrack(left: string, right: string): boolean {
+  return normalizeTrack(left) === normalizeTrack(right);
+}
+
 export function examPath(phase: string, quizId: string, area = ""): string {
   if (phase === "quiz") return `/prova?trilha=${encodeURIComponent(area || "fullstack")}`;
   if (phase === "debug") return `/prova/debug?quiz=${encodeURIComponent(quizId)}`;

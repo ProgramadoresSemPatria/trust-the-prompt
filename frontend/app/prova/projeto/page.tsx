@@ -4,7 +4,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { NoCopy } from "@/components/no-copy";
 import { PhaseGate } from "@/components/phase-gate";
-import { chatProject, preloadLab, progress, saveDefense, saveDraft, saveProject } from "@/lib/api";
+import { chatProject, fetchGenerationStatus, loadProject, progress, saveDefense, saveDraft, saveProject } from "@/lib/api";
 import { accessToken, loginUrl } from "@/lib/auth";
 import { examPath, rememberExam } from "@/lib/exam-session";
 
@@ -66,6 +66,35 @@ function ProjectScreen() {
   const [log, setLog] = useState<string[]>([]);
   const [running, setRunning] = useState(false);
 
+  const LAB_LOAD_ATTEMPTS = 5;
+  const LAB_LOAD_DELAY_MS = 3000;
+  const DEFENSE_LOAD_ATTEMPTS = 30;
+  const DEFENSE_LOAD_DELAY_MS = 2000;
+
+  async function loadLabWithRetry(id: string) {
+    let last: { error?: string; status?: string; brief?: string } = { error: "Não foi possível abrir o laboratório." };
+    for (let attempt = 0; attempt < LAB_LOAD_ATTEMPTS; attempt += 1) {
+      const payload = await loadProject(id);
+      if (payload?.brief || payload?.title) {
+        return payload;
+      }
+      if (payload?.status === "generating") {
+        last = payload;
+        if (attempt < LAB_LOAD_ATTEMPTS - 1) {
+          setStatus("Preparando o laboratório…");
+          await new Promise((resolve) => window.setTimeout(resolve, LAB_LOAD_DELAY_MS));
+          continue;
+        }
+        return { error: "O laboratório ainda está sendo montado. Tente novamente." };
+      }
+      last = payload || last;
+      if (payload?.error) {
+        return payload;
+      }
+    }
+    return last;
+  }
+
   useEffect(() => {
     if (!asking) return;
     const timer = window.setInterval(() => setWaitIndex((current) => (current + 1) % WAITING.length), 1400);
@@ -89,7 +118,7 @@ function ProjectScreen() {
           router.replace(examPath(state.phase, quizId, state.area));
           return null;
         }
-        return preloadLab(quizId);
+        return loadLabWithRetry(quizId);
       }).then((payload) => {
         if (cancel || !payload) return;
         if (payload.error) {
@@ -232,14 +261,39 @@ function ProjectScreen() {
   }
 
   function loadDefense() {
-    if (defense.length) return Promise.resolve();
+    if (defense.length >= DEFENSE_COUNT) return Promise.resolve();
     if (defenseLoad.current) return defenseLoad.current;
     setDefenseError("");
-    const request = saveProject({ quizId, files, final: true })
-      .then(async (payload) => {
+    const request = (async () => {
+      try {
+        type SavePayload = {
+          error?: string;
+          defense?: { id: string; kind?: string }[];
+          status?: string;
+          defensePicks?: { id: string; text?: string; option?: string }[];
+        };
+        let payload: SavePayload = {};
+        for (let round = 0; round < DEFENSE_LOAD_ATTEMPTS; round += 1) {
+          payload = await saveProject({ quizId, files, final: true }).catch(() => ({ error: "retry" }));
+          if (Array.isArray(payload.defense) && payload.defense.length >= DEFENSE_COUNT) {
+            break;
+          }
+          const partial = Array.isArray(payload.defense) ? payload.defense.length : 0;
+          const waiting =
+            payload.status === "generating" ||
+            partial > 0 ||
+            payload.error === "retry" ||
+            Boolean(payload.error);
+          if (waiting && round < DEFENSE_LOAD_ATTEMPTS - 1) {
+            await fetchGenerationStatus(quizId).catch(() => null);
+            await new Promise((resolve) => window.setTimeout(resolve, DEFENSE_LOAD_DELAY_MS));
+            continue;
+          }
+          break;
+        }
         defenseLoad.current = null;
-        if (payload.error || !Array.isArray(payload.defense) || payload.defense.length === 0) {
-          setDefenseError("A defesa não veio. Tente de novo.");
+        if (!Array.isArray(payload.defense) || payload.defense.length < DEFENSE_COUNT) {
+          setDefenseError("A defesa ainda está sendo preparada. Tente de novo.");
           return;
         }
         setDefense(payload.defense.slice(0, DEFENSE_COUNT));
@@ -265,11 +319,11 @@ function ProjectScreen() {
         const firstMissing = payload.defense.findIndex((item: { id: string }) => !saved[item.id]);
         setDefenseStep(firstMissing < 0 ? 0 : firstMissing);
         setDefenseError("");
-      })
-      .catch(() => {
+      } catch {
         defenseLoad.current = null;
         setDefenseError("Não foi possível montar a defesa.");
-      });
+      }
+    })();
     defenseLoad.current = request;
     return request;
   }
@@ -343,8 +397,12 @@ function ProjectScreen() {
         accepted={defenseAccepted}
         pending={!defense.length}
         error={defenseError}
-        loadingText="A defesa está sendo montada com o quiz, o debug e o laboratório."
-        onAgree={() => setDefenseAccepted(true)}
+        loadingText="Preparando defesa… montando perguntas do quiz, debug e laboratório."
+        onAgree={() => {
+          setDefenseAccepted(true);
+          setDefenseError("");
+          void loadDefense();
+        }}
         onRetry={() => {
           defenseLoad.current = null;
           setDefenseError("");
@@ -624,7 +682,8 @@ function ProjectScreen() {
                       setStatus("");
                       setDefenseError("");
                       setDefenseGate(true);
-                      void loadDefense();
+                      setDefenseAccepted(false);
+                      setDefenseError("");
                       return;
                     }
                     setStatus("Use Rodar. Cada execução conta uma das 4 tentativas.");

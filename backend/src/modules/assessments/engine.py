@@ -16,7 +16,9 @@ from main import (  # noqa: E402
     run_defense,
     run_draft,
     run_fixes,
+    run_generation,
     run_grade,
+    run_prefetch,
     run_progress,
     run_project,
     run_project_chat,
@@ -24,6 +26,9 @@ from main import (  # noqa: E402
     run_quiz,
     run_score,
     run_terminal,
+    schedule_consolidation_pipeline,
+    run_post_defense_scoring,
+    schedule_stage_pipeline,
 )
 from runner import run_code, run_files  # noqa: E402
 

@@ -8,7 +8,7 @@ import { PhaseGate } from "@/components/phase-gate";
 import { currentAssessment, gradeQuiz as postGrade, listAssessments, progress, saveDraft, startQuiz } from "@/lib/api";
 import { AccountBar } from "@/components/account-bar";
 import { accessToken, currentUser, loginUrl } from "@/lib/auth";
-import { examPath, loadExam, rememberExam, saveExam } from "@/lib/exam-session";
+import { clearExam, examPath, loadExam, normalizeTrack, rememberExam, sameTrack, saveExam } from "@/lib/exam-session";
 
 const TRACKS: Record<string, { label: string; lead: string }> = {
   fullstack: {
@@ -44,8 +44,23 @@ function ProvaScreen() {
   const [quizIndex, setQuizIndex] = useState(0);
   const [gate, setGate] = useState(false);
   const [accepted, setAccepted] = useState(false);
+  const [otherOpen, setOtherOpen] = useState<{ quizId: string; area: string; phase: string; label: string } | null>(null);
   const router = useRouter();
   const asking = useRef(false);
+
+  function blockOtherTrack(openArea: string, quizId: string, phase: string) {
+    const normalized = normalizeTrack(openArea);
+    const label = TRACKS[normalized]?.label || normalized;
+    setOtherOpen({ quizId, area: normalized, phase: phase || "quiz", label });
+    setStatus(`Você já tem a trilha ${label} em andamento. Só é possível fazer uma prova por vez.`);
+    setLanguages([]);
+    setQuizId("");
+    setQuestions([]);
+    setAnswers({});
+    setSent(false);
+    setGate(false);
+    setAccepted(false);
+  }
 
   useEffect(() => {
     if (!accessToken()) {
@@ -66,9 +81,25 @@ function ProvaScreen() {
       setLanguages(payload.languages || languages);
       setAccepted(true);
       setGate(false);
+      setOtherOpen(null);
     };
-    if (stored?.quizId && stored.area === area) {
-      progress(stored.quizId).then(async (payload) => {
+    void (async () => {
+      const open = await currentAssessment().catch(() => null);
+      if (open?.quizId && open.area && !sameTrack(open.area, area)) {
+        if (stored?.quizId && !sameTrack(stored.area, area)) clearExam();
+        blockOtherTrack(open.area, open.quizId, open.phase || "quiz");
+        return;
+      }
+      if (open?.quizId && sameTrack(open.area || area, area)) {
+        resume(open);
+        return;
+      }
+      if (stored?.quizId && stored.area && !sameTrack(stored.area, area)) {
+        clearExam();
+      }
+      if (stored?.quizId && sameTrack(stored.area, area)) {
+        const payload = await progress(stored.quizId).catch(() => null);
+        if (!payload) return;
         if (payload?.phase === "score" || payload?.phase === "done") {
           const listed = await listAssessments();
           const until = listed?.locks?.[area] || listed?.locks?.[payload.area];
@@ -78,14 +109,9 @@ function ProvaScreen() {
           }
         }
         resume(payload);
-      });
-      return;
-    }
-    currentAssessment().then((payload) => {
-      if (payload?.quizId && payload.area === area) {
-        resume(payload);
         return;
       }
+      setOtherOpen(null);
       setLanguages([]);
       setQuizId("");
       setQuestions([]);
@@ -93,7 +119,7 @@ function ProvaScreen() {
       setSent(false);
       setGate(false);
       setAccepted(false);
-    });
+    })();
   }, [area]);
 
   useEffect(() => {
@@ -109,6 +135,10 @@ function ProvaScreen() {
   }
 
   function openContract() {
+    if (otherOpen) {
+      setStatus(`Termine ou abandone a trilha ${otherOpen.label} antes de iniciar outra.`);
+      return;
+    }
     if (!track) {
       setStatus("Escolha a trilha antes de gerar as perguntas.");
       return;
@@ -134,19 +164,23 @@ function ProvaScreen() {
         router.replace(`/prova/espera?trilha=${encodeURIComponent(area)}&ate=${encodeURIComponent(payload.retry_at)}`);
         return;
       }
-      if (payload.quizId && payload.error) {
-        rememberExam(payload.quizId, payload.token, payload.track || area);
-        const state = await progress(payload.quizId);
-        asking.current = false;
-        if (!state.error) {
-          router.replace(examPath(state.phase || "quiz", payload.quizId, payload.track || area));
+      if (payload.error) {
+        const openTrack = String(payload.track || payload.area || "");
+        if (payload.quizId && openTrack && !sameTrack(openTrack, area)) {
+          blockOtherTrack(openTrack, String(payload.quizId), "quiz");
+          asking.current = false;
+          setGate(false);
           return;
         }
-        setStatus(payload.error);
-        setGate(false);
-        return;
-      }
-      if (payload.error) {
+        if (payload.quizId && payload.error) {
+          rememberExam(payload.quizId, payload.token, openTrack || area);
+          const state = await progress(payload.quizId);
+          asking.current = false;
+          if (!state.error) {
+            router.replace(examPath(state.phase || "quiz", payload.quizId, openTrack || area));
+            return;
+          }
+        }
         setStatus(payload.error || "Não foi possível gerar o quiz.");
         asking.current = false;
         setGate(false);
@@ -207,7 +241,7 @@ function ProvaScreen() {
         lead=""
         points={[
           `No Free a mesma trilha espera ${currentUser()?.wait_days || WAIT_DAYS} dias. No Membro, 10 dias. A trilha de estudos depois da nota é do Membro.`,
-          "Dez conceitos, uma escolha em cada. A pergunta é da trilha e das linguagens que você marcou.",
+          "Cinco conceitos, uma escolha em cada. A pergunta é da trilha e das linguagens que você marcou.",
           "Não há volta para trocar a resposta depois de enviar. O envio abre a fase de código.",
         ]}
         accepted={accepted}
@@ -258,7 +292,24 @@ function ProvaScreen() {
           </ol>
         </div>}
 
-        {!onQuiz && (
+        {!onQuiz && otherOpen && (
+          <section className="exam-card" aria-label="Prova em andamento">
+            <p className="exam-card-kicker">Uma prova por vez</p>
+            <h2>Você já está em {otherOpen.label}</h2>
+            <p>Conclua essa trilha ou abandone a tentativa na conta antes de abrir outra.</p>
+            <div className="flow-actions">
+              <a className="btn btn-primary" href={examPath(otherOpen.phase, otherOpen.quizId, otherOpen.area)}>
+                Continuar {otherOpen.label} <span aria-hidden="true">→</span>
+              </a>
+              <Link className="btn btn-line" href="/conta">
+                Abrir conta
+              </Link>
+            </div>
+            {status ? <p className="status" role="status">{status}</p> : null}
+          </section>
+        )}
+
+        {!onQuiz && !otherOpen && (
           <section className="exam-card" aria-label="Linguagens">
             <p className="exam-card-kicker">Até cinco</p>
             <h2>O que entra no debug</h2>

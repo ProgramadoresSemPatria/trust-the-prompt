@@ -23,11 +23,17 @@ from main import (
     _parse_debug_tasks,
     _project_view,
     _score_in_pt,
+    _build_justificativa_notas,
     _select_topic_foci,
     _quiz_review_payload,
     _starter_passed,
     _stdout_matches,
     abandon_exam,
+    run_generation,
+    run_prefetch,
+    schedule_stage_pipeline,
+    DEFENSE_SOURCE_COUNTS,
+    DEFENSE_COUNT,
     run_debug_check,
     run_defense,
     run_draft,
@@ -186,7 +192,7 @@ def _generated_defense_batch() -> tuple[list[dict], list[dict], str, str]:
     ]
     debug_snippet = "def depurar_item(item):\n    return item"
     lab_snippet = "def montar_pedido(item):\n    return item"
-    sources = ["Quiz", "Quiz", "Debug", "Debug", "Debug", "Laboratório", "Laboratório", "Laboratório"]
+    sources = ["Quiz", "Quiz", "Debug", "Debug", "Laboratório", "Laboratório", "Laboratório", "Laboratório"]
     questions = []
     for index, source in enumerate(sources):
         if source == "Quiz":
@@ -305,6 +311,99 @@ def test_score_prompt_uses_defense_kind_and_expect_as_internal_rubric(monkeypatc
     assessment_engine._evaluate(sessions, quiz, sessions[f"{quiz}:defense"], [])
     assert "kind=decisao" in prompts[0]
     assert "rubrica=Justifica a condição pelo contrato." in prompts[0]
+    assert "stage_reviews" in prompts[0]
+    assert "nota fixa da etapa debug" in prompts[0]
+    assert "nota fixa da etapa lab" in prompts[0]
+
+
+def test_build_justificativa_notas_snaps_debug_and_lab_scores() -> None:
+    areas = [{"name": "Comunicação técnica", "score": 72}]
+    payload = _build_justificativa_notas(
+        {
+            "stage_reviews": {
+                "debug": {"score": 99, "justification": "Corrigiu dois desafios citando o teste que falhava."},
+                "defesa": {"score": 55, "justification": "Respondeu à pergunta sobre o contrato sem aprofundar riscos."},
+                "lab": {"score": 1, "justification": "Entregou produto.py com validação de quantidade."},
+            }
+        },
+        debug_score=40,
+        lab_score=66,
+        areas=areas,
+        debug_empty=False,
+        lab_empty=False,
+        defesa_empty=False,
+        debug_passed=1,
+        debug_total=2,
+        lab_passed=2,
+        lab_total=3,
+    )
+    assert payload["debug"]["nota"] == 40
+    assert payload["lab"]["nota"] == 66
+    assert payload["defesa"]["nota"] == 55
+    assert "dois desafios" in payload["debug"]["justificativa"]
+
+
+def test_build_justificativa_notas_fallback_defesa_and_empty_stage() -> None:
+    payload = _build_justificativa_notas(
+        {},
+        debug_score=0,
+        lab_score=0,
+        areas=[{"name": "Comunicação técnica", "score": 61}],
+        debug_empty=True,
+        lab_empty=True,
+        defesa_empty=True,
+        debug_passed=0,
+        debug_total=2,
+        lab_passed=0,
+        lab_total=3,
+    )
+    assert payload["defesa"]["nota"] == 61
+    assert payload["lab"]["justificativa"] == "Não há evidência suficiente no dossiê para avaliar esta etapa."
+    assert all(
+        block["justificativa"] == "Não há evidência suficiente no dossiê para avaliar esta etapa."
+        for block in payload.values()
+    )
+
+
+def test_evaluate_includes_justificativa_notas(monkeypatch) -> None:
+    quiz = "justscore001"
+    sessions = {
+        f"{quiz}:meta": {"label": "Backend"},
+        f"{quiz}:state": {"correct": 5, "total": 10, "languages": ["Python"]},
+        f"{quiz}:debug": [{"id": "t1"}, {"id": "t2"}],
+        f"{quiz}:debug-passed": ["t1"],
+        f"{quiz}:fixes": [{"id": "t1", "code": "def x(): return 1"}],
+        f"{quiz}:project-brief": {
+            "files": [{"name": "app.py", "code": "def run():\n    return 1\n"}],
+            "lab_passed": 2,
+            "lab_total": 3,
+            "defense": [{"id": str(index), "source": "Debug", "file": "Debug", "kind": "decisao", "expect": "Rubrica."} for index in range(1, 9)],
+        },
+        f"{quiz}:defense": [{"id": "1", "text": "A condição protege o contrato porque valida o tipo antes de usar o valor."}],
+    }
+    monkeypatch.setattr(
+        assessment_engine,
+        "ask_json",
+        lambda prompt, **_kwargs: (
+            {
+                "areas": [{"name": "Comunicação técnica", "score": 70}],
+                "strengths": ["Você concluiu a prova inteira."],
+                "weaknesses": ["Faltou profundidade na defesa sobre trade-offs."],
+                "next": "Refaça um fluxo pequeno de ponta a ponta.",
+                "message": "Você chegou ao fim com presença.",
+                "stage_reviews": {
+                    "debug": {"score": 80, "justification": "Passou em um dos dois desafios depois de ajustar a condição do laço."},
+                    "defesa": {"score": 68, "justification": "Explicou a validação do contrato, mas não respondeu bem a um contraexemplo."},
+                    "lab": {"score": 90, "justification": "Dois de três testes passaram; faltou tratar entrada vazia no arquivo principal."},
+                },
+            },
+            0,
+        ),
+    )
+    result = assessment_engine._evaluate(sessions, quiz, sessions[f"{quiz}:defense"], [])
+    assert result["justificativa_notas"]["debug"]["nota"] == 50
+    assert result["justificativa_notas"]["lab"]["nota"] == 67
+    assert result["justificativa_notas"]["defesa"]["nota"] == 68
 
 
 def test_random_focus_keeps_the_five_fixed_quiz_topics(monkeypatch) -> None:
@@ -1005,6 +1104,628 @@ def test_lab_generation_persists_client_brief_and_two_examples(tmp_path: Path, m
     assert result["client"] == generated["client"]
     assert result["examples"] == generated["examples"]
     assert attempt_db.load_session_map()[f"{quiz}:project-brief"]["examples"] == generated["examples"]
+
+
+def test_run_prefetch_generates_debug_and_lab_without_grade(monkeypatch, tmp_path: Path) -> None:
+    import attempt_db
+
+    monkeypatch.setattr(attempt_db, "DB", tmp_path / "prefetch.db")
+    quiz = "prefetchquiz01"
+    lab_project = {
+        "title": "Lab",
+        "scenario": "Cenário",
+        "brief": "Implemente",
+        "change": "Mudança",
+        "pieces": [{"name": "Peça", "file": "main.py", "function": "run", "variables": ["x"], "must": "retorna x"}],
+        "client": {
+            "sistema": "Sistema",
+            "o_que_o_cliente_quer": "Objetivo",
+            "desafio": "Desafio",
+            "uso_no_mundo_real": "Uso",
+        },
+        "examples": [
+            {"input": "1", "output": "1", "reasoning": "1 = 1"},
+            {"input": "0", "output": "0", "reasoning": "0 = 0"},
+        ],
+        "acceptance": ["ok"],
+        "tests": [],
+        "chat": [],
+    }
+    debug_tasks = [{"id": "d1", "language": "python", "code": "pass"}, {"id": "d2", "language": "python", "code": "pass"}]
+    calls = {"debug": 0, "lab": 0}
+
+    def fake_debug(_meta, _languages, context=""):
+        calls["debug"] += 1
+        return debug_tasks, 0
+
+    def fake_lab(_sessions, _quiz_id, _meta):
+        calls["lab"] += 1
+        return lab_project, None
+
+    monkeypatch.setattr(assessment_engine, "_build_debug", fake_debug)
+    monkeypatch.setattr(assessment_engine, "_build_lab_project", fake_lab)
+    attempt_db.save_session_map(
+        {
+            f"{quiz}:meta": {"token": "secret", "userId": "user-1", "area": "ai-engineer", "languages": ["Python"]},
+            f"{quiz}:rag-context": {"chunks": [{"quiz_topic": "t", "title": "fonte", "text": "rag"}]},
+        },
+        quiz,
+    )
+    assessment_engine.run_prefetch(quiz)
+    stored = attempt_db.load_session_map()
+    assert len(stored[f"{quiz}:debug"]) == 2
+    assert stored[f"{quiz}:project-brief"]["brief"] == "Implemente"
+    assert calls == {"debug": 1, "lab": 1}
+    status = assessment_engine.generation_status_payload(stored, quiz)
+    assert status["debug"] == "ready"
+    assert status["lab"] == "ready"
+    assert "pipeline" in status
+
+
+def test_run_prefetch_is_idempotent(monkeypatch, tmp_path: Path) -> None:
+    import attempt_db
+
+    monkeypatch.setattr(attempt_db, "DB", tmp_path / "prefetch-idem.db")
+    quiz = "prefetchidem01"
+    debug_tasks = [{"id": "d1", "language": "python", "code": "pass"}, {"id": "d2", "language": "python", "code": "pass"}]
+    calls = {"debug": 0}
+
+    def fake_debug(_meta, _languages, context=""):
+        calls["debug"] += 1
+        return debug_tasks, 0
+
+    monkeypatch.setattr(assessment_engine, "_build_debug", fake_debug)
+    monkeypatch.setattr(
+        assessment_engine,
+        "_build_lab_project",
+        lambda *_args, **_kwargs: (
+            {
+                "title": "Lab",
+                "brief": "Implemente",
+                "change": "Mudança",
+                "pieces": [{"name": "Peça", "file": "main.py", "function": "run", "variables": [], "must": "ok"}],
+                "client": {
+                    "sistema": "S",
+                    "o_que_o_cliente_quer": "O",
+                    "desafio": "D",
+                    "uso_no_mundo_real": "U",
+                },
+                "examples": [
+                    {"input": "1", "output": "1", "reasoning": "1=1"},
+                    {"input": "0", "output": "0", "reasoning": "0=0"},
+                ],
+                "acceptance": [],
+                "tests": [],
+                "chat": [],
+            },
+            None,
+        ),
+    )
+    attempt_db.save_session_map(
+        {f"{quiz}:meta": {"area": "ai-engineer", "languages": ["Python"]}, f"{quiz}:rag-context": {"chunks": []}},
+        quiz,
+    )
+    assessment_engine.run_prefetch(quiz)
+    assessment_engine.run_prefetch(quiz)
+    assert calls["debug"] == 1
+
+
+def test_run_debug_returns_prefetched_without_regenerating(monkeypatch, tmp_path: Path) -> None:
+    import attempt_db
+
+    monkeypatch.setattr(attempt_db, "DB", tmp_path / "prefetch-debug.db")
+    quiz = "prefetchdebug1"
+    attempt_db.save_session_map(
+        {
+            f"{quiz}:meta": {"token": "secret", "userId": "user-1", "area": "ai-engineer", "languages": ["Python"]},
+            f"{quiz}:state": {"languages": ["Python"], "answers": []},
+            f"{quiz}:debug": [
+                {"id": "t1", "language": "python", "code": "def a(): pass"},
+                {"id": "t2", "language": "python", "code": "def b(): pass"},
+            ],
+            f"{quiz}:prefetch": {
+                "cancelled": False,
+                "debug": {"status": "ready", "attempts": 0, "error": "", "updated_at": 0},
+                "lab": {"status": "ready", "attempts": 0, "error": "", "updated_at": 0},
+            },
+        },
+        quiz,
+    )
+
+    def fail_build(*_args, **_kwargs):
+        raise AssertionError("debug should not be regenerated")
+
+    monkeypatch.setattr(assessment_engine, "_build_debug", fail_build)
+    payload = assessment_engine.run_debug({"quizId": quiz, "token": "secret", "userId": "user-1"})
+    assert payload.get("tasks") and len(payload["tasks"]) == 2
+
+
+def test_abandon_prefetch_marks_cancelled(monkeypatch, tmp_path: Path) -> None:
+    import attempt_db
+
+    monkeypatch.setattr(attempt_db, "DB", tmp_path / "prefetch-abandon.db")
+    quiz = "prefetchabandon1"
+    attempt_db.save_session_map(
+        {
+            f"{quiz}:meta": {"token": "secret", "userId": "user-1"},
+            f"{quiz}:prefetch": {
+                "cancelled": False,
+                "debug": {"status": "generating", "attempts": 0, "error": "", "updated_at": 0},
+                "lab": {"status": "pending", "attempts": 0, "error": "", "updated_at": 0},
+            },
+        },
+        quiz,
+    )
+    assessment_engine.abandon_exam({"quizId": quiz})
+    assert quiz in assessment_engine._PREFETCH_CANCELLED
+    stored = attempt_db.load_session_map()
+    assert f"{quiz}:meta" not in stored
+
+
+def test_progress_stays_debug_when_lab_prefetched_but_fixes_missing(tmp_path: Path, monkeypatch) -> None:
+    import attempt_db
+
+    monkeypatch.setattr(attempt_db, "DB", tmp_path / "prefetch-phase.db")
+    quiz = "prefetchphase01"
+    from main import run_progress
+
+    attempt_db.save_session_map(
+        {
+            quiz: [{"id": "1", "question": "q", "choices": ["a"], "correct": 0}],
+            f"{quiz}:meta": {"token": "secret", "userId": "user-1"},
+            f"{quiz}:state": {"answers": [], "languages": ["Python"]},
+            f"{quiz}:project-brief": {"brief": "Implemente", "change": "Mudança", "pieces": [{"name": "P"}]},
+        },
+        quiz,
+    )
+    payload = run_progress({"quizId": quiz, "token": "secret", "userId": "user-1"})
+    assert payload["phase"] == "debug"
+
+
+def test_run_generation_status_endpoint_payload(tmp_path: Path, monkeypatch) -> None:
+    import attempt_db
+
+    monkeypatch.setattr(attempt_db, "DB", tmp_path / "prefetch-status.db")
+    quiz = "prefetchstatus1"
+    attempt_db.save_session_map(
+        {
+            f"{quiz}:meta": {"token": "secret", "userId": "user-1"},
+            f"{quiz}:prefetch": {
+                "cancelled": False,
+                "debug": {"status": "generating", "attempts": 0, "error": "", "updated_at": 0},
+                "lab": {"status": "pending", "attempts": 0, "error": "", "updated_at": 0},
+            },
+        },
+        quiz,
+    )
+    payload = run_generation({"quizId": quiz, "token": "secret", "userId": "user-1"})
+    assert payload["generation"]["debug"] == "generating"
+    assert payload["generation"]["lab"] == "pending"
+    assert "pipeline" in payload["generation"]
+
+
+def test_defense_distribution_is_2_2_4() -> None:
+    assert DEFENSE_COUNT == 8
+    assert DEFENSE_SOURCE_COUNTS == {"Quiz": 4, "Debug": 2, "Laboratório": 2}
+
+
+def test_schedule_stage_pipeline_quiz_jobs_ready(monkeypatch, tmp_path: Path) -> None:
+    import attempt_db
+    from stage_pipeline import pipeline_jobs_status
+
+    monkeypatch.setattr(attempt_db, "DB", tmp_path / "pipeline-quiz.db")
+    quiz = "pipelinequiz01"
+    questions = [{"id": str(index), "question": f"Q{index}", "choices": ["a", "b"], "correct": 0} for index in range(5)]
+
+    def fake_defense_stage(*_args, **_kwargs):
+        offset = _kwargs.get("slot_offset", 0)
+        count = _kwargs.get("count", 2)
+        return (
+            [
+                {
+                    "id": str(offset + index + 1),
+                    "source": _kwargs.get("stage", "Quiz"),
+                    "kind": "decisao",
+                    "ask": f"Pergunta {offset + index}",
+                    "expect": "rubrica curta",
+                    "prompt": "",
+                    "marked": "",
+                    "snippet": "",
+                    "options": [],
+                }
+                for index in range(count)
+            ],
+            3,
+        )
+
+    def fake_eval_stage(_sessions, _quiz_id, stage):
+        return {"nota": 70, "justificativa": f"ok {stage}"}
+
+    monkeypatch.setattr(assessment_engine, "_defense_questions_for_stage", fake_defense_stage)
+    monkeypatch.setattr(assessment_engine, "_evaluate_stage", fake_eval_stage)
+    attempt_db.save_session_map(
+        {
+            f"{quiz}:meta": {"token": "secret", "userId": "user-1"},
+            quiz: questions,
+            f"{quiz}:state": {"correct": 3, "total": 5, "answers": []},
+            f"{quiz}:project-brief": {"brief": "lab", "pieces": [{}], "title": "t"},
+        },
+        quiz,
+    )
+    schedule_stage_pipeline(quiz, "quiz")
+    sessions = attempt_db.load_session_map()
+    jobs = pipeline_jobs_status(sessions, quiz)
+    assert jobs["quiz"]["perguntas_defesa"] == "ready"
+    assert jobs["quiz"]["avaliacao"] == "ready"
+
+
+def test_pipeline_cancelled_on_abandon(monkeypatch, tmp_path: Path) -> None:
+    import attempt_db
+    from stage_pipeline import pipeline_should_stop
+
+    monkeypatch.setattr(attempt_db, "DB", tmp_path / "pipeline-cancel.db")
+    quiz = "pipelinecancel1"
+    attempt_db.save_session_map(
+        {
+            f"{quiz}:meta": {"token": "secret", "userId": "user-1"},
+            f"{quiz}:pipeline": {"cancelled": False, "jobs": {}},
+        },
+        quiz,
+    )
+    abandon_exam({"quizId": quiz, "userId": "user-1"})
+    sessions = attempt_db.load_session_map()
+    assert f"{quiz}:meta" not in sessions
+    assert pipeline_should_stop(quiz)
+
+
+def test_run_score_pipeline_uses_consolidate_once(monkeypatch, tmp_path: Path) -> None:
+    import attempt_db
+
+    monkeypatch.setattr(attempt_db, "DB", tmp_path / "pipeline-score.db")
+    quiz = "pipelinescore1"
+    consolidate_calls = {"n": 0}
+    stage_eval_calls = {"n": 0}
+
+    def fake_consolidate(_sessions, _quiz_id):
+        consolidate_calls["n"] += 1
+        return {
+            "areas": [{"name": "Conhecimento geral", "score": 60}],
+            "strengths": [
+                "Você concluiu todas as etapas com consistência.",
+                "Justificou decisões técnicas com clareza.",
+                "Manteve foco no contrato das funções.",
+                "Corrigiu falhas usando hipóteses verificáveis.",
+            ],
+            "weaknesses": [
+                "Poderia detalhar mais os casos de borda na defesa.",
+                "Testes adicionais no laboratório aumentariam a cobertura.",
+                "Tratamento de erro pode cobrir entradas nulas.",
+                "Documentação inline ajudaria na leitura.",
+            ],
+            "next": "Próximo passo",
+            "message": "Você terminou a prova inteira com firmeza.",
+        }
+
+    monkeypatch.setattr(assessment_engine, "_consolidate_final", fake_consolidate)
+    monkeypatch.setattr(
+        assessment_engine,
+        "_evaluate_stage",
+        lambda *_args, **_kwargs: stage_eval_calls.__setitem__("n", stage_eval_calls["n"] + 1) or {"nota": 0, "justificativa": ""},
+    )
+    monkeypatch.setattr(
+        assessment_engine,
+        "_evaluate_defense_answer",
+        lambda *_args, **_kwargs: {"nota": 55, "feedback": "Resposta objetiva."},
+    )
+    attempt_db.save_session_map(
+        {
+            f"{quiz}:meta": {"token": "secret", "userId": "user-1", "area": "fullstack"},
+            f"{quiz}:pipeline": {
+                "cancelled": False,
+                "jobs": {
+                    "quiz:perguntas_defesa": {"status": "ready", "content": []},
+                    "debug:perguntas_defesa": {"status": "ready", "content": []},
+                    "lab:perguntas_defesa": {"status": "ready", "content": []},
+                    "quiz:avaliacao": {"status": "ready", "content": {"nota": 50, "justificativa": "quiz ok"}},
+                    "debug:avaliacao": {"status": "ready", "content": {"nota": 20, "justificativa": "debug ok"}},
+                    "lab:avaliacao": {"status": "ready", "content": {"nota": 30, "justificativa": "lab ok"}},
+                    "consolidacao": {"status": "pending", "content": None},
+                },
+            },
+            f"{quiz}:stage-eval": {
+                "debug": {"nota": 20, "justificativa": "debug incremental"},
+                "lab": {"nota": 30, "justificativa": "lab incremental"},
+                "defesa": {"nota": 55, "justificativa": "defesa incremental"},
+            },
+            f"{quiz}:defense-eval": {
+                str(index): {"nota": 55, "feedback": "ok", "answer": "resposta longa " * 5}
+                for index in range(1, 9)
+            },
+            f"{quiz}:project-brief": {
+                "defense": [{"id": str(index), "source": "Quiz", "ask": "q", "expect": "e", "kind": "decisao", "options": []} for index in range(1, 9)],
+                "files": [{"name": "main.py", "code": "x = 1"}],
+            },
+            f"{quiz}:defense": [{"id": str(index), "text": "resposta longa " * 5} for index in range(1, 9)],
+            f"{quiz}:state": {"correct": 4, "total": 10},
+            f"{quiz}:debug": [{"id": "1"} for _ in range(5)],
+            f"{quiz}:debug-passed": {"1": "hash"},
+        },
+        quiz,
+    )
+    score = assessment_engine.run_score({"quizId": quiz, "token": "secret", "userId": "user-1", "generate": True})
+    assert "error" not in score
+    assert consolidate_calls["n"] == 1
+    assert stage_eval_calls["n"] == 0
+    assert score["justificativa_notas"]["debug"]["justificativa"] == "debug incremental"
+    assert score["justificativa_notas"]["lab"]["justificativa"] == "lab incremental"
+
+    # Segunda chamada reaproveita :score persistido sem reconsolidar
+    score_cached = assessment_engine.run_score({"quizId": quiz, "token": "secret", "userId": "user-1", "generate": True})
+    assert consolidate_calls["n"] == 1
+    assert score_cached["average"] == score["average"]
+
+
+def test_pipeline_idempotency_and_partial_slots_view(monkeypatch, tmp_path: Path) -> None:
+    import attempt_db
+    from stage_pipeline import defense_status_for_view, merge_defense_into_brief
+
+    monkeypatch.setattr(attempt_db, "DB", tmp_path / "pipeline-idem.db")
+    quiz = "pipelineidem01"
+    defense_calls = {"quiz": 0, "debug": 0}
+    eval_calls = {"quiz": 0, "debug": 0}
+
+    def fake_defense_stage(_sessions, _quiz_id, _meta, _files, *, stage, slot_offset, count, prior_asks=None):
+        key = "quiz" if stage == "Quiz" else "debug"
+        defense_calls[key] = defense_calls.get(key, 0) + 1
+        return (
+            [
+                {
+                    "id": str(slot_offset + index + 1),
+                    "source": stage,
+                    "kind": "decisao",
+                    "ask": f"Pergunta {stage} {index + 1}",
+                    "expect": "rubrica",
+                    "prompt": "",
+                    "marked": "",
+                    "snippet": "",
+                    "options": [],
+                }
+                for index in range(count)
+            ],
+            10,
+        )
+
+    def fake_eval_stage(_sessions, _quiz_id, stage):
+        eval_calls[stage] = eval_calls.get(stage, 0) + 1
+        return {"nota": 75, "justificativa": f"Avaliado {stage}."}
+
+    monkeypatch.setattr(assessment_engine, "_defense_questions_for_stage", fake_defense_stage)
+    monkeypatch.setattr(assessment_engine, "_evaluate_stage", fake_eval_stage)
+    attempt_db.save_session_map(
+        {
+            f"{quiz}:meta": {"token": "secret", "userId": "user-1", "area": "fullstack"},
+            quiz: [{"id": "1", "question": "Q1", "choices": ["a", "b"], "correct": 0}],
+            f"{quiz}:state": {"correct": 1, "total": 1, "answers": [{"id": "1", "choice": "0"}]},
+            f"{quiz}:project-brief": {"brief": "lab", "pieces": [{}], "title": "t"},
+        },
+        quiz,
+    )
+    schedule_stage_pipeline(quiz, "quiz")
+    schedule_stage_pipeline(quiz, "quiz")
+    assert defense_calls["quiz"] == 1
+    assert eval_calls["quiz"] == 1
+
+    sessions = attempt_db.load_session_map()
+    assert len(sessions[f"{quiz}:project-brief"]["defense_slots"]) == 8
+    view = _project_view(sessions[f"{quiz}:project-brief"], sessions[f"{quiz}:meta"], sessions=sessions, quiz_id=quiz)
+    assert len(view["defense"]) == 2
+    assert view["defenseStatus"] == {"quiz": "ready", "debug": "pending", "lab": "pending", "ready": False}
+
+    schedule_stage_pipeline(quiz, "debug")
+    sessions = attempt_db.load_session_map()
+    ready = merge_defense_into_brief(sessions, quiz)
+    assert len(ready) == 4
+    assert defense_status_for_view(sessions, quiz)["debug"] == "ready"
+
+
+def test_defense_questions_for_stage_repairs_non_zero_slot_and_avoids_prior(monkeypatch) -> None:
+    quiz = "defensestage01"
+    lab_snippet = "def calcular_total(itens):\n    return sum(itens)"
+    dossier = f"## Laboratório\nArquivo pedido.py\n{lab_snippet}"
+    sessions = {
+        f"{quiz}:meta": {"label": "Backend", "area": "backend", "userId": "u1"},
+        quiz: [],
+        f"{quiz}:state": {"answers": []},
+    }
+    valid_lab = [
+        {
+            "id": str(5 + idx),
+            "source": "Laboratório",
+            "kind": assessment_engine.DEFENSE_KINDS[idx % 4],
+            "prompt": "",
+            "marked": "",
+            "snippet": lab_snippet,
+            "ask": f"Como calcular_total trata entrada no caso {idx}?",
+            "expect": "Explica soma dos itens.",
+        }
+        for idx in range(4)
+    ]
+    # Invalida especificamente o slot global 6 (índice local 2 dentro do lote do lab)
+    broken = [dict(item) for item in valid_lab]
+    broken[2]["snippet"] = "def trecho_inexistente(): pass"
+    repaired_slot = dict(valid_lab[2], ask="Por que calcular_total usa sum neste ponto?")
+
+    calls = []
+    responses = iter([{"questions": broken}, {"questions": [repaired_slot]}])
+    monkeypatch.setattr(assessment_engine, "_defense_dossier", lambda *_args, **_kwargs: dossier)
+    monkeypatch.setattr(assessment_engine, "_used_prompts", lambda *_args, **_kwargs: "")
+    monkeypatch.setattr(assessment_engine, "ask_json", lambda prompt, **_kwargs: calls.append(prompt) or (next(responses), 15))
+
+    stored, tokens = assessment_engine._defense_questions_for_stage(
+        sessions,
+        quiz,
+        sessions[f"{quiz}:meta"],
+        [{"name": "pedido.py", "code": lab_snippet}],
+        stage="Laboratório",
+        slot_offset=4,
+        count=4,
+        prior_asks=["Pergunta anterior do quiz"],
+    )
+    assert tokens == 30
+    assert len(stored) == 4
+    assert [item["id"] for item in stored] == ["5", "6", "7", "8"]
+    assert "Pergunta anterior do quiz" in calls[0]
+    assert stored[0]["ask"] == valid_lab[0]["ask"]
+    assert stored[2]["ask"] == repaired_slot["ask"]
+
+
+def test_evaluate_stage_passes_stage_evidence_and_snaps_scores(monkeypatch) -> None:
+    quiz = "stageeval001"
+    captured_prompts = []
+
+    def fake_ask_json(prompt, **_kwargs):
+        captured_prompts.append(prompt)
+        return {"nota": 99, "justificativa": "Análise baseada nas evidências reais."}, 12
+
+    monkeypatch.setattr(assessment_engine, "ask_json", fake_ask_json)
+    sessions = {
+        f"{quiz}:meta": {"area": "backend"},
+        quiz: [{"id": "1", "characteristic": "HTTP", "question": "O que é idempotência?", "choices": ["Repetição segura", "Erro"], "correct": 0}],
+        f"{quiz}:rag-context": {"chunks": [{"quiz_topic": "HTTP", "title": "REST", "text": "PUT é idempotente."}]},
+        f"{quiz}:state": {"correct": 1, "total": 1, "answers": [{"id": "1", "choice": "0"}]},
+        f"{quiz}:debug": [{"id": "d1", "language": "python", "ask": "Corrija soma"}],
+        f"{quiz}:debug-passed": {"d1": "h"},
+        f"{quiz}:fixes": [{"id": "d1", "code": "def soma(a, b): return a + b"}],
+        f"{quiz}:project-brief": {
+            "title": "Pedidos",
+            "brief": "Implemente criar_pedido",
+            "change": "Valide quantidade",
+            "lab_passed": 2,
+            "lab_total": 3,
+            "files": [{"name": "pedido.py", "code": "def criar_pedido(x): return x"}],
+        },
+    }
+    quiz_eval = assessment_engine._evaluate_stage(sessions, quiz, "quiz")
+    debug_eval = assessment_engine._evaluate_stage(sessions, quiz, "debug")
+    lab_eval = assessment_engine._evaluate_stage(sessions, quiz, "lab")
+
+    assert "O que é idempotência?" in captured_prompts[0]
+    assert "PUT é idempotente" in captured_prompts[0]
+    assert quiz_eval["nota"] == 99
+
+    assert "Corrija soma" in captured_prompts[1]
+    assert "def soma" in captured_prompts[1]
+    assert debug_eval["nota"] == 100
+
+    assert "Implemente criar_pedido" in captured_prompts[2]
+    assert "def criar_pedido" in captured_prompts[2]
+    assert lab_eval["nota"] == 67
+
+
+def test_run_defense_draft_and_complete_evaluate_incrementally(monkeypatch, tmp_path: Path) -> None:
+    import attempt_db
+    import time
+
+    monkeypatch.setattr(attempt_db, "DB", tmp_path / "defense-eval.db")
+    quiz = "defenseinc01"
+    eval_calls = []
+
+    def fake_eval_answer(question, pick):
+        eval_calls.append(str(question["id"]))
+        return {"nota": 80, "feedback": f"Boa resposta para {question['id']}."}
+
+    monkeypatch.setattr(assessment_engine, "_evaluate_defense_answer", fake_eval_answer)
+    questions = [
+        {"id": str(i), "source": "Quiz", "kind": "decisao", "ask": f"P{i}", "expect": "E", "options": []}
+        for i in range(1, 9)
+    ]
+    attempt_db.save_session_map(
+        {
+            f"{quiz}:meta": {"token": "secret", "userId": "user-1"},
+            f"{quiz}:pipeline": {"cancelled": False, "jobs": {}},
+            f"{quiz}:project-brief": {"defense": questions, "files": [{"name": "a.py", "code": "x = 1"}]},
+        },
+        quiz,
+    )
+    p1 = {"id": "1", "text": "Explico que a decisão protege o contrato."}
+    res1 = run_defense({"quizId": quiz, "token": "secret", "userId": "user-1", "stage": "draft", "picks": [p1]})
+    assert res1 == {"saved": True, "draft": True}
+    for _ in range(30):
+        if len(eval_calls) >= 1:
+            break
+        time.sleep(0.05)
+
+    # Segundo draft incluindo p1 inalterado + p2 novo não deve reavaliar p1
+    p2 = {"id": "2", "text": "Explico a segunda escolha com detalhes."}
+    run_defense({"quizId": quiz, "token": "secret", "userId": "user-1", "stage": "draft", "picks": [p1, p2]})
+
+    all_picks = [p1, p2] + [{"id": str(i), "text": f"Resposta completa para pergunta {i}."} for i in range(3, 9)]
+    done = run_defense({"quizId": quiz, "token": "secret", "userId": "user-1", "stage": "complete", "picks": all_picks})
+    assert done == {"saved": True}
+
+    sessions = attempt_db.load_session_map()
+    defense_eval = sessions[f"{quiz}:defense-eval"]
+    assert set(defense_eval.keys()) == {str(i) for i in range(1, 9)}
+    assert eval_calls.count("1") == 1
+    assert sessions[f"{quiz}:stage-eval"]["defesa"]["nota"] == 80
+    assert sessions[f"{quiz}:stage-eval"]["defesa"]["partial"] is False
+
+
+def test_router_triggers_stage_pipeline_for_grade_debug_and_lab(client: TestClient, db_session: Session, monkeypatch, tmp_path: Path) -> None:
+    import attempt_db
+    import src.modules.assessments.api.router as assessments_router
+
+    monkeypatch.setattr(attempt_db, "DB", tmp_path / "router-pipe.db")
+    headers, user = _register(client, "pipeline-router@trusttheprompt.dev")
+    quiz = "routerpipe01"
+    db_session.add(
+        Assessment(
+            user_id=user["id"],
+            quiz_id=quiz,
+            track="fullstack",
+            status="in_progress",
+            exam_token="secret",
+        )
+    )
+    db_session.commit()
+    attempt_db.save_session_map(
+        {
+            f"{quiz}:meta": {"token": "secret", "userId": str(user["id"]), "area": "fullstack", "languages": ["Python"]},
+            quiz: [{"id": "1", "question": "Q1", "choices": ["a", "b"], "correct": 0}],
+            f"{quiz}:debug": [{"id": "d1", "language": "python", "code": "def f(): return 1"}],
+            f"{quiz}:debug-passed": {"d1": assessment_engine._code_hash("def f(): return 1")},
+            f"{quiz}:project-brief": {
+                "title": "Lab",
+                "brief": "Implemente",
+                "change": "Valide",
+                "pieces": [],
+                "tests": [],
+            },
+        },
+        quiz,
+    )
+    scheduled = []
+    monkeypatch.setattr(assessments_router, "schedule_stage_pipeline", lambda qid, stage: scheduled.append((qid, stage)))
+
+    g = client.post(
+        "/api/v1/assessments/grade",
+        json={"quizId": quiz, "answers": [{"id": "1", "choice": "0"}], "languages": ["Python"]},
+        headers=headers,
+    )
+    assert g.status_code == 200
+    d = client.post(
+        "/api/v1/assessments/debug/save",
+        json={"quizId": quiz, "fixes": [{"id": "d1", "code": "def f(): return 1"}]},
+        headers=headers,
+    )
+    assert d.status_code == 200
+    p = client.post(
+        "/api/v1/assessments/project/save",
+        json={"quizId": quiz, "files": [{"name": "app.py", "code": "def run(): return 1"}], "final": True},
+        headers=headers,
+    )
+    assert p.status_code == 200
+    assert scheduled == [(quiz, "quiz"), (quiz, "debug"), (quiz, "lab")]
 
 
 def test_hidden_tests_reject_forged_stdout_and_cases_overwrite() -> None:
