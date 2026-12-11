@@ -12,6 +12,7 @@ export function CertificateVisual({
   level,
   description,
   validity,
+  identityVerified = false,
   meta,
   onCopy,
 }: {
@@ -20,6 +21,7 @@ export function CertificateVisual({
   level?: string | null;
   description: string;
   validity?: { valid: boolean; label?: string; statusText?: string };
+  identityVerified?: boolean;
   meta: CertificateMeta[];
   onCopy?: (id: string, verificationUrl: string) => Promise<void>;
 }) {
@@ -65,6 +67,7 @@ export function CertificateVisual({
             {validity.label ? <small>{validity.label}</small> : null}
           </div>
         ) : null}
+        {identityVerified ? <span className="account-v2-identity-badge">Identidade verificada</span> : null}
         <p className="account-v2-cert-description">{description}</p>
         <dl className={`account-v2-cert-meta${meta.length === 1 ? " account-v2-cert-meta-single" : ""}`}>
           {meta.map((item) => (

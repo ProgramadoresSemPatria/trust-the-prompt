@@ -45,6 +45,7 @@ export function AccountHero({
           <div className="account-hero-meta">
             <PlanChip plan={user.plan} />
             <span className={`account-chip${published ? " is-on" : ""}`}>{published ? "Público" : "Privado"}</span>
+            {user.kyc_verified === true ? <span className="account-chip is-on">Identidade verificada</span> : null}
             {joined ? <span>Entrou em {joined}</span> : null}
             {user.card?.slug ? <span>/u/{user.card.slug}</span> : null}
           </div>

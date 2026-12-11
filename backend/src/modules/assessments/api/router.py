@@ -288,6 +288,14 @@ def start_assessment(
                 "track": open_row.track,
             },
         )
+    if get_settings().kyc_required and (getattr(user, "kyc_status", "unverified") or "unverified") != "verified":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "kyc_required",
+                "error": "Verifique sua identidade para iniciar a avaliação.",
+            },
+        )
     track = exam_slug(payload.area)
     days = wait_days_for(user)
     until = _retry_at(db, user.id, track, days)
