@@ -148,6 +148,14 @@
 .account-v2-certificate .account-v2-actions .btn-line:hover { text-decoration: underline; text-underline-offset: 3px; }
 .account-v2-certificate .account-v2-actions .btn-line:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
 .account-v2-copy-feedback { margin: 10px 0 0; color: var(--muted-ink); font-size: 12px; }
+.account-v2-copy-feedback.is-error { color: #8b2b1d; }
+.account-local-action { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.account-local-action-message { color: var(--muted); font-size: 12px; line-height: 1.35; }
+.account-local-action-message.is-error { color: #ffb6a8; }
+.account-copy-profile-button { min-width: 132px; }
+.account-save-profile-button { min-width: 146px; }
+.account-copy-certificate-button { min-width: 216px; }
+.account-public-profile-form .flow-actions { align-items: flex-start; }
 .account-kyc { display: flex; align-items: center; gap: 20px; margin: 18px 0 30px; padding: 16px 22px; border: 1px solid var(--line); border-radius: 18px; background: var(--cadeado-2); color: var(--pergaminho); }
 .account-kyc-copy { display: grid; flex: 1 1 auto; min-width: 0; gap: 3px; }
 .account-kyc-copy .account-v2-kicker,

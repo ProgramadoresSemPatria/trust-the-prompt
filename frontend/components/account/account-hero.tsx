@@ -4,6 +4,7 @@ import type { Profile } from "@/lib/auth";
 import { PlanChip } from "@/components/plan-chip";
 import { formatWhen, scoreLabel } from "./account-format";
 import { AvatarControl } from "./avatar-control";
+import { useActionFeedback } from "./use-action-feedback";
 
 export function AccountHero({
   user,
@@ -22,10 +23,11 @@ export function AccountHero({
   avatarBusy: boolean;
   onAvatarUpload: (file: File) => Promise<void>;
   onAvatarRemove: () => Promise<void>;
-  onCopyLink: () => Promise<void>;
+  onCopyLink: () => Promise<string | null>;
   editPanelOpen: boolean;
   onEditPanelToggle: () => void;
 }) {
+  const copyFeedback = useActionFeedback();
   const joined = formatWhen(user.joined_at || user.created_at);
   const stats = user.stats;
   const published = Boolean(user.card?.is_public && user.card.slug);
@@ -51,7 +53,15 @@ export function AccountHero({
           </div>
           <div className="account-hero-actions">
             <a className="btn btn-line" href="/planos">Ver planos</a>
-            <button className="btn btn-line" type="button" onClick={() => void onCopyLink()}>Copiar link</button>
+            <span className="account-local-action">
+              <button
+                className="btn btn-line account-copy-profile-button"
+                type="button"
+                aria-live="polite"
+                onClick={() => void copyFeedback.run(onCopyLink, "Link copiado ✓", "Não foi possível copiar o link.")}
+              >{copyFeedback.feedback?.type === "success" ? "Link copiado ✓" : "Copiar link"}</button>
+              {copyFeedback.feedback?.type === "error" ? <span className="account-local-action-message is-error" aria-live="polite">{copyFeedback.feedback.message}</span> : null}
+            </span>
             <button
               className="btn btn-line"
               type="button"

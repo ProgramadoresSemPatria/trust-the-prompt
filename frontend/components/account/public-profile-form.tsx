@@ -2,6 +2,7 @@
 
 import type { AccountDraft } from "./use-account";
 import { AccountFiles } from "./account-files";
+import { useActionFeedback } from "./use-action-feedback";
 
 export function PublicProfileForm({
   draft,
@@ -21,17 +22,18 @@ export function PublicProfileForm({
   cvUploadBusy: boolean;
   cvDownloadBusy: boolean;
   onDraftChange: <K extends keyof AccountDraft["card"]>(key: K, value: AccountDraft["card"][K]) => void;
-  onSave: () => Promise<void>;
+  onSave: () => Promise<string | null>;
   onCvUpload: (file: File) => Promise<void>;
   onCvDownload: () => Promise<void>;
   onCvRemove: () => Promise<void>;
 }) {
+  const saveFeedback = useActionFeedback();
   const siteUrl = process.env.NEXT_PUBLIC_SITE_URL?.trim().replace(/\/+$/, "") || "";
   const addressPreview = draft.slug.toLowerCase() || "seu-endereco";
   const profilePath = `/u/${addressPreview}`;
 
   return (
-    <form className="exam-card account-public-profile-form" onSubmit={(event) => { event.preventDefault(); void onSave(); }}>
+    <form className="exam-card account-public-profile-form" onSubmit={(event) => { event.preventDefault(); void saveFeedback.run(onSave, "Perfil público atualizado.", "Não foi possível salvar o perfil."); }}>
       <p className="exam-card-kicker">Presença</p>
       <h2>Como você aparece.</h2>
       <p>Quem abre o link vê só o que você publicar. O login nunca entra nessa página.</p>
@@ -84,9 +86,10 @@ export function PublicProfileForm({
         onRemove={onCvRemove}
       />
       <div className="flow-actions">
-        <button className="btn btn-primary" type="submit" disabled={cardBusy}>
+        <button className="btn btn-primary account-save-profile-button" type="submit" disabled={cardBusy} aria-live="polite">
           {cardBusy ? "Salvando" : "Salvar perfil"}
         </button>
+        {saveFeedback.feedback ? <span className={`account-local-action-message${saveFeedback.feedback.type === "error" ? " is-error" : ""}`} aria-live="polite">{saveFeedback.feedback.message}</span> : null}
       </div>
     </form>
   );

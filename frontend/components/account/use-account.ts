@@ -301,19 +301,22 @@ export function useAccount() {
     };
   }, [applyUser, setAvatarSource]);
 
-  const runAction = useCallback(async <T,>(key: BusyAction, action: () => Promise<T>, fallback: string): Promise<T | null> => {
+  const runAction = useCallback(async <T,>(key: BusyAction, action: () => Promise<T>, fallback: string, onError?: (message: string) => void): Promise<T | null> => {
     setBusy((current) => ({ ...current, [key]: true }));
     setStatus("");
     try {
       const result = await action();
       const error = payloadError(result);
       if (error) {
-        setStatus(error);
+        if (onError) onError(error);
+        else setStatus(error);
         return null;
       }
       return result;
     } catch (error) {
-      setStatus(errorMessage(error, fallback));
+      const message = errorMessage(error, fallback);
+      if (onError) onError(message);
+      else setStatus(message);
       return null;
     } finally {
       setBusy((current) => ({ ...current, [key]: false }));
@@ -366,13 +369,14 @@ export function useAccount() {
     }
   }, []);
 
-  const savePublicProfile = useCallback(async () => {
-    if (!draft) return;
-    const payload = await runAction("card", () => updateCard(draft.card), "Não foi possível salvar o perfil.");
-    if (!payload) return;
+  const savePublicProfile = useCallback(async (): Promise<string | null> => {
+    if (!draft) return "Não foi possível salvar o perfil.";
+    let actionError = "";
+    const payload = await runAction("card", () => updateCard(draft.card), "Não foi possível salvar o perfil.", (message) => { actionError = message; });
+    if (!payload) return actionError || "Não foi possível salvar o perfil.";
     const profile = payload as Profile;
     applyUser(profile);
-    setStatus(profile.card?.is_public ? "Perfil público atualizado." : "Cartão salvo. O perfil continua privado.");
+    return null;
   }, [applyUser, draft, runAction]);
 
   const saveAvatar = useCallback(async (file: File) => {
@@ -424,17 +428,17 @@ export function useAccount() {
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }, [runAction]);
 
-  const copyLink = useCallback(async () => {
+  const copyLink = useCallback(async (): Promise<string | null> => {
+    setStatus("");
     const saved = user?.card?.slug || "";
     if (!saved || !user?.card?.is_public) {
-      setStatus("Publique o perfil e salve antes de copiar o link.");
-      return;
+      return "Publique o perfil e salve antes de copiar o link.";
     }
     if (draft?.card.slug !== saved) {
-      setStatus("Salve o endereço novo antes de copiar o link.");
-      return;
+      return "Salve o endereço novo antes de copiar o link.";
     }
     const url = `${window.location.origin}/u/${saved}`;
+    let actionError = "";
     const result = await runAction("link", async () => {
       try {
         await navigator.clipboard.writeText(url);
@@ -442,12 +446,14 @@ export function useAccount() {
       } catch {
         return { copied: false };
       }
-    }, "Não foi possível copiar o link.");
-    if (result) setStatus(result.copied ? "Link copiado." : url);
+    }, "Não foi possível copiar o link.", (message) => { actionError = message; });
+    if (actionError) return actionError;
+    return result?.copied ? null : "Não foi possível copiar o link.";
   }, [draft?.card.slug, runAction, user]);
 
-  const copyCertificateLink = useCallback(async (_certificateId: string, verificationUrl: string) => {
+  const copyCertificateLink = useCallback(async (_certificateId: string, verificationUrl: string): Promise<string | null> => {
     const url = verificationUrl;
+    let actionError = "";
     const result = await runAction("link", async () => {
       try {
         await navigator.clipboard.writeText(url);
@@ -455,8 +461,9 @@ export function useAccount() {
       } catch {
         return { copied: false };
       }
-    }, "Não foi possível copiar o link do certificado.");
-    if (result) setStatus(result.copied ? "Link de verificação copiado." : url);
+    }, "Não foi possível copiar o link do certificado.", (message) => { actionError = message; });
+    if (actionError) return actionError;
+    return result?.copied ? null : "Não foi possível copiar o link do certificado.";
   }, [runAction]);
 
   const abandonAttempt = useCallback(async (attempt: AccountAttempt) => {

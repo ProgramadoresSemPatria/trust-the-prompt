@@ -3,6 +3,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { TRACK_LABEL } from "./account-format";
+import { useActionFeedback } from "./use-action-feedback";
 
 type CertificateMeta = { label: string; value: ReactNode };
 
@@ -23,9 +24,9 @@ export function CertificateVisual({
   validity?: { valid: boolean; label?: string; statusText?: string };
   identityVerified?: boolean;
   meta: CertificateMeta[];
-  onCopy?: (id: string, verificationUrl: string) => Promise<void>;
+  onCopy?: (id: string, verificationUrl: string) => Promise<string | null>;
 }) {
-  const [copyFeedback, setCopyFeedback] = useState("");
+  const copyFeedback = useActionFeedback();
   const [verificationUrl, setVerificationUrl] = useState("");
   const verificationPath = `/verificar/${encodeURIComponent(id)}`;
 
@@ -35,19 +36,18 @@ export function CertificateVisual({
     setVerificationUrl(`${baseUrl}${verificationPath}`);
   }, [verificationPath]);
 
-  async function copyVerificationLink() {
+  async function copyVerificationLink(): Promise<string | null> {
     const configuredSiteUrl = process.env.NEXT_PUBLIC_SITE_URL?.trim().replace(/\/+$/, "");
     const url = verificationUrl || `${configuredSiteUrl || window.location.origin}${verificationPath}`;
     if (onCopy) {
-      await onCopy(id, url);
-      return;
+      return onCopy(id, url);
     }
 
     try {
       await navigator.clipboard.writeText(url);
-      setCopyFeedback("Link de verificação copiado.");
+      return null;
     } catch {
-      setCopyFeedback(`Não foi possível copiar. Copie este link: ${url}`);
+      return "Não foi possível copiar o link de verificação.";
     }
   }
 
@@ -78,14 +78,19 @@ export function CertificateVisual({
           ))}
         </dl>
         <div className="account-v2-actions">
-          <button className="btn btn-primary" type="button" onClick={() => void copyVerificationLink()}>
-            Copiar link de verificação
+          <button
+            className="btn btn-primary account-copy-certificate-button"
+            type="button"
+            aria-live="polite"
+            onClick={() => void copyFeedback.run(copyVerificationLink, "Link copiado ✓", "Não foi possível copiar o link de verificação.")}
+          >
+            {copyFeedback.feedback?.type === "success" ? "Link copiado ✓" : "Copiar link de verificação"}
           </button>
           <a className="btn btn-line" href={verificationUrl || verificationPath}>
             Verificar certificado <span aria-hidden="true">↗</span>
           </a>
         </div>
-        {copyFeedback ? <p className="account-v2-copy-feedback" role="status">{copyFeedback}</p> : null}
+        {copyFeedback.feedback?.type === "error" ? <p className="account-v2-copy-feedback is-error" aria-live="polite">{copyFeedback.feedback.message}</p> : null}
       </article>
       <div className="account-v2-qr-wrap">
         {verificationUrl ? (
