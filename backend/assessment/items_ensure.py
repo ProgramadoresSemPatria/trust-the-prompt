@@ -407,8 +407,19 @@ def ensure_defense_slots(quiz_id: str, slot_start: int, slot_count: int) -> bool
     from items import MAX_SLOT_ATTEMPTS, _generate_one_slot, claim_item
 
     ok = True
-    for slot in range(slot_start, slot_start + slot_count):
-        if not _generate_one_slot(quiz_id, PHASE_DEFENSE, slot, _defense_generator):
+    def generate_slot(slot: int) -> bool:
+        return _generate_one_slot(quiz_id, PHASE_DEFENSE, slot, _defense_generator)
+
+    # Slots are independent after their stage's prior questions are known. Generate
+    # the two questions in a stage together so the user doesn't pay two model RTTs.
+    from concurrent.futures import ThreadPoolExecutor
+
+    slots = list(range(slot_start, slot_start + slot_count))
+    with ThreadPoolExecutor(max_workers=min(2, max(1, len(slots))), thread_name_prefix="defense-items") as executor:
+        results = dict(zip(slots, executor.map(generate_slot, slots)))
+
+    for slot in slots:
+        if not results.get(slot):
             item = next((r for r in list_items(quiz_id, PHASE_DEFENSE) if int(r["slot"]) == slot), None)
             if item and int(item.get("attempts") or 0) >= MAX_SLOT_ATTEMPTS:
                 if claim_item(quiz_id, PHASE_DEFENSE, slot):
