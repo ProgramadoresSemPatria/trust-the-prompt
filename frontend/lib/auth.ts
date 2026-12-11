@@ -52,7 +52,8 @@ export type Profile = {
 
 export const PROFILE_EVENT = "ttp-profile";
 
-export const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+/** Vazio = mesmo origin (proxy /api/v1 no Next). Sobrescreva com NEXT_PUBLIC_API_URL se necessário. */
+export const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "";
 
 export function safeNext(value: string | null | undefined, fallback = "/avaliacao"): string {
   if (!value) return fallback;

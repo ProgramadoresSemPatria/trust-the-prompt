@@ -9,7 +9,7 @@ import { accessToken, loginUrl } from "@/lib/auth";
 import { examPath, rememberExam } from "@/lib/exam-session";
 
 const WAITING = ["Pensando...", "Raciocinando...", "Projetando...", "Escrevendo os arquivos...", "Revisando a sugestão..."];
-const DEFENSE_COUNT = 8;
+const DEFENSE_COUNT = 6;
 
 type Source = { name: string; code: string };
 type Line = { role: string; text: string };
@@ -272,22 +272,22 @@ function ProjectScreen() {
           status?: string;
           defensePicks?: { id: string; text?: string; option?: string }[];
         };
+        await saveProject({ quizId, files, final: true }).catch(() => null);
         let payload: SavePayload = {};
         for (let round = 0; round < DEFENSE_LOAD_ATTEMPTS; round += 1) {
-          payload = await saveProject({ quizId, files, final: true }).catch(() => ({ error: "retry" }));
-          if (Array.isArray(payload.defense) && payload.defense.length >= DEFENSE_COUNT) {
+          await fetchGenerationStatus(quizId).catch(() => null);
+          payload = await loadProject(quizId).catch(() => ({ error: "retry" }));
+          const defenseCount = Array.isArray(payload.defense) ? payload.defense.length : 0;
+          if (defenseCount >= DEFENSE_COUNT) {
             break;
           }
-          const partial = Array.isArray(payload.defense) ? payload.defense.length : 0;
-          const waiting =
-            payload.status === "generating" ||
-            partial > 0 ||
-            payload.error === "retry" ||
-            Boolean(payload.error);
+          const waiting = payload.status === "generating" || defenseCount < DEFENSE_COUNT || payload.error === "retry";
           if (waiting && round < DEFENSE_LOAD_ATTEMPTS - 1) {
-            await fetchGenerationStatus(quizId).catch(() => null);
             await new Promise((resolve) => window.setTimeout(resolve, DEFENSE_LOAD_DELAY_MS));
             continue;
+          }
+          if (Array.isArray(payload.defense) && payload.defense.length >= DEFENSE_COUNT) {
+            break;
           }
           break;
         }

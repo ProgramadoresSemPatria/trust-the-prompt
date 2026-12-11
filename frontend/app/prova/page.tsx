@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { NoCopy } from "@/components/no-copy";
 import { PhaseGate } from "@/components/phase-gate";
-import { currentAssessment, gradeQuiz as postGrade, listAssessments, progress, saveDraft, startQuiz } from "@/lib/api";
+import { currentAssessment, enterExamPhase, fetchGenerationStatus, gradeQuiz as postGrade, listAssessments, progress, saveDraft, startQuiz } from "@/lib/api";
 import { AccountBar } from "@/components/account-bar";
 import { accessToken, currentUser, loginUrl } from "@/lib/auth";
 import { clearExam, examPath, loadExam, normalizeTrack, rememberExam, sameTrack, saveExam } from "@/lib/exam-session";
@@ -29,6 +29,27 @@ const LANGUAGES = ["Python", "JavaScript", "TypeScript", "Java", "Go", "C#", "Ru
 const WAIT_DAYS = 30;
 
 type Question = { id: string; question: string; choices: string[] };
+
+function mergeQuizStreamItems(
+  collected: Question[],
+  batch: Array<{ slot?: number; content?: Question }>,
+): { items: Question[]; cursor: number } {
+  const byId = new Map(collected.map((item) => [item.id, item]));
+  let cursor = -1;
+  for (const row of batch) {
+    if (typeof row.slot === "number") cursor = Math.max(cursor, row.slot);
+    const content = row.content;
+    if (content?.question) {
+      byId.set(String(content.id), {
+        id: String(content.id),
+        question: content.question,
+        choices: content.choices || [],
+      });
+    }
+  }
+  const items = Array.from(byId.values()).sort((a, b) => Number(a.id) - Number(b.id));
+  return { items, cursor };
+}
 
 function ProvaScreen() {
   const params = useSearchParams();
@@ -126,6 +147,34 @@ function ProvaScreen() {
     if (accepted && questions.length) setGate(false);
   }, [accepted, questions.length]);
 
+  useEffect(() => {
+    if (!quizId || questions.length >= 5) return;
+    let cancelled = false;
+    let cursor = -1;
+    void (async () => {
+      for (let round = 0; round < 40 && !cancelled; round += 1) {
+        const gen = await fetchGenerationStatus(quizId, { phase: "quiz", after: cursor }).catch(() => null);
+        const stream = gen?.generation?.stream;
+        const batch = stream?.items || [];
+        if (batch.length) {
+          setQuestions((prev) => {
+            const merged = mergeQuizStreamItems(prev, batch);
+            cursor = Math.max(cursor, stream?.nextCursor ?? merged.cursor);
+            return merged.items.slice(0, 5);
+          });
+        }
+        const expected = stream?.expectedTotal ?? 5;
+        const ready = stream?.readyCount ?? 0;
+        const terminal = Boolean(stream?.terminal) || stream?.status === "done" || stream?.status === "failed";
+        if (ready >= expected || (terminal && ready > 0)) return;
+        await new Promise((resolve) => window.setTimeout(resolve, Math.min(1200 + round * 300, 3200)));
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [quizId, questions.length]);
+
   function toggle(language: string) {
     setLanguages((current) => {
       if (current.includes(language)) return current.filter((item) => item !== language);
@@ -188,9 +237,30 @@ function ProvaScreen() {
       }
       saveExam({ quizId: payload.quizId, token: payload.token, area });
       setQuizId(payload.quizId);
-      setQuestions(payload.questions);
+      let collected = Array.isArray(payload.questions) ? [...payload.questions] : [];
+      if (payload.status === "generating" && collected.length < 5) {
+        let cursor = -1;
+        for (let round = 0; round < 25; round += 1) {
+          const gen = await fetchGenerationStatus(payload.quizId, { phase: "quiz", after: cursor }).catch(() => null);
+          const stream = gen?.generation?.stream;
+          const merged = mergeQuizStreamItems(collected, stream?.items || []);
+          collected = merged.items;
+          cursor = Math.max(cursor, stream?.nextCursor ?? merged.cursor);
+          setQuestions(collected.slice(0, 5));
+          const expected = stream?.expectedTotal ?? 5;
+          const ready = stream?.readyCount ?? collected.length;
+          const terminal = Boolean(stream?.terminal) || stream?.status === "done" || stream?.status === "failed";
+          if (collected.length >= expected || (terminal && ready >= expected)) break;
+          await new Promise((resolve) => window.setTimeout(resolve, Math.min(1200 + round * 250, 3000)));
+        }
+      }
+      if (payload.status !== "generating" && Array.isArray(payload.questions) && payload.questions.length) {
+        collected = payload.questions;
+      }
+      setQuestions(collected.slice(0, 5));
       setAnswers({});
       setStatus("");
+      asking.current = false;
     } catch {
       setStatus("Não foi possível gerar a prova.");
       asking.current = false;
@@ -199,6 +269,7 @@ function ProvaScreen() {
 
   function agree() {
     setAccepted(true);
+    if (quizId) void enterExamPhase("quiz", quizId).catch(() => undefined);
   }
 
   async function gradeQuiz() {

@@ -5,7 +5,7 @@ import { Suspense, useEffect, useRef, useState } from "react";
 import { AccountBar } from "@/components/account-bar";
 import { NoCopy } from "@/components/no-copy";
 import { PhaseGate } from "@/components/phase-gate";
-import { loadDebug, preloadLab, progress, runDebug, saveDebug, saveDraft } from "@/lib/api";
+import { enterExamPhase, fetchGenerationStatus, loadDebug, preloadLab, progress, runDebug, saveDebug, saveDraft } from "@/lib/api";
 import { accessToken, loginUrl } from "@/lib/auth";
 import { examPath, loadExam, rememberExam, saveExam } from "@/lib/exam-session";
 
@@ -32,10 +32,28 @@ function debugLoadRetryable(error: string) {
   return /indisponível|tente novamente|não foi possível|serviço de ia|generating|preparando/i.test(error);
 }
 
+async function waitForDebugItemSlots(quizId: string, onNote: (text: string) => void) {
+  for (let attempt = 0; attempt < DEBUG_LOAD_ATTEMPTS * 2; attempt += 1) {
+    const gen = await fetchGenerationStatus(quizId).catch(() => null);
+    const slots = gen?.generation?.items?.debug;
+    if (Array.isArray(slots) && slots.length > 0) {
+      const pending = slots.filter((row) => !row.ready);
+      if (pending.length === 0) return true;
+      const labels = pending.map((row) => String(row.slot + 1)).join(" e ");
+      onNote(`Preparando desafio${pending.length > 1 ? "s" : ""} ${labels}…`);
+    } else if (attempt >= 1) {
+      return true;
+    }
+    await sleep(DEBUG_LOAD_DELAY_MS);
+  }
+  return false;
+}
+
 async function loadDebugWithRetry(
   quizId: string,
   onRetry: (attempt: number) => void,
 ) {
+  await waitForDebugItemSlots(quizId, (text) => onRetry(0));
   let last: { error?: string; tasks?: Task[] } = { error: "Não foi possível abrir o debug." };
   for (let attempt = 0; attempt < DEBUG_LOAD_ATTEMPTS; attempt += 1) {
     const payload = await loadDebug(quizId);
@@ -118,6 +136,7 @@ function DebugScreen() {
         return;
       }
       if (state.token) rememberExam(quizId, state.token, state.area);
+      void enterExamPhase("debug", quizId).catch(() => undefined);
       if (state.phase && state.phase !== "debug" && state.phase !== "quiz") {
         router.replace(examPath(state.phase, quizId, state.area));
         return;

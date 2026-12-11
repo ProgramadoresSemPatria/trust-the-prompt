@@ -18,10 +18,13 @@ type QuizReviewItem = {
   isCorrect: boolean;
 };
 type StageJustification = { nota: number; justificativa: string };
+type StageReview = { score: number; justification: string; partial?: boolean };
 type Score = {
-  areas: Area[];
-  average: number;
-  level: string;
+  areas?: Area[];
+  average?: number;
+  level?: string;
+  partial?: boolean;
+  stage_reviews?: Record<string, StageReview>;
   validation_confidence?: { level: string; reasons: string[] };
   strengths?: string[];
   weaknesses?: string[];
@@ -397,7 +400,19 @@ function Resultado() {
     try {
       for (let attempt = 0; attempt < 40; attempt += 1) {
         await waitConsolidationPipeline(quizId);
-        const payload = await loadScore({ quizId, generate: true });
+        const payload = await loadScore({ quizId, generate: true, includePartial: true });
+        if (payload?.status === "partial" && payload.stage_reviews) {
+          setScore((current) => ({ ...(current || {}), partial: true, stage_reviews: payload.stage_reviews }));
+          if (attempt < 39) {
+            await new Promise((resolve) => window.setTimeout(resolve, 1500));
+            continue;
+          }
+        }
+        if (payload?.status === "preparing") {
+          if (attempt < 39) continue;
+          setStatus("Ainda estamos fechando a nota com base na defesa. Espere um pouco e tente de novo.");
+          return;
+        }
         if (payload?.areas) {
           setScore(payload);
           return;
@@ -439,7 +454,7 @@ function Resultado() {
     ? score.next
     : "Refaça um fluxo pequeno de ponta a ponta: contrato, validação, erro e um teste.";
 
-  if (!score && !resultsAccepted) {
+  if (!resultsAccepted && !score?.areas?.length && !score?.stage_reviews) {
     return (
       <PhaseGate
         step="Próxima fase · Resultado"
@@ -461,13 +476,22 @@ function Resultado() {
 
   return (
     <main className="result-flow">
-      {!score && resultsAccepted && (
+      {!score?.areas?.length && resultsAccepted && (
         <section className="result-slide">
           <div className="wrap wait-loading">
             {making && <span className="spinner" aria-hidden="true" />}
             <p className="kicker">Resultado</p>
             <h1>Preparando seus resultados.</h1>
             <p>Consolidando quiz, debug, laboratório, terminal, chat e defesa. Isso pode levar um minuto.</p>
+            {score?.stage_reviews && (
+              <ul className="result-partial">
+                {Object.entries(score.stage_reviews).map(([stage, review]) => (
+                  <li key={stage}>
+                    <strong>{stage}</strong>: {review.score} — {review.justification}
+                  </li>
+                ))}
+              </ul>
+            )}
             {status && <p className="status">{status}</p>}
             {!making && status && (
               <div className="flow-actions">
@@ -479,7 +503,7 @@ function Resultado() {
           </div>
         </section>
       )}
-      {score && (
+      {score?.areas?.length && (
         <>
           <section className="result-slide">
             <div className="wrap result-hero">

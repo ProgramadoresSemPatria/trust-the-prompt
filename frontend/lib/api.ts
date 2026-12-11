@@ -101,9 +101,45 @@ export function progress(quizId?: string) {
   return request("/api/v1/assessments/progress", examBody({ quizId }));
 }
 
-export function fetchGenerationStatus(quizId: string) {
+export type GenerationItemSlot = {
+  slot: number;
+  status: string;
+  ready: boolean;
+  used_fallback?: boolean;
+};
+
+export type GenerationStatusPayload = {
+  quizId?: string;
+  generation?: {
+    prefetch?: Record<string, unknown>;
+    pipeline?: Record<string, unknown>;
+    items?: Record<string, GenerationItemSlot[]>;
+    stream?: {
+      phase?: string;
+      status?: "running" | "done" | "partial" | "failed";
+      expectedTotal?: number;
+      readyCount?: number;
+      items?: Array<GenerationItemSlot & { content?: unknown }>;
+      nextCursor?: number;
+      pending?: boolean;
+      terminal?: boolean;
+    };
+  };
+};
+
+export function fetchGenerationStatus(
+  quizId: string,
+  opts?: { phase?: string; after?: number },
+): Promise<GenerationStatusPayload> {
   const id = quizId || loadExam()?.quizId || "";
-  return request(`/api/v1/assessments/generation?quizId=${encodeURIComponent(id)}`, undefined, "GET");
+  const params = new URLSearchParams({ quizId: id });
+  if (opts?.phase) params.set("phase", opts.phase);
+  if (typeof opts?.after === "number" && opts.after >= 0) params.set("after", String(opts.after));
+  return request(`/api/v1/assessments/generation?${params.toString()}`, undefined, "GET");
+}
+
+export function enterExamPhase(phase: string, quizId?: string) {
+  return request("/api/v1/assessments/phase-enter", examBody({ quizId, kind: phase, phase }));
 }
 
 export function saveDraft(kind: string, extra: Record<string, unknown>) {
