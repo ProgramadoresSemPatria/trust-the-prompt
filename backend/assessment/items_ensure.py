@@ -329,24 +329,25 @@ def merge_defense_items_to_brief(quiz_id: str) -> bool:
     rows = sorted(list_items(quiz_id, PHASE_DEFENSE), key=lambda row: int(row["slot"]))
     if not rows:
         return False
-    sessions = eng.load_sessions()
-    brief = sessions.get(quiz_id + ":project-brief") or {}
-    merged: list = [None] * eng.DEFENSE_COUNT
-    legacy = brief.get("defense") or brief.get("defense_slots") or []
-    for index, item in enumerate(legacy[: eng.DEFENSE_COUNT]):
-        if isinstance(item, dict):
-            merged[index] = item
-    for row in rows:
-        slot = int(row["slot"])
-        if row.get("status") == ITEM_STATUS_PRONTO and isinstance(row.get("content"), dict):
-            merged[slot] = row["content"]
-    ready = [item for item in merged if isinstance(item, dict)]
-    if len(ready) == eng.DEFENSE_COUNT:
-        brief["defense"] = merged
-    if ready:
-        brief["defense_slots"] = merged
-        sessions[quiz_id + ":project-brief"] = brief
-        eng.save_sessions(sessions, quiz_id)
+    with eng._quiz_lock(quiz_id):
+        sessions = eng.load_sessions()
+        brief = sessions.get(quiz_id + ":project-brief") or {}
+        merged: list = [None] * eng.DEFENSE_COUNT
+        legacy = brief.get("defense") or brief.get("defense_slots") or []
+        for index, item in enumerate(legacy[: eng.DEFENSE_COUNT]):
+            if isinstance(item, dict):
+                merged[index] = item
+        for row in rows:
+            slot = int(row["slot"])
+            if row.get("status") == ITEM_STATUS_PRONTO and isinstance(row.get("content"), dict):
+                merged[slot] = row["content"]
+        ready = [item for item in merged if isinstance(item, dict)]
+        if len(ready) == eng.DEFENSE_COUNT:
+            brief["defense"] = merged
+        if ready:
+            brief["defense_slots"] = merged
+            sessions[quiz_id + ":project-brief"] = brief
+            eng.save_sessions(sessions, quiz_id)
     return len(ready) == eng.DEFENSE_COUNT
 
 

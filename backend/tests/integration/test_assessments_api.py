@@ -228,6 +228,7 @@ def _fake_openai_response(content: str) -> object:
 
 
 def test_generate_retries_primary_model_then_uses_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
+    import llm_http
     import main as exam_main
 
     monkeypatch.delenv("LLM_API_KEY", raising=False)
@@ -236,21 +237,15 @@ def test_generate_retries_primary_model_then_uses_fallback(monkeypatch: pytest.M
     monkeypatch.setattr(exam_main.time, "sleep", lambda _s: None)
     attempts: list[str] = []
 
-    def urlopen(request, **kwargs):
-        body = json.loads(request.data.decode())
+    def fake_post(url: str, *, headers: dict, body: dict):
+        del url, headers
         model = str(body.get("model") or "")
         attempts.append(model)
         if model == "grok-4":
-            raise urllib.error.HTTPError(
-                request.full_url,
-                500,
-                "internal",
-                hdrs=None,
-                fp=io.BytesIO(b'{"code":"internal","error":"token generation failed"}'),
-            )
-        return _fake_openai_response('{"ok":true}')
+            return 500, {}, b'{"code":"internal","error":"token generation failed"}'
+        return 200, {"choices": [{"message": {"content": '{"ok":true}'}}], "usage": {"total_tokens": 3}}, b""
 
-    monkeypatch.setattr(exam_main.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(llm_http, "chat_completions_post", fake_post)
     text, tokens = exam_main._generate(
         "grok-4",
         [{"role": "user", "parts": [{"text": "oi"}]}],
@@ -263,6 +258,7 @@ def test_generate_retries_primary_model_then_uses_fallback(monkeypatch: pytest.M
 
 
 def test_generate_raises_after_all_models_fail_with_server_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    import llm_http
     import main as exam_main
 
     monkeypatch.delenv("LLM_API_KEY", raising=False)
@@ -270,21 +266,18 @@ def test_generate_raises_after_all_models_fail_with_server_error(monkeypatch: py
     monkeypatch.setattr(exam_main, "MODELS", ("grok-4", "grok-3"))
     monkeypatch.setattr(exam_main.time, "sleep", lambda _s: None)
 
-    def urlopen(_request, **_kwargs):
-        raise urllib.error.HTTPError(
-            "https://api.x.ai/v1/chat/completions",
-            500,
-            "internal",
-            hdrs=None,
-            fp=io.BytesIO(b'{"code":"internal"}'),
-        )
+    def fake_post(url: str, *, headers: dict, body: dict):
+        del url, headers, body
+        return 500, {}, b'{"code":"internal"}'
 
-    monkeypatch.setattr(exam_main.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(llm_http, "chat_completions_post", fake_post)
     with pytest.raises(RuntimeError, match="Modelo HTTP 500"):
         exam_main._generate("grok-4", [{"role": "user", "parts": [{"text": "oi"}]}], json_mode=False)
 
 
 def test_generate_converts_url_error_to_runtime_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    import httpx
+    import llm_http
     import main as exam_main
 
     monkeypatch.delenv("LLM_API_KEY", raising=False)
@@ -292,11 +285,12 @@ def test_generate_converts_url_error_to_runtime_error(monkeypatch: pytest.Monkey
     monkeypatch.setattr(exam_main.time, "sleep", lambda _s: None)
     captured: list[str | None] = []
 
-    def broken_urlopen(request, **kwargs):
-        captured.append(request.get_header("User-agent"))
-        raise urllib.error.URLError("sem dns")
+    def broken_post(url: str, *, headers: dict, body: dict):
+        del url, body
+        captured.append(headers.get("User-Agent"))
+        raise httpx.ConnectError("sem dns")
 
-    monkeypatch.setattr(exam_main.urllib.request, "urlopen", broken_urlopen)
+    monkeypatch.setattr(llm_http, "chat_completions_post", broken_post)
     with pytest.raises(RuntimeError, match="falha de conexão"):
         exam_main._generate("grok-4", [{"role": "user", "parts": [{"text": "oi"}]}], json_mode=False)
     assert captured and set(captured) == {"trust-the-prompt/1.0"}
