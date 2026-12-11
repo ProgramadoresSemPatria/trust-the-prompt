@@ -11,7 +11,7 @@ Dois processos, um banco e um modelo.
 1. **Site** (`frontend/`, Next.js na porta 3000). Só desenha a tela. Login, prova, conta e perfil público chamam a API.
 2. **API** (`backend/`, FastAPI na porta 8000). Conta, JWT, trilhas, motor da prova, nota e certificado. O motor em `backend/assessment/` é importado pela API — não há um segundo servidor da prova.
 3. **Banco.** Em desenvolvimento local o padrão é SQLite (`backend/trust_the_prompt_dev.db`). Postgres entra quando `DATABASE_URL` aponta para ele. A sessão da prova em andamento fica à parte, em `backend/var/attempts.db`.
-4. **Modelo.** Quiz, debug, laboratório, defesa e nota passam pelo Grok (`GROK_API_KEY`, `grok-4` e, se falhar, `grok-3`).
+4. **Modelo.** Quiz, debug, laboratório, defesa e nota usam um endpoint OpenAI-compatible configurável. O exemplo padrão usa Gemini (`LLM_API_KEY`, `gemini-3.5-flash-lite`); xAI Grok também pode ser configurado.
 
 Fluxo da prova: `/entrar` → `/avaliacao` → quiz → debug → laboratório → defesa → `/prova/resultado`. A conta fica em `/conta`. O cartão público, se ligado, abre em `/u/{slug}`.
 
@@ -48,10 +48,13 @@ pip install -r requirements.txt
 cp .env.example .env
 ```
 
-No `.env`, deixe `APP_ENV=development` e `DATABASE_URL=sqlite:///./trust_the_prompt_dev.db` para o primeiro boot. Coloque a chave do modelo no `.env` da raiz do repositório **ou** neste de `backend`:
+No `.env`, deixe `APP_ENV=development` e `DATABASE_URL=sqlite:///./trust_the_prompt_dev.db` para o primeiro boot. O `backend/.env.example` já inclui o endpoint Gemini. Para usar outra cópia do modelo, configure a chave e as variáveis no `.env` da raiz **ou** no de `backend`:
 
 ```bash
-GROK_API_KEY=xai-...
+LLM_API_KEY=sua-chave-do-google-ai-studio
+LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai
+LLM_MODEL=gemini-3.5-flash-lite
+LLM_HELPER_MODEL=gemini-3.5-flash-lite
 ```
 
 Suba a API:
@@ -111,4 +114,4 @@ pytest -v
 
 Em produção (`APP_ENV` diferente de `development`) a API recusa o `JWT_SECRET_KEY` padrão. Troque por um segredo com pelo menos 32 caracteres.
 
-O uso do Grok desconta crédito em [console.x.ai](https://console.x.ai).
+O uso da API do modelo pode consumir créditos do provedor configurado. Para Gemini, confira uso e cobrança no [Google AI Studio](https://aistudio.google.com/).
