@@ -20,6 +20,7 @@ export default function ContaPage() {
   const [checkingDiditReturn, setCheckingDiditReturn] = useState(false);
   const [shouldPollKyc, setShouldPollKyc] = useState(false);
   const diditReturnHandled = useRef(false);
+  const hasScrolledRef = useRef(false);
 
   useEffect(() => {
     if (diditReturnHandled.current) return;
@@ -65,6 +66,7 @@ export default function ContaPage() {
   }, [account.refreshKycStatus, shouldPollKyc]);
 
   useEffect(() => {
+    if (hasScrolledRef.current) return;
     const targetId = window.location.hash.slice(1);
     if (targetId !== "certificado" && targetId !== "historico") return;
     if (account.loading) return;
@@ -74,7 +76,13 @@ export default function ContaPage() {
     const scrollToTarget = () => {
       const target = document.getElementById(targetId);
       if (target) {
+        hasScrolledRef.current = true;
         target.scrollIntoView({ behavior: "smooth", block: "start" });
+        window.history.replaceState(
+          window.history.state,
+          "",
+          `${window.location.pathname}${window.location.search}`,
+        );
         return;
       }
       attempts += 1;
