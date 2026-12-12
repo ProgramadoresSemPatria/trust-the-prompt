@@ -4,6 +4,7 @@ import { Suspense, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { AccountBar } from "@/components/account-bar";
 import { CertificateVisual } from "@/components/account/certificate-visual";
+import { selectPublicCertificates, type PublicCertificate } from "@/components/account/select-public-certificates";
 import { fetchPublicProfile, publicAvatarUrl, publicCvUrl } from "@/lib/api";
 
 const DEFAULT_AVATAR = "/images/brand/avatar-default.svg";
@@ -24,15 +25,7 @@ type PublicCard = {
     average: number | null;
     highest: number | null;
     lowest: number | null;
-    certificates: {
-      id: string;
-      track: string;
-      level?: string | null;
-      score?: number | null;
-      issued_at?: string | null;
-      valid_until?: string | null;
-      status: "valid" | "expired";
-    }[];
+    certificates: PublicCertificate[];
   };
 };
 
@@ -110,6 +103,7 @@ function PublicScreen() {
 
   const github = card ? githubHref(card.github) : "";
   const linkedin = card ? linkedinHref(card.linkedin) : "";
+  const displayedCertificates = card ? selectPublicCertificates(card.stats.certificates) : [];
 
   return (
     <main className="flow exam">
@@ -196,12 +190,12 @@ function PublicScreen() {
                 </li>
               </ul>
             </section>
-            {card.stats.certificates.length > 0 ? (
+            {displayedCertificates.length > 0 ? (
               <section className="exam-card exam-card-wide">
                 <p className="exam-card-kicker">Certificados</p>
                 <h2>O que já foi emitido</h2>
                 <div className="account-v2-certificate-list">
-                  {card.stats.certificates.map((item) => (
+                  {displayedCertificates.map((item) => (
                     <CertificateVisual
                       key={item.id}
                       id={item.id}
