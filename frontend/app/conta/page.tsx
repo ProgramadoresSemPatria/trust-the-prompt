@@ -1,8 +1,8 @@
 "use client";
 
 import { AccountBar } from "@/components/account-bar";
-import { useState } from "react";
 import { AccountEditPanel } from "@/components/account/account-edit-panel";
+import { IdentityVerification } from "@/components/account/identity-verification";
 import { AccountHero } from "@/components/account/account-hero";
 import { AssessmentHistory } from "@/components/account/assessment-history";
 import { AssessmentInProgress } from "@/components/account/assessment-in-progress";
@@ -10,10 +10,59 @@ import { CertificateCard } from "@/components/account/certificate-card";
 import { Competencies } from "@/components/account/competencies";
 import { PublicProfileForm } from "@/components/account/public-profile-form";
 import { useAccount } from "@/components/account/use-account";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
 
 export default function ContaPage() {
   const account = useAccount();
+  const router = useRouter();
   const [editPanelOpen, setEditPanelOpen] = useState(false);
+  const [checkingDiditReturn, setCheckingDiditReturn] = useState(false);
+  const [shouldPollKyc, setShouldPollKyc] = useState(false);
+  const diditReturnHandled = useRef(false);
+
+  useEffect(() => {
+    if (diditReturnHandled.current) return;
+    const returnUrl = new URL(window.location.href);
+    const returnedFromDidit = returnUrl.searchParams.has("verificationSessionId") || returnUrl.searchParams.has("status");
+    if (!returnedFromDidit) return;
+
+    diditReturnHandled.current = true;
+    returnUrl.searchParams.delete("verificationSessionId");
+    returnUrl.searchParams.delete("status");
+    router.replace(`${returnUrl.pathname}${returnUrl.search}${returnUrl.hash}`, { scroll: false });
+    setCheckingDiditReturn(true);
+    setShouldPollKyc(true);
+  }, [router]);
+
+  useEffect(() => {
+    if (!shouldPollKyc) return;
+    let cancelled = false;
+    let timeout: number | undefined;
+    const startedAt = Date.now();
+
+    const poll = async () => {
+      try {
+        while (!cancelled && Date.now() - startedAt < 30_000) {
+          const status = await account.refreshKycStatus();
+          if (status && status !== "pending") break;
+          const remaining = 30_000 - (Date.now() - startedAt);
+          if (remaining <= 0) break;
+          await new Promise<void>((resolve) => {
+            timeout = window.setTimeout(resolve, Math.min(3_000, remaining));
+          });
+        }
+      } finally {
+        if (!cancelled) setCheckingDiditReturn(false);
+      }
+    };
+
+    void poll();
+    return () => {
+      cancelled = true;
+      if (timeout !== undefined) window.clearTimeout(timeout);
+    };
+  }, [account.refreshKycStatus, shouldPollKyc]);
   const activeAttempt = account.attempts.find((attempt) => attempt.quiz_id === account.activeAssessment?.quizId)
     || account.attempts.find((attempt) => attempt.status === "in_progress");
 
@@ -61,6 +110,19 @@ export default function ContaPage() {
               onClose={() => setEditPanelOpen(false)}
             />
 
+            {account.user.kyc_verified !== true ? (
+              <IdentityVerification
+                status={account.user.kyc_status}
+                verified={account.user.kyc_verified}
+                starting={Boolean(account.busy.kyc)}
+                refreshing={Boolean(account.busy.kycRefresh)}
+                checkingReturn={checkingDiditReturn}
+                feedback={account.kycFeedback}
+                onStart={() => void account.startIdentityVerification()}
+                onRefresh={() => void account.refreshKycStatus()}
+              />
+            ) : null}
+
             <section className="account-v2-section account-v2-profile-section" id="perfil-extraido">
               <div className="account-v2-heading">
                 <div><p className="account-v2-kicker">01 / Perfil público</p><h2>Seu perfil público.</h2></div>
@@ -89,7 +151,12 @@ export default function ContaPage() {
               onAbandon={account.abandonAttempt}
             />
             <Competencies areas={account.certificate?.payload?.areas || []} loading={account.loading} error={account.certificateError} />
-            <CertificateCard certificate={account.certificate} error={account.certificateError} onCopy={account.copyCertificateLink} />
+            <CertificateCard
+              certificate={account.certificate}
+              error={account.certificateError}
+              identityVerified={account.user.kyc_verified === true}
+              onCopy={account.copyCertificateLink}
+            />
             <section className="account-v2-section" id="historico">
               <div className="account-v2-heading">
                 <div><p className="account-v2-kicker">05 / Histórico</p><h2>Cada prova conta.</h2></div>

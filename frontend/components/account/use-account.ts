@@ -19,6 +19,7 @@ import {
 } from "@/lib/api";
 import { accessToken, currentUser, loginUrl, saveProfile, saveSession, type Profile } from "@/lib/auth";
 import { examPath, rememberExam } from "@/lib/exam-session";
+import { useKycStart } from "@/components/kyc/use-kyc-start";
 import type { AccountAttempt, AccountFormFeedback } from "./account-format";
 
 type PublicCardDraft = {
@@ -36,7 +37,7 @@ export type AccountDraft = {
   card: PublicCardDraft;
 };
 
-type BusyAction = "name" | "password" | "card" | "link" | "avatar" | "cv" | "cvDownload" | "abandon" | "resume" | "history";
+type BusyAction = "name" | "password" | "card" | "link" | "avatar" | "cv" | "cvDownload" | "abandon" | "resume" | "history" | "kycRefresh";
 
 type AssessmentsPayload = {
   attempts?: AccountAttempt[];
@@ -122,6 +123,12 @@ export function useAccount() {
   const [status, setStatus] = useState("");
   const [nameFeedback, setNameFeedback] = useState<AccountFormFeedback>(null);
   const [passwordFeedback, setPasswordFeedback] = useState<AccountFormFeedback>(null);
+  const {
+    starting: kycStarting,
+    feedback: kycFeedback,
+    setFeedback: setKycFeedback,
+    startIdentityVerification: startKyc,
+  } = useKycStart();
   const [busy, setBusy] = useState<Partial<Record<BusyAction, boolean>>>({});
   const initialLoadRef = useRef<Promise<InitialLoad> | null>(null);
 
@@ -294,19 +301,22 @@ export function useAccount() {
     };
   }, [applyUser, setAvatarSource]);
 
-  const runAction = useCallback(async <T,>(key: BusyAction, action: () => Promise<T>, fallback: string): Promise<T | null> => {
+  const runAction = useCallback(async <T,>(key: BusyAction, action: () => Promise<T>, fallback: string, onError?: (message: string) => void): Promise<T | null> => {
     setBusy((current) => ({ ...current, [key]: true }));
     setStatus("");
     try {
       const result = await action();
       const error = payloadError(result);
       if (error) {
-        setStatus(error);
+        if (onError) onError(error);
+        else setStatus(error);
         return null;
       }
       return result;
     } catch (error) {
-      setStatus(errorMessage(error, fallback));
+      const message = errorMessage(error, fallback);
+      if (onError) onError(message);
+      else setStatus(message);
       return null;
     } finally {
       setBusy((current) => ({ ...current, [key]: false }));
@@ -359,18 +369,23 @@ export function useAccount() {
     }
   }, []);
 
-  const savePublicProfile = useCallback(async () => {
-    if (!draft) return;
-    const payload = await runAction("card", () => updateCard(draft.card), "Não foi possível salvar o perfil.");
-    if (!payload) return;
+  const savePublicProfile = useCallback(async (): Promise<string | null> => {
+    if (!draft) return "Não foi possível salvar o perfil.";
+    let actionError = "";
+    const payload = await runAction("card", () => updateCard(draft.card), "Não foi possível salvar o perfil.", (message) => { actionError = message; });
+    if (!payload) return actionError || "Não foi possível salvar o perfil.";
     const profile = payload as Profile;
     applyUser(profile);
-    setStatus(profile.card?.is_public ? "Perfil público atualizado." : "Cartão salvo. O perfil continua privado.");
+    return null;
   }, [applyUser, draft, runAction]);
 
   const saveAvatar = useCallback(async (file: File) => {
     if (file.size > 2 * 1024 * 1024) {
-      setStatus("A foto pode ter no máximo 2 MB.");
+      setStatus("A foto deve ter até 2 MB.");
+      return;
+    }
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+      setStatus("A foto deve ser JPG, PNG ou WebP e ter até 2 MB.");
       return;
     }
     const payload = await runAction("avatar", () => uploadAvatar(file), "Não foi possível enviar a foto.");
@@ -390,7 +405,11 @@ export function useAccount() {
 
   const saveCv = useCallback(async (file: File) => {
     if (file.size > 5 * 1024 * 1024) {
-      setStatus("O PDF pode ter no máximo 5 MB.");
+      setStatus("O currículo deve ser um PDF de até 5 MB.");
+      return;
+    }
+    if (file.type !== "application/pdf") {
+      setStatus("O currículo deve ser um PDF de até 5 MB.");
       return;
     }
     const payload = await runAction("cv", () => uploadCv(file), "Não foi possível enviar o currículo.");
@@ -417,17 +436,17 @@ export function useAccount() {
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }, [runAction]);
 
-  const copyLink = useCallback(async () => {
+  const copyLink = useCallback(async (): Promise<string | null> => {
+    setStatus("");
     const saved = user?.card?.slug || "";
     if (!saved || !user?.card?.is_public) {
-      setStatus("Publique o perfil e salve antes de copiar o link.");
-      return;
+      return "Publique o perfil e salve antes de copiar o link.";
     }
     if (draft?.card.slug !== saved) {
-      setStatus("Salve o endereço novo antes de copiar o link.");
-      return;
+      return "Salve o endereço novo antes de copiar o link.";
     }
     const url = `${window.location.origin}/u/${saved}`;
+    let actionError = "";
     const result = await runAction("link", async () => {
       try {
         await navigator.clipboard.writeText(url);
@@ -435,12 +454,14 @@ export function useAccount() {
       } catch {
         return { copied: false };
       }
-    }, "Não foi possível copiar o link.");
-    if (result) setStatus(result.copied ? "Link copiado." : url);
+    }, "Não foi possível copiar o link.", (message) => { actionError = message; });
+    if (actionError) return actionError;
+    return result?.copied ? null : "Não foi possível copiar o link.";
   }, [draft?.card.slug, runAction, user]);
 
-  const copyCertificateLink = useCallback(async (_certificateId: string, verificationUrl: string) => {
+  const copyCertificateLink = useCallback(async (_certificateId: string, verificationUrl: string): Promise<string | null> => {
     const url = verificationUrl;
+    let actionError = "";
     const result = await runAction("link", async () => {
       try {
         await navigator.clipboard.writeText(url);
@@ -448,8 +469,9 @@ export function useAccount() {
       } catch {
         return { copied: false };
       }
-    }, "Não foi possível copiar o link do certificado.");
-    if (result) setStatus(result.copied ? "Link de verificação copiado." : url);
+    }, "Não foi possível copiar o link do certificado.", (message) => { actionError = message; });
+    if (actionError) return actionError;
+    return result?.copied ? null : "Não foi possível copiar o link do certificado.";
   }, [runAction]);
 
   const abandonAttempt = useCallback(async (attempt: AccountAttempt) => {
@@ -482,6 +504,36 @@ export function useAccount() {
     }
   }, [refreshHistory]);
 
+  const refreshKycStatus = useCallback(async () => {
+    setBusy((current) => ({ ...current, kycRefresh: true }));
+    setKycFeedback("");
+    try {
+      const payload = await fetchMe();
+      const error = payloadError(payload);
+      if (error) {
+        setKycFeedback("Não foi possível atualizar o status da verificação.");
+        return null;
+      }
+      const profile = payload as Profile;
+      saveProfile(profile);
+      setUser(profile);
+      return profile.kyc_status || (profile.kyc_verified ? "verified" : "unverified");
+    } catch {
+      setKycFeedback("Não foi possível atualizar o status da verificação.");
+      return null;
+    } finally {
+      setBusy((current) => ({ ...current, kycRefresh: false }));
+    }
+  }, [setKycFeedback]);
+
+  const startIdentityVerification = useCallback(async () => {
+    const result = await startKyc();
+    if (result === "already_verified") {
+      await refreshKycStatus();
+      setKycFeedback("Sua identidade já foi verificada.");
+    }
+  }, [refreshKycStatus, setKycFeedback, startKyc]);
+
   return {
     user,
     draft,
@@ -498,7 +550,8 @@ export function useAccount() {
     status,
     nameFeedback,
     passwordFeedback,
-    busy,
+    kycFeedback,
+    busy: { ...busy, kyc: kycStarting },
     setStatus,
     setFullName: (fullName: string) => setDraft((current) => current ? { ...current, fullName } : current),
     updateCardDraft,
@@ -515,5 +568,7 @@ export function useAccount() {
     abandonAttempt,
     resumeAttempt,
     retryHistory,
+    refreshKycStatus,
+    startIdentityVerification,
   };
 }

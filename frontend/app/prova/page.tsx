@@ -5,6 +5,8 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { NoCopy } from "@/components/no-copy";
 import { PhaseGate } from "@/components/phase-gate";
+import { KycGateNotice } from "@/components/kyc/kyc-gate-notice";
+import { useKycStart } from "@/components/kyc/use-kyc-start";
 import { currentAssessment, enterExamPhase, fetchGenerationStatus, gradeQuiz as postGrade, listAssessments, progress, saveDraft, startQuiz } from "@/lib/api";
 import { AccountBar } from "@/components/account-bar";
 import { accessToken, currentUser, loginUrl } from "@/lib/auth";
@@ -72,6 +74,8 @@ function ProvaScreen() {
   const [gate, setGate] = useState(false);
   const [accepted, setAccepted] = useState(false);
   const [otherOpen, setOtherOpen] = useState<{ quizId: string; area: string; phase: string; label: string } | null>(null);
+  const [kycGate, setKycGate] = useState(false);
+  const kycStart = useKycStart();
   const router = useRouter();
   const asking = useRef(false);
 
@@ -238,6 +242,13 @@ function ProvaScreen() {
         return;
       }
       if (payload.error) {
+        if (payload.code === "kyc_required") {
+          setKycGate(true);
+          setStatus("");
+          asking.current = false;
+          setGate(false);
+          return;
+        }
         const openTrack = String(payload.track || payload.area || "");
         if (payload.quizId && openTrack && !sameTrack(openTrack, area)) {
           blockOtherTrack(openTrack, String(payload.quizId), "quiz");
@@ -278,6 +289,14 @@ function ProvaScreen() {
   function agree() {
     setAccepted(true);
     if (quizId) void enterExamPhase("quiz", quizId).catch(() => undefined);
+  }
+
+  async function startKycFromGate() {
+    const result = await kycStart.startIdentityVerification();
+    if (result === "already_verified") {
+      setKycGate(false);
+      setStatus("Sua identidade já está verificada. Tente iniciar a avaliação novamente.");
+    }
   }
 
   async function gradeQuiz() {
@@ -393,7 +412,15 @@ function ProvaScreen() {
           </section>
         )}
 
-        {!onQuiz && !otherOpen && (
+        {!onQuiz && !otherOpen && kycGate && (
+          <KycGateNotice
+            starting={kycStart.starting}
+            feedback={kycStart.feedback}
+            onStart={() => void startKycFromGate()}
+          />
+        )}
+
+        {!onQuiz && !otherOpen && !kycGate && (
           <section className="exam-card" aria-label="Linguagens">
             <p className="exam-card-kicker">Até cinco</p>
             <h2>O que entra no debug</h2>

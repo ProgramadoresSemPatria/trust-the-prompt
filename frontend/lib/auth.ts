@@ -48,6 +48,8 @@ export type Profile = {
   plan_renews_at?: string | null;
   wait_days?: number;
   has_study_path?: boolean;
+  kyc_status?: "unverified" | "pending" | "verified" | "declined";
+  kyc_verified?: boolean;
 };
 
 export const PROFILE_EVENT = "ttp-profile";

@@ -7,11 +7,13 @@ import { CertificateVisual } from "./certificate-visual";
 export function CertificateCard({
   certificate,
   error,
+  identityVerified = false,
   onCopy,
 }: {
   certificate: VerifiedCertificate | null;
   error: string;
-  onCopy: (id: string, verificationUrl: string) => Promise<void>;
+  identityVerified?: boolean;
+  onCopy: (id: string, verificationUrl: string) => Promise<string | null>;
 }) {
   return (
     <section className="account-v2-section" id="certificado">
@@ -29,6 +31,7 @@ export function CertificateCard({
           level={certificate.payload?.level}
           description={`${certificate.payload?.name ? `${certificate.payload.name} concluiu a avaliação` : "Avaliação concluída"} com nota ${certificate.payload?.score ?? "—"}.`}
           validity={{ valid: certificate.valid, label: certificate.valid ? "Verificado agora" : "Não verificado" }}
+          identityVerified={identityVerified}
           onCopy={onCopy}
           meta={[
             { label: "Emitido em", value: formatWhen(certificate.payload?.issued_at) || "—" },

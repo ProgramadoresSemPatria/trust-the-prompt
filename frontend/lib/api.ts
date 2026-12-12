@@ -204,6 +204,10 @@ export function fetchMe() {
   return request("/api/v1/me", undefined, "GET");
 }
 
+export function startKycSession() {
+  return request("/api/v1/me/kyc/start");
+}
+
 export function fetchPlans() {
   return request("/api/v1/plans", undefined, "GET");
 }

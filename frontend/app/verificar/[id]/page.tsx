@@ -9,6 +9,7 @@ type CertificatePayload = {
   name?: string;
   level?: string;
   score?: number;
+  kyc_verified?: boolean;
   valid_until?: string;
   validation_confidence?: { level?: string; reasons?: string[] };
 };
@@ -59,6 +60,9 @@ function VerifyScreen() {
             <p className="exam-card-kicker">{payload.track}</p>
             <h2>{payload.name}</h2>
             <p>{payload.level} · {payload.score}</p>
+            {typeof payload.kyc_verified === "boolean" ? (
+              <p>Identidade verificada: {payload.kyc_verified ? "sim" : "não"}</p>
+            ) : null}
             <section aria-label="Confiança da validação">
               <h3>Validação: {payload.validation_confidence?.level || "inconclusiva"}</h3>
               <p>Indicador separado da nota de competência.</p>
