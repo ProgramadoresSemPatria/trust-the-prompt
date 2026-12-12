@@ -19,6 +19,7 @@ import {
 } from "@/lib/api";
 import { accessToken, currentUser, loginUrl, saveProfile, saveSession, type Profile } from "@/lib/auth";
 import { examPath, rememberExam } from "@/lib/exam-session";
+import { downloadCertificatePdf } from "@/lib/certificate-download";
 import { useKycStart } from "@/components/kyc/use-kyc-start";
 import type { AccountAttempt, AccountFormFeedback } from "./account-format";
 
@@ -37,7 +38,7 @@ export type AccountDraft = {
   card: PublicCardDraft;
 };
 
-type BusyAction = "name" | "password" | "card" | "link" | "avatar" | "cv" | "cvDownload" | "abandon" | "resume" | "history" | "kycRefresh";
+type BusyAction = "name" | "password" | "card" | "link" | "avatar" | "cv" | "cvDownload" | "certificatePdf" | "abandon" | "resume" | "history" | "kycRefresh";
 
 type AssessmentsPayload = {
   attempts?: AccountAttempt[];
@@ -474,6 +475,19 @@ export function useAccount() {
     return result?.copied ? null : "Não foi possível copiar o link do certificado.";
   }, [runAction]);
 
+  const downloadCertificate = useCallback(async (certificateId: string): Promise<string | null> => {
+    setBusy((current) => ({ ...current, certificatePdf: true }));
+    setStatus("");
+    try {
+      await downloadCertificatePdf(certificateId);
+      return null;
+    } catch (error) {
+      return errorMessage(error, "Não foi possível baixar o certificado em PDF.");
+    } finally {
+      setBusy((current) => ({ ...current, certificatePdf: false }));
+    }
+  }, []);
+
   const abandonAttempt = useCallback(async (attempt: AccountAttempt) => {
     if (!window.confirm("Desistir desta prova? Você pode começar outra trilha. O que já foi feito nesta tentativa não vira certificado.")) return;
     const payload = await runAction("abandon", () => abandonAssessment(attempt.quiz_id), "Não foi possível encerrar a prova.");
@@ -565,6 +579,7 @@ export function useAccount() {
     downloadCv,
     copyLink,
     copyCertificateLink,
+    downloadCertificate,
     abandonAttempt,
     resumeAttempt,
     retryHistory,

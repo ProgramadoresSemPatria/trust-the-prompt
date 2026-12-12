@@ -8,12 +8,18 @@ export function CertificateCard({
   certificate,
   error,
   identityVerified = false,
+  showPdfDownload = false,
+  pdfBusy = false,
   onCopy,
+  onDownloadPdf,
 }: {
   certificate: VerifiedCertificate | null;
   error: string;
   identityVerified?: boolean;
+  showPdfDownload?: boolean;
+  pdfBusy?: boolean;
   onCopy: (id: string, verificationUrl: string) => Promise<string | null>;
+  onDownloadPdf?: (id: string) => Promise<string | null>;
 }) {
   return (
     <section className="account-v2-section" id="certificado">
@@ -33,6 +39,9 @@ export function CertificateCard({
           validity={{ valid: certificate.valid, label: certificate.valid ? "Verificado agora" : "Não verificado" }}
           identityVerified={identityVerified}
           onCopy={onCopy}
+          showPdfDownload={showPdfDownload}
+          pdfBusy={pdfBusy}
+          onDownloadPdf={onDownloadPdf}
           meta={[
             { label: "Emitido em", value: formatWhen(certificate.payload?.issued_at) || "—" },
             { label: "Válido até", value: formatWhen(certificate.valid_until || certificate.payload?.valid_until) || "—" },

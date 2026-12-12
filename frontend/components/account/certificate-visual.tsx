@@ -14,8 +14,11 @@ export function CertificateVisual({
   description,
   validity,
   identityVerified = false,
+  showPdfDownload = false,
+  pdfBusy = false,
   meta,
   onCopy,
+  onDownloadPdf,
 }: {
   id: string;
   track?: string | null;
@@ -23,10 +26,14 @@ export function CertificateVisual({
   description: string;
   validity?: { valid: boolean; label?: string; statusText?: string };
   identityVerified?: boolean;
+  showPdfDownload?: boolean;
+  pdfBusy?: boolean;
   meta: CertificateMeta[];
   onCopy?: (id: string, verificationUrl: string) => Promise<string | null>;
+  onDownloadPdf?: (id: string) => Promise<string | null>;
 }) {
   const copyFeedback = useActionFeedback();
+  const pdfFeedback = useActionFeedback();
   const [verificationUrl, setVerificationUrl] = useState("");
   const verificationPath = `/verificar/${encodeURIComponent(id)}`;
 
@@ -89,6 +96,22 @@ export function CertificateVisual({
           <a className="btn btn-line" href={verificationUrl || verificationPath}>
             Verificar certificado <span aria-hidden="true">↗</span>
           </a>
+          {showPdfDownload ? (
+            <span className="account-local-action">
+              <button
+                className="btn btn-line account-download-certificate-button"
+                type="button"
+                disabled={pdfBusy}
+                aria-live="polite"
+                onClick={() => void pdfFeedback.run(
+                  () => onDownloadPdf ? onDownloadPdf(id) : Promise.resolve("Não foi possível baixar o certificado em PDF."),
+                  "PDF baixado ✓",
+                  "Não foi possível baixar o certificado em PDF.",
+                )}
+              >{pdfBusy ? "Baixando PDF…" : pdfFeedback.feedback?.type === "success" ? "PDF baixado ✓" : "Baixar certificado em PDF"}</button>
+              {pdfFeedback.feedback?.type === "error" ? <span className="account-local-action-message is-error" role="alert" aria-live="polite">{pdfFeedback.feedback.message}</span> : null}
+            </span>
+          ) : null}
         </div>
         {copyFeedback.feedback?.type === "error" ? <p className="account-v2-copy-feedback is-error" aria-live="polite">{copyFeedback.feedback.message}</p> : null}
       </article>

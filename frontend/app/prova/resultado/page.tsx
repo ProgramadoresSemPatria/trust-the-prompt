@@ -1,11 +1,13 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { PhaseGate } from "@/components/phase-gate";
 import { fetchGenerationStatus, fetchMe, issueCertificate, loadScore, progress } from "@/lib/api";
-import { API_BASE, accessToken, currentUser, loginUrl, saveProfile } from "@/lib/auth";
+import { accessToken, currentUser, loginUrl, saveProfile } from "@/lib/auth";
 import { examPath, rememberExam } from "@/lib/exam-session";
+import { formatWhen, TRACK_LABEL } from "@/components/account/account-format";
+import Link from "next/link";
 
 type Area = { name: string; score: number };
 type QuizReviewItem = {
@@ -37,6 +39,13 @@ type Score = {
     defesa: StageJustification;
     lab: StageJustification;
   };
+};
+
+type CertificateSummary = {
+  track?: string | null;
+  level?: string | null;
+  issued_at?: string | null;
+  validation_confidence?: { level?: string | null } | null;
 };
 
 const CHOICE_MARKS = ["A", "B", "C", "D"];
@@ -339,7 +348,30 @@ function Resultado() {
   const [making, setMaking] = useState(false);
   const [resultsAccepted, setResultsAccepted] = useState(false);
   const [certId, setCertId] = useState("");
+  const [certificateSummary, setCertificateSummary] = useState<CertificateSummary | null>(null);
+  const [issuingCertificate, setIssuingCertificate] = useState(false);
+  const [certificateIssueError, setCertificateIssueError] = useState("");
+  const issuingCertificateRef = useRef(false);
+  const certificatePrimaryActionRef = useRef<HTMLAnchorElement | HTMLButtonElement>(null);
   const [hasPath, setHasPath] = useState(Boolean(currentUser()?.has_study_path));
+
+  useEffect(() => {
+    if (panel !== "cert") return;
+    const frame = window.requestAnimationFrame(() => certificatePrimaryActionRef.current?.focus());
+    return () => window.cancelAnimationFrame(frame);
+  }, [panel, certId]);
+
+  useEffect(() => {
+    if (!panel) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setPanel("");
+      }
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [panel]);
 
   useEffect(() => {
     if (!accessToken()) {
@@ -601,11 +633,30 @@ function Resultado() {
                   type="button"
                   onClick={async () => {
                     setPanel("cert");
-                    const issued = await issueCertificate(quizId);
-                    if (issued?.id) setCertId(issued.id);
+                    if (issuingCertificateRef.current) return;
+                    issuingCertificateRef.current = true;
+                    setIssuingCertificate(true);
+                    setCertificateIssueError("");
+                    try {
+                      const issued = await issueCertificate(quizId);
+                      if (issued?.error) {
+                        setCertificateIssueError(issued.error);
+                      } else if (issued?.id) {
+                        setCertId(issued.id);
+                        setCertificateSummary(issued.payload || null);
+                      } else {
+                        setCertificateIssueError("Não foi possível gerar a verificação do certificado.");
+                      }
+                    } catch (error) {
+                      setCertificateIssueError(error instanceof Error ? error.message : "Não foi possível gerar a verificação do certificado.");
+                    } finally {
+                      issuingCertificateRef.current = false;
+                      setIssuingCertificate(false);
+                    }
                   }}
+                  disabled={issuingCertificate}
                 >
-                  Gerar verificação / certificado
+                  {issuingCertificate ? "Gerando certificado…" : "Gerar verificação / certificado"}
                 </button>
                 {hasPath ? (
                   <a className="btn btn-line" href="/trilha">
@@ -623,12 +674,12 @@ function Resultado() {
               </p>
             </div>
             {panel && (
-              <div className="result-panel" role="dialog" onClick={() => setPanel("")}>
+              <div className="result-panel" role="dialog" aria-modal="true" aria-labelledby="result-panel-title" onClick={() => setPanel("")}>
                 <div className={panel === "cert" ? "cert" : "path-card"} onClick={(event) => event.stopPropagation()}>
                   {panel === "locked" ? (
                     <>
                       <p className="kicker">Plano Membro</p>
-                      <h2>A trilha de estudos entra no Membro.</h2>
+                      <h2 id="result-panel-title">A trilha de estudos entra no Membro.</h2>
                       <p>No Free você vê a nota, os pontos fortes e o certificado. A ordem do que estudar depois da prova é do plano de R$ 30 por mês.</p>
                       <div className="flow-actions">
                         <a className="btn btn-primary" href="/planos">Ver planos</a>
@@ -636,35 +687,44 @@ function Resultado() {
                       </div>
                     </>
                   ) : panel === "cert" ? (
-                    <>
-                      <p className="kicker">Trust the Prompt</p>
-                      <p className="cert-level">{score.level}</p>
-                      <h2>{score.average}</h2>
-                      <p>Verificação desta prova. A faixa saiu da média dos treze temas, em {new Date().toLocaleDateString("pt-BR")}.</p>
-                      <p>{score.areas.filter((area) => area.score >= 55).length} temas em 55 ou mais. Tema mais baixo: {[...score.areas].sort((a, b) => a.score - b.score)[0]?.name}.</p>
-                      <section aria-label="Confiança da validação">
-                        <p><strong>Validação: {score.validation_confidence?.level || "inconclusiva"}</strong></p>
-                        {(score.validation_confidence?.reasons || ["A defesa adaptativa não foi registrada nesta tentativa."]).map((reason) => <p key={reason}>{reason}</p>)}
-                        <small>Este sinal resume evidências da avaliação e é separado da nota de competência.</small>
-                      </section>
-                      {certId && (
-                        <p>
-                          Conferir em público: <a href={`/verificar/${certId}`}>/verificar/{certId}</a>
-                        </p>
-                      )}
-                      <div className="flow-actions">
-                        {certId && (
-                          <a className="btn btn-primary" href={`${API_BASE}/api/v1/verify/${encodeURIComponent(certId)}/pdf`}>
-                            Baixar certificado em PDF
-                          </a>
+                    <div className="cert-confirmation">
+                      {certId ? <span className="cert-confirmation-check" aria-hidden="true">✓</span> : null}
+                      <h2 id="result-panel-title">{certId ? "Certificado emitido" : issuingCertificate ? "Emitindo certificado…" : "Não foi possível emitir"}</h2>
+                      {certId ? (
+                        <>
+                          <p className="cert-confirmation-track">
+                            {TRACK_LABEL[certificateSummary?.track || ""] || certificateSummary?.track || "Avaliação"}
+                            {certificateSummary?.level ? ` · ${certificateSummary.level}` : ""}
+                          </p>
+                          <p className="cert-result-validation">
+                            {formatWhen(certificateSummary?.issued_at) || new Date().toLocaleDateString("pt-BR")}
+                            {" · Validação: "}{certificateSummary?.validation_confidence?.level || score.validation_confidence?.level || "inconclusiva"}
+                          </p>
+                        </>
+                      ) : null}
+                      {issuingCertificate && !certificateIssueError ? <p className="cert-confirmation-status" role="status">Aguarde enquanto preparamos seu certificado.</p> : null}
+                      {certificateIssueError ? <p className="cert-result-error" role="alert">{certificateIssueError}</p> : null}
+                      <div className="flow-actions cert-result-actions">
+                        {certId ? (
+                          <Link ref={(element) => { certificatePrimaryActionRef.current = element; }} className="btn btn-primary" href="/conta#certificado">Ver certificado</Link>
+                        ) : (
+                          <button
+                            ref={(element) => { certificatePrimaryActionRef.current = element; }}
+                            className="btn btn-primary"
+                            type="button"
+                            aria-disabled="true"
+                            onClick={() => undefined}
+                          >
+                            {issuingCertificate ? "Gerando certificado…" : "Ver certificado"}
+                          </button>
                         )}
                         <button className="btn btn-line" type="button" onClick={() => setPanel("")}>Fechar</button>
                       </div>
-                    </>
+                    </div>
                   ) : (
                     <>
                       <p className="kicker">Trilha de estudos</p>
-                      <h2>O próximo passo, na ordem do que mais faltou.</h2>
+                      <h2 id="result-panel-title">O próximo passo, na ordem do que mais faltou.</h2>
                       <ol className="path-list">
                         {[...score.areas].sort((a, b) => a.score - b.score).slice(0, 6).map((area, index) => (
                           <li key={area.name}>
