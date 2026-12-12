@@ -43,7 +43,6 @@ export function AccountFiles({
           </>
         ) : null}
       </div>
-      <p className="quiz-note">Foto até 2 MB. Currículo em PDF até 5 MB.</p>
     </>
   );
 }

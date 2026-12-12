@@ -381,7 +381,11 @@ export function useAccount() {
 
   const saveAvatar = useCallback(async (file: File) => {
     if (file.size > 2 * 1024 * 1024) {
-      setStatus("A foto pode ter no máximo 2 MB.");
+      setStatus("A foto deve ter até 2 MB.");
+      return;
+    }
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+      setStatus("A foto deve ser JPG, PNG ou WebP e ter até 2 MB.");
       return;
     }
     const payload = await runAction("avatar", () => uploadAvatar(file), "Não foi possível enviar a foto.");
@@ -401,7 +405,11 @@ export function useAccount() {
 
   const saveCv = useCallback(async (file: File) => {
     if (file.size > 5 * 1024 * 1024) {
-      setStatus("O PDF pode ter no máximo 5 MB.");
+      setStatus("O currículo deve ser um PDF de até 5 MB.");
+      return;
+    }
+    if (file.type !== "application/pdf") {
+      setStatus("O currículo deve ser um PDF de até 5 MB.");
       return;
     }
     const payload = await runAction("cv", () => uploadCv(file), "Não foi possível enviar o currículo.");

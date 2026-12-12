@@ -17,13 +17,26 @@ export function useActionFeedback() {
 
   useEffect(() => clearTimer, [clearTimer]);
 
+  const clear = useCallback(() => {
+    clearTimer();
+    setFeedback(null);
+  }, [clearTimer]);
+
+  const showSuccess = useCallback((message: string) => {
+    clearTimer();
+    setFeedback({ type: "success", message });
+    timerRef.current = window.setTimeout(() => {
+      setFeedback(null);
+      timerRef.current = null;
+    }, 2_000);
+  }, [clearTimer]);
+
   const run = useCallback(async (
     action: () => Promise<string | null | void>,
     successMessage: string,
     fallbackMessage: string,
   ) => {
-    clearTimer();
-    setFeedback(null);
+    clear();
 
     try {
       const error = await action();
@@ -32,16 +45,12 @@ export function useActionFeedback() {
         return;
       }
 
-      setFeedback({ type: "success", message: successMessage });
-      timerRef.current = window.setTimeout(() => {
-        setFeedback(null);
-        timerRef.current = null;
-      }, 2_000);
+      showSuccess(successMessage);
     } catch (error) {
       const message = error instanceof Error && error.message ? error.message : fallbackMessage;
       setFeedback({ type: "error", message });
     }
-  }, [clearTimer]);
+  }, [clear, showSuccess]);
 
-  return { feedback, run };
+  return { feedback, run, clear, showSuccess };
 }

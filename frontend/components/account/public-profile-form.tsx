@@ -87,9 +87,9 @@ export function PublicProfileForm({
       />
       <div className="flow-actions">
         <button className="btn btn-primary account-save-profile-button" type="submit" disabled={cardBusy} aria-live="polite">
-          {cardBusy ? "Salvando" : "Salvar perfil"}
+          {cardBusy ? "Salvando" : saveFeedback.feedback?.type === "success" ? "Perfil salvo ✓" : "Salvar perfil"}
         </button>
-        {saveFeedback.feedback ? <span className={`account-local-action-message${saveFeedback.feedback.type === "error" ? " is-error" : ""}`} aria-live="polite">{saveFeedback.feedback.message}</span> : null}
+        {saveFeedback.feedback?.type === "error" ? <span className="account-local-action-message is-error" role="alert" aria-live="polite">{saveFeedback.feedback.message}</span> : null}
       </div>
     </form>
   );
