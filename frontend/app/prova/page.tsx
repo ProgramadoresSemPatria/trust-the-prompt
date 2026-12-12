@@ -35,7 +35,7 @@ type Question = { id: string; question: string; choices: string[]; slot?: number
 
 function mergeQuizStreamItems(
   collected: Question[],
-  batch: Array<{ slot?: number; content?: { id?: string; question?: string; choices?: string[] } }>,
+  batch: Array<{ slot?: number; content?: unknown }>,
 ): Question[] {
   const bySlot = new Map<number, Question>();
   collected.forEach((item, index) => {
@@ -44,14 +44,16 @@ function mergeQuizStreamItems(
     bySlot.set(slot, { ...item, slot, id: String(slot + 1) });
   });
   for (const row of batch) {
-    const content = row.content;
-    if (content?.question) {
+    const raw = row.content;
+    if (!raw || typeof raw !== "object") continue;
+    const content = raw as { id?: string; question?: string; choices?: unknown };
+    if (typeof content.question === "string" && content.question) {
       const slot = typeof row.slot === "number" ? row.slot : Number(content.id) - 1;
       if (!Number.isInteger(slot) || slot < 0) continue;
       bySlot.set(slot, {
         id: String(slot + 1),
         question: content.question,
-        choices: content.choices || [],
+        choices: Array.isArray(content.choices) ? content.choices.map(String) : [],
         slot,
       });
     }

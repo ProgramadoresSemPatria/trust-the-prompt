@@ -470,13 +470,13 @@ function Resultado() {
   const note = score
     ? (score.message && !looksEnglish(score.message) && !/(praticar|estudar|exercíc|exercic|fundamento)/i.test(score.message)
       ? score.message
-      : fallbackMessage(score.average))
+      : fallbackMessage(score.average ?? 0))
     : "";
   const strengths = score ? inPortuguese(score.strengths, PT_STRENGTHS) : [];
   const weaknesses = score
     ? inPortuguese(
         score.weaknesses,
-        [...score.areas]
+        [...(score.areas ?? [])]
           .sort((a, b) => a.score - b.score)
           .slice(0, 8)
           .map((area) => `${area.name} ficou em ${area.score}: o material entregue não sustenta esse tema.`),
@@ -582,7 +582,7 @@ function Resultado() {
                     <span><i className="swatch you" /> Você</span>
                     <span>Clique num cargo para comparar</span>
                   </figcaption>
-                  <LevelLines areas={score.areas} you={score.average} level={score.level} />
+                  <LevelLines areas={score.areas} you={score.average ?? 0} level={score.level ?? ""} />
                 </figure>
               </div>
             </div>
