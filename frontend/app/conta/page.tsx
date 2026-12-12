@@ -108,7 +108,7 @@ export default function ContaPage() {
         </div>
       </header>
       <div className="wrap account-page">
-        {account.loading ? <p className="account-toast" role="status">Carregando sua conta…</p> : null}
+        {account.loading ? <p className="account-toast" role="status">Carregando sua conta e certificados…</p> : null}
         {account.accountError ? <p className="account-toast" role="alert">{account.accountError}</p> : null}
         {account.status ? <p className="account-toast" role="status">{account.status}</p> : null}
 
@@ -180,10 +180,15 @@ export default function ContaPage() {
               onContinue={account.resumeAttempt}
               onAbandon={account.abandonAttempt}
             />
-            <Competencies areas={account.certificate?.payload?.areas || []} loading={account.loading} error={account.certificateError} />
+            <Competencies
+              areas={account.certificate?.payload?.areas || []}
+              loading={account.loading}
+              error={account.certificates.length ? "" : account.certificateError}
+            />
             <CertificateCard
-              certificate={account.certificate}
-              error={account.certificateError}
+              certificates={account.certificates}
+              error={account.certificateError || account.historyError}
+              loading={account.certificatesLoading}
               identityVerified={account.user.kyc_verified === true}
               showPdfDownload
               pdfBusy={Boolean(account.busy.certificatePdf)}
