@@ -1,11 +1,12 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { PhaseGate } from "@/components/phase-gate";
 import { fetchGenerationStatus, fetchMe, issueCertificate, loadScore, progress } from "@/lib/api";
-import { API_BASE, accessToken, currentUser, loginUrl, saveProfile } from "@/lib/auth";
+import { accessToken, currentUser, loginUrl, saveProfile } from "@/lib/auth";
 import { examPath, rememberExam } from "@/lib/exam-session";
+import Link from "next/link";
 
 type Area = { name: string; score: number };
 type QuizReviewItem = {
@@ -339,6 +340,9 @@ function Resultado() {
   const [making, setMaking] = useState(false);
   const [resultsAccepted, setResultsAccepted] = useState(false);
   const [certId, setCertId] = useState("");
+  const [issuingCertificate, setIssuingCertificate] = useState(false);
+  const [certificateIssueError, setCertificateIssueError] = useState("");
+  const issuingCertificateRef = useRef(false);
   const [hasPath, setHasPath] = useState(Boolean(currentUser()?.has_study_path));
 
   useEffect(() => {
@@ -601,11 +605,29 @@ function Resultado() {
                   type="button"
                   onClick={async () => {
                     setPanel("cert");
-                    const issued = await issueCertificate(quizId);
-                    if (issued?.id) setCertId(issued.id);
+                    if (issuingCertificateRef.current) return;
+                    issuingCertificateRef.current = true;
+                    setIssuingCertificate(true);
+                    setCertificateIssueError("");
+                    try {
+                      const issued = await issueCertificate(quizId);
+                      if (issued?.error) {
+                        setCertificateIssueError(issued.error);
+                      } else if (issued?.id) {
+                        setCertId(issued.id);
+                      } else {
+                        setCertificateIssueError("Não foi possível gerar a verificação do certificado.");
+                      }
+                    } catch (error) {
+                      setCertificateIssueError(error instanceof Error ? error.message : "Não foi possível gerar a verificação do certificado.");
+                    } finally {
+                      issuingCertificateRef.current = false;
+                      setIssuingCertificate(false);
+                    }
                   }}
+                  disabled={issuingCertificate}
                 >
-                  Gerar verificação / certificado
+                  {issuingCertificate ? "Gerando certificado…" : "Gerar verificação / certificado"}
                 </button>
                 {hasPath ? (
                   <a className="btn btn-line" href="/trilha">
@@ -639,24 +661,16 @@ function Resultado() {
                     <>
                       <p className="kicker">Trust the Prompt</p>
                       <p className="cert-level">{score.level}</p>
-                      <h2>{score.average}</h2>
-                      <p>Verificação desta prova. A faixa saiu da média dos treze temas, em {new Date().toLocaleDateString("pt-BR")}.</p>
-                      <p>{score.areas.filter((area) => area.score >= 55).length} temas em 55 ou mais. Tema mais baixo: {[...score.areas].sort((a, b) => a.score - b.score)[0]?.name}.</p>
-                      <section aria-label="Confiança da validação">
-                        <p><strong>Validação: {score.validation_confidence?.level || "inconclusiva"}</strong></p>
-                        {(score.validation_confidence?.reasons || ["A defesa adaptativa não foi registrada nesta tentativa."]).map((reason) => <p key={reason}>{reason}</p>)}
-                        <small>Este sinal resume evidências da avaliação e é separado da nota de competência.</small>
-                      </section>
-                      {certId && (
-                        <p>
-                          Conferir em público: <a href={`/verificar/${certId}`}>/verificar/{certId}</a>
-                        </p>
-                      )}
-                      <div className="flow-actions">
-                        {certId && (
-                          <a className="btn btn-primary" href={`${API_BASE}/api/v1/verify/${encodeURIComponent(certId)}/pdf`}>
-                            Baixar certificado em PDF
-                          </a>
+                      <h2 className="cert-result-score">{score.average}</h2>
+                      <p className="cert-result-validation">{new Date().toLocaleDateString("pt-BR")} · Validação: {score.validation_confidence?.level || "inconclusiva"}</p>
+                      {certificateIssueError ? <p className="cert-result-error" role="alert">{certificateIssueError}</p> : null}
+                      <div className="flow-actions cert-result-actions">
+                        {certId ? (
+                          <Link className="btn btn-primary" href="/conta#certificado">Ver certificado</Link>
+                        ) : (
+                          <button className="btn btn-primary" type="button" disabled>
+                            {issuingCertificate ? "Gerando certificado…" : "Ver certificado"}
+                          </button>
                         )}
                         <button className="btn btn-line" type="button" onClick={() => setPanel("")}>Fechar</button>
                       </div>

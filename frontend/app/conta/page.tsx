@@ -63,6 +63,28 @@ export default function ContaPage() {
       if (timeout !== undefined) window.clearTimeout(timeout);
     };
   }, [account.refreshKycStatus, shouldPollKyc]);
+
+  useEffect(() => {
+    const targetId = window.location.hash.slice(1);
+    if (targetId !== "certificado" && targetId !== "historico") return;
+    if (account.loading) return;
+
+    let frame = 0;
+    let attempts = 0;
+    const scrollToTarget = () => {
+      const target = document.getElementById(targetId);
+      if (target) {
+        target.scrollIntoView({ behavior: "smooth", block: "start" });
+        return;
+      }
+      attempts += 1;
+      if (attempts < 12) frame = window.requestAnimationFrame(scrollToTarget);
+    };
+
+    frame = window.requestAnimationFrame(scrollToTarget);
+    return () => window.cancelAnimationFrame(frame);
+  }, [account.loading, account.user]);
+
   const activeAttempt = account.attempts.find((attempt) => attempt.quiz_id === account.activeAssessment?.quizId)
     || account.attempts.find((attempt) => attempt.status === "in_progress");
 
@@ -155,7 +177,10 @@ export default function ContaPage() {
               certificate={account.certificate}
               error={account.certificateError}
               identityVerified={account.user.kyc_verified === true}
+              showPdfDownload
+              pdfBusy={Boolean(account.busy.certificatePdf)}
               onCopy={account.copyCertificateLink}
+              onDownloadPdf={account.downloadCertificate}
             />
             <section className="account-v2-section" id="historico">
               <div className="account-v2-heading">
