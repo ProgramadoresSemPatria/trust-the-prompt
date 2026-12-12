@@ -13,7 +13,7 @@ export function CertificateCard({
   certificate: VerifiedCertificate | null;
   error: string;
   identityVerified?: boolean;
-  onCopy: (id: string, verificationUrl: string) => Promise<void>;
+  onCopy: (id: string, verificationUrl: string) => Promise<string | null>;
 }) {
   return (
     <section className="account-v2-section" id="certificado">
