@@ -77,8 +77,9 @@ type InitialLoad = {
   avatarError: string;
   currentAssessment: CurrentAssessment | null;
   currentAssessmentError: string;
-  certificate: VerifiedCertificate | null;
+  certificates: VerifiedCertificate[];
   certificateError: string;
+  certificatesLoading: boolean;
 };
 
 function draftFromProfile(profile: Profile): AccountDraft {
@@ -116,8 +117,9 @@ export function useAccount() {
   const [locks, setLocks] = useState<Record<string, string>>({});
   const [activeAssessment, setActiveAssessment] = useState<CurrentAssessment | null>(null);
   const [activeAssessmentError, setActiveAssessmentError] = useState("");
-  const [certificate, setCertificate] = useState<VerifiedCertificate | null>(null);
+  const [certificates, setCertificates] = useState<VerifiedCertificate[]>([]);
   const [certificateError, setCertificateError] = useState("");
+  const [certificatesLoading, setCertificatesLoading] = useState(true);
   const [loading, setLoading] = useState(true);
   const [accountError, setAccountError] = useState("");
   const [historyError, setHistoryError] = useState("");
@@ -189,7 +191,7 @@ export function useAccount() {
         let avatarError = "";
         let activeAssessment: CurrentAssessment | null = null;
         let activeAssessmentError = "";
-        let certificate: VerifiedCertificate | null = null;
+        let certificates: VerifiedCertificate[] = [];
         let certificateError = "";
 
         const [profileResult, historyResult, currentResult] = await Promise.allSettled([
@@ -232,20 +234,30 @@ export function useAccount() {
           if (historyActive) activeAssessment = { quizId: historyActive.quiz_id, phase: "quiz" };
         }
 
-        const certificateId = attempts.find((item) => item.status === "completed" && item.certificate_id)?.certificate_id;
-        if (certificateId) {
-          try {
-            const result = await verifyCertificate(certificateId);
-            const error = payloadError(result);
-            if (error) certificateError = error;
-            else {
+        const certificateIds = [...new Set(attempts
+          .map((attempt) => attempt.certificate_id)
+          .filter((id): id is string => Boolean(id)))];
+        if (certificateIds.length) {
+          const certificateResults: Array<{ certificate?: VerifiedCertificate; error?: boolean }> = await Promise.all(certificateIds.map(async (id) => {
+            try {
+              const result = await verifyCertificate(id);
+              const error = payloadError(result);
               const verified = result as Omit<VerifiedCertificate, "id">;
-              if (verified.valid && verified.payload) certificate = { ...verified, id: certificateId };
-              else certificateError = "Não foi possível confirmar a validade do certificado.";
+              if (error || !verified.payload) return { error: true as const };
+              return { certificate: { ...verified, id } as VerifiedCertificate };
+            } catch {
+              return { error: true as const };
             }
-          } catch (error) {
-            certificateError = errorMessage(error, "Não foi possível carregar o certificado.");
+          }));
+          certificates = certificateResults.flatMap((result) => result.certificate ? [result.certificate] : []);
+          if (certificateResults.some((result) => result.error)) {
+            certificateError = "Não foi possível confirmar todos os certificados desta conta.";
           }
+          certificates.sort((a, b) => {
+            const dateA = Date.parse(a.payload?.issued_at || "") || 0;
+            const dateB = Date.parse(b.payload?.issued_at || "") || 0;
+            return dateB - dateA;
+          });
         }
 
         if (profile?.card?.has_avatar) {
@@ -267,8 +279,9 @@ export function useAccount() {
           avatarError,
           currentAssessment: activeAssessment,
           currentAssessmentError: activeAssessmentError,
-          certificate,
+          certificates,
           certificateError,
+          certificatesLoading: false,
         };
       })();
     }
@@ -283,13 +296,17 @@ export function useAccount() {
         setHistoryError(result.historyError);
         setActiveAssessment(result.currentAssessment);
         setActiveAssessmentError(result.currentAssessmentError);
-        setCertificate(result.certificate);
+        setCertificates(result.certificates);
         setCertificateError(result.certificateError);
+        setCertificatesLoading(result.certificatesLoading);
         if (result.avatarBlob) setAvatarSource(URL.createObjectURL(result.avatarBlob));
         if (result.avatarError) setStatus(result.avatarError);
       })
       .catch((error) => {
-        if (active) setAccountError(errorMessage(error, "Não foi possível carregar os dados da conta."));
+        if (active) {
+          setAccountError(errorMessage(error, "Não foi possível carregar os dados da conta."));
+          setCertificatesLoading(false);
+        }
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -556,8 +573,10 @@ export function useAccount() {
     locks,
     activeAssessment,
     activeAssessmentError,
-    certificate,
+    certificates,
+    certificate: certificates[0] || null,
     certificateError,
+    certificatesLoading,
     loading,
     accountError,
     historyError,

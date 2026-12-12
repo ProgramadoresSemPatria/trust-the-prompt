@@ -5,16 +5,18 @@ import type { VerifiedCertificate } from "./use-account";
 import { CertificateVisual } from "./certificate-visual";
 
 export function CertificateCard({
-  certificate,
+  certificates,
   error,
+  loading = false,
   identityVerified = false,
   showPdfDownload = false,
   pdfBusy = false,
   onCopy,
   onDownloadPdf,
 }: {
-  certificate: VerifiedCertificate | null;
+  certificates: VerifiedCertificate[];
   error: string;
+  loading?: boolean;
   identityVerified?: boolean;
   showPdfDownload?: boolean;
   pdfBusy?: boolean;
@@ -28,26 +30,35 @@ export function CertificateCard({
         <p>Verificável publicamente, apenas com os dados que você escolher compartilhar.</p>
       </div>
       {error ? <p className="account-v2-alert" role="alert">{error}</p> : null}
-      {!certificate ? (
-        <article className="account-v2-empty"><p>{error ? "Não foi possível carregar seu certificado." : "Quando você tiver um certificado, ele aparecerá aqui."}</p></article>
+      {loading ? <p className="account-v2-muted" role="status">Carregando seus certificados…</p> : certificates.length ? (
+          <div className="account-v2-certificate-list account-page-certificate-list">
+          {certificates.map((certificate) => (
+            <CertificateVisual
+              key={certificate.id}
+              id={certificate.id}
+              track={certificate.payload?.track}
+              level={certificate.payload?.level}
+              description={`${certificate.payload?.name ? `${certificate.payload.name} concluiu a avaliação` : "Avaliação concluída"} com nota ${certificate.payload?.score ?? "—"}.`}
+              validity={{
+                valid: certificate.valid,
+                statusText: certificate.valid ? "Válido" : "Expirado",
+                label: certificate.valid ? "Verificado agora" : "Assinatura verificada",
+              }}
+              identityVerified={identityVerified}
+              onCopy={onCopy}
+              showPdfDownload={showPdfDownload}
+              pdfBusy={pdfBusy}
+              onDownloadPdf={onDownloadPdf}
+              meta={[
+                { label: "Emitido em", value: formatWhen(certificate.payload?.issued_at) || "—" },
+                { label: "Válido até", value: formatWhen(certificate.valid_until || certificate.payload?.valid_until) || "—" },
+                { label: "ID do certificado", value: certificate.id },
+              ]}
+            />
+          ))}
+        </div>
       ) : (
-        <CertificateVisual
-          id={certificate.id}
-          track={certificate.payload?.track}
-          level={certificate.payload?.level}
-          description={`${certificate.payload?.name ? `${certificate.payload.name} concluiu a avaliação` : "Avaliação concluída"} com nota ${certificate.payload?.score ?? "—"}.`}
-          validity={{ valid: certificate.valid, label: certificate.valid ? "Verificado agora" : "Não verificado" }}
-          identityVerified={identityVerified}
-          onCopy={onCopy}
-          showPdfDownload={showPdfDownload}
-          pdfBusy={pdfBusy}
-          onDownloadPdf={onDownloadPdf}
-          meta={[
-            { label: "Emitido em", value: formatWhen(certificate.payload?.issued_at) || "—" },
-            { label: "Válido até", value: formatWhen(certificate.valid_until || certificate.payload?.valid_until) || "—" },
-            { label: "ID do certificado", value: certificate.id },
-          ]}
-        />
+        <article className="account-v2-empty"><p>{error ? "Não foi possível carregar seu certificado." : "Quando você tiver um certificado, ele aparecerá aqui."}</p></article>
       )}
     </section>
   );
