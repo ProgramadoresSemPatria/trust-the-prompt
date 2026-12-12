@@ -58,8 +58,6 @@ def render_certificate_pdf(
     holder = _safe(data.get("name") or "Candidato")
     track = _safe(_track_label(data.get("track")))
     level = _safe(data.get("level") or "Avaliado")
-    score_val = data.get("score")
-    score = f"{round(float(score_val))}/100" if score_val is not None else "-"
     issued_at = _format_date(data.get("issued_at"))
     expires_at = _format_date(valid_until or data.get("valid_until"))
 
@@ -131,7 +129,7 @@ def render_certificate_pdf(
     pdf.set_xy(24, 69)
     pdf.set_font("Helvetica", "", 10.5)
     pdf.set_text_color(20, 27, 23)
-    pdf.multi_cell(left_w - 22, 5.5, _safe(f"Concluiu a avaliação com nota {score}."))
+    pdf.multi_cell(left_w - 22, 5.5, _safe("Concluiu a avaliação técnica prática com verificação criptográfica."))
 
     # Metadados em três colunas, como no card da conta
     meta = [
@@ -166,9 +164,9 @@ def render_certificate_pdf(
     pdf.cell(meta_w, 4.5, _safe(f"CONFIANÇA DA VALIDAÇÃO · {confidence_level.upper()}"))
     areas = data.get("areas") if isinstance(data.get("areas"), list) else []
     top_areas = [
-        f"{item.get('name')}: {round(float(item.get('score') or 0))}"
+        str(item.get("name")).strip()
         for item in areas[:6]
-        if isinstance(item, dict) and item.get("name")
+        if isinstance(item, dict) and str(item.get("name") or "").strip()
     ]
     if top_areas:
         pdf.set_draw_color(0, 112, 53)
@@ -180,7 +178,7 @@ def render_certificate_pdf(
         pdf.multi_cell(
             meta_w - 4,
             4,
-            _safe("Competências avaliadas, com notas estimadas de 0 a 100 com base nas evidências observadas nesta avaliação:"),
+            _safe("Competências avaliadas com base nas evidências observadas nesta avaliação:"),
         )
         pdf.set_xy(28, 133)
         pdf.set_font("Helvetica", "", 7.8)

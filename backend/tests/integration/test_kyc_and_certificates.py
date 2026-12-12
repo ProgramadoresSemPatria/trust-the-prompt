@@ -2,6 +2,8 @@ from datetime import datetime, timedelta, timezone
 import hashlib
 import hmac
 import json
+import re
+import zlib
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
@@ -206,6 +208,19 @@ def test_download_certificate_pdf_success_404_and_tampered(client: TestClient, d
     assert f'filename="certificado-{cert_id}.pdf"' in pdf_resp.headers["content-disposition"]
     assert pdf_resp.content.startswith(b"%PDF")
     assert len(pdf_resp.content) > 500
+
+    # Descomprime os streams do PDF para validar que as competências aparecem sem notas numéricas
+    streams = re.findall(rb"stream\r?\n(.*?)\r?\nendstream", pdf_resp.content, flags=re.DOTALL)
+    extracted_chunks: list[str] = []
+    for raw_stream in streams:
+        try:
+            extracted_chunks.append(zlib.decompress(raw_stream).decode("latin-1", errors="ignore"))
+        except zlib.error:
+            extracted_chunks.append(raw_stream.decode("latin-1", errors="ignore"))
+    pdf_text = "\n".join(extracted_chunks)
+    assert "Arquitetura" in pdf_text
+    assert "91/100" not in pdf_text
+    assert "Arquitetura: 91" not in pdf_text
 
     # Certificado adulterado no banco deve ser recusado com 400
     cert = db_session.get(Certificate, cert_id)
