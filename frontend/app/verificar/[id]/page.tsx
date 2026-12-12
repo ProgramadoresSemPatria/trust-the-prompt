@@ -66,7 +66,7 @@ const VERDICTS: Record<Exclude<VerdictKind, "loading">, { icon: string; title: s
 function CheckItem({ label, value, passed, informational = false }: { label: string; value: string; passed: boolean; informational?: boolean }) {
   return (
     <li className={`verify-check${informational ? " is-informational" : passed ? " is-passed" : " is-failed"}`}>
-      <span className="verify-check-icon" aria-hidden="true">{passed ? "✓" : "✗"}</span>
+      <span className="verify-check-icon" aria-hidden="true">{informational && !passed ? "–" : passed ? "✓" : "✗"}</span>
       <span className="verify-check-label">{label}</span>
       <strong>{value}</strong>
     </li>
@@ -207,7 +207,11 @@ function VerifyScreen() {
             <div className={`account-v2-validity${verdict === "expired" ? " is-expired" : ""}`}>
               <span>{verdict === "expired" ? "Expirado" : verdict === "valid" ? "Válido" : "Assinatura inválida"}</span>
             </div>
-            <p className="account-v2-cert-description">Certificado emitido para {payload.name || "Candidato"}.</p>
+            {typeof payload.score === "number" ? (
+              <p className="account-v2-cert-description">
+                Concluiu a avaliação de {TRACK_LABEL[payload.track || ""] || payload.track || "sua trilha"} com nota {payload.score}/100.
+              </p>
+            ) : null}
             <dl className="account-v2-cert-meta verify-certificate-meta">
               {payload.name ? <div><dt>Nome</dt><dd>{payload.name}</dd></div> : <div><dt>Nome</dt><dd>Candidato</dd></div>}
               {typeof payload.score === "number" ? <div><dt>Nota</dt><dd>{payload.score}/100</dd></div> : null}
@@ -227,7 +231,7 @@ function VerifyScreen() {
                 <CheckItem label="Dentro da validade" value={response.expired ? "Não" : "Sim"} passed={!response.expired} />
               ) : null}
               {typeof response.kyc_verified === "boolean" ? (
-                <CheckItem label="Identidade verificada" value={response.kyc_verified ? "Sim" : "Não"} passed={response.kyc_verified} informational />
+                <CheckItem label="Identidade verificada" value={response.kyc_verified ? "Sim" : "Não verificada (opcional)"} passed={response.kyc_verified} informational />
               ) : null}
             </ul>
           </section>
@@ -238,6 +242,7 @@ function VerifyScreen() {
             <p className="account-v2-kicker">Leitura complementar</p>
             <h2 id="verify-signals-title">Sinais da avaliação</h2>
             {validationLevel ? <p className="verify-validation-level">Validação: <strong>{validationLevel}</strong></p> : null}
+            <p className="verify-validation-help">Indica se as respostas trouxeram evidências suficientes para confirmar o nível. É um sinal complementar e não invalida a assinatura.</p>
             {validationReasons.length ? <ul>{validationReasons.map((reason, index) => <li key={`${index}-${reason}`}>{reason}</li>)}</ul> : null}
           </section>
         ) : null}
@@ -245,6 +250,7 @@ function VerifyScreen() {
         {technicalFields.length ? (
           <details className="verify-technical">
             <summary>Detalhes técnicos</summary>
+            <p className="verify-technical-help">Para conferir de forma independente, sem depender deste site: valide a assinatura com a chave pública abaixo.</p>
             <dl>
               {technicalFields.map(({ label, value }) => (
                 <div key={label}><dt>{label}</dt><dd><code>{value}</code></dd></div>
