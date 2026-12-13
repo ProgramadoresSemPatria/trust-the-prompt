@@ -66,6 +66,7 @@ function StageJustificationsSection({
   return (
     <section className="stage-justifications" aria-labelledby="stage-justifications-title">
       <header className="stage-justifications-head">
+        <p className="result-section-kicker">Etapas da avaliação</p>
         <h2 id="stage-justifications-title">Justificativa das notas</h2>
         <p>O avaliador explica o que observou em cada etapa e como isso se reflete na nota.</p>
       </header>
@@ -77,7 +78,7 @@ function StageJustificationsSection({
             <li key={key}>
               <p className="stage-justifications-meta">
                 <span>{STAGE_LABELS[key]}</span>
-                <strong>{item.nota}</strong>
+                <strong className={item.nota >= 70 ? "is-high" : item.nota < 40 ? "is-low" : "is-standard"}>{item.nota}</strong>
               </p>
               <p className="stage-justification-copy">{item.justificativa}</p>
             </li>
@@ -95,7 +96,7 @@ function QuizReviewSection({ items, summary }: { items: QuizReviewItem[]; summar
   return (
     <details className="result-disclosure quiz-review">
       <summary className="result-disclosure-summary">
-        <span><span className="result-section-kicker">Gabarito do quiz</span><strong>Você acertou {correct} de {total}</strong></span>
+        <span><span className="result-section-kicker">Quiz</span><strong>Gabarito do quiz</strong><small>Você acertou {correct} de {total}</small></span>
         <span className="result-disclosure-indicator" aria-hidden="true">＋</span>
       </summary>
       <ol className="quiz-review-list">
@@ -133,14 +134,14 @@ function QuizReviewSection({ items, summary }: { items: QuizReviewItem[]; summar
   );
 }
 
-function ExpandablePoints({ title, items }: { title: string; items: string[] }) {
+function ExpandablePoints({ title, items, kind }: { title: string; items: string[]; kind: "strength" | "attention" }) {
   const [expanded, setExpanded] = useState(false);
   const visibleItems = expanded ? items : items.slice(0, 3);
   return (
     <section className="result-points" aria-label={title}>
       <h2>{title}</h2>
       <ul>
-        {visibleItems.map((item) => <li key={item}><span aria-hidden="true">✦</span>{item}</li>)}
+        {visibleItems.map((item) => <li key={item} className={`is-${kind}`}><span aria-hidden="true">{kind === "strength" ? "✓" : "!"}</span>{item}</li>)}
       </ul>
       {items.length > 3 ? (
         <button className="result-show-all" type="button" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}>
@@ -149,6 +150,13 @@ function ExpandablePoints({ title, items }: { title: string; items: string[] }) 
       ) : null}
     </section>
   );
+}
+
+function StudyPathAction({ hasPath, onLocked, prominent = false }: { hasPath: boolean; onLocked: () => void; prominent?: boolean }) {
+  const className = `btn ${prominent ? "btn-primary" : "btn-line"}`;
+  return hasPath
+    ? <a className={className} href="/trilha">Abrir trilha de estudos</a>
+    : <button className={className} type="button" onClick={onLocked}>Gerar trilha de estudos</button>;
 }
 
 const MARKET: Record<string, number> = {
@@ -453,6 +461,8 @@ function Resultado() {
     ? score.next
     : "Refaça um fluxo pequeno de ponta a ponta: contrato, validação, erro e um teste.";
   const lowestArea = score?.areas?.length ? [...score.areas].sort((a, b) => a.score - b.score)[0] : null;
+  const aboveReferenceAreas = score?.areas?.filter((area) => area.score >= (MARKET[area.name] ?? 55)).sort((a, b) => b.score - a.score) || [];
+  const belowReferenceAreas = score?.areas?.filter((area) => area.score < (MARKET[area.name] ?? 55)).sort((a, b) => b.score - a.score) || [];
 
   async function handleIssueCertificate() {
     setPanel("cert");
@@ -542,8 +552,8 @@ function Resultado() {
                 </details>
               </div>
               <ul className="result-quick-stats" aria-label="Resumo da avaliação">
-                <li><strong>{score.areas.filter((area) => area.score >= (MARKET[area.name] ?? 55)).length}/{score.areas.length}</strong><span>Temas na escala ou acima</span></li>
-                <li><strong>{lowestArea?.score}/100</strong><span>Tema mais baixo</span></li>
+                <li><strong>{aboveReferenceAreas.length} de {score.areas.length}</strong><span>temas acima da referência</span></li>
+                <li><strong>{lowestArea ? `${lowestArea.name} · ${lowestArea.score}/100` : "—"}</strong><span>Tema mais baixo</span></li>
                 {score.quizSummary || score.quizReview?.length ? (
                   <li><strong>{score.quizSummary?.correct ?? score.quizReview?.filter((item) => item.isCorrect).length}/{score.quizSummary?.total ?? score.quizReview?.length}</strong><span>Acertos do quiz</span></li>
                 ) : null}
@@ -552,7 +562,7 @@ function Resultado() {
                 <button className="btn btn-primary" type="button" onClick={handleIssueCertificate} disabled={issuingCertificate}>
                   {issuingCertificate ? "Gerando certificado…" : "Gerar verificação / certificado"}
                 </button>
-                {hasPath ? <a className="btn btn-line" href="/trilha">Gerar trilha de estudos</a> : <button className="btn btn-line" type="button" onClick={() => setPanel("locked")}>Gerar trilha de estudos</button>}
+                <StudyPathAction hasPath={hasPath} onLocked={() => setPanel("locked")} prominent />
                 <a className="btn btn-line" href="/home">Voltar</a>
               </div>
             </div>
@@ -561,27 +571,35 @@ function Resultado() {
           <section className="result-section" aria-labelledby="competencies-title">
             <div className="wrap result-page-shell">
               <header className="result-section-heading">
-                <p className="kicker">Desempenho</p>
+                <p className="result-section-kicker">Desempenho</p>
                 <h2 id="competencies-title">Suas competências</h2>
                 <p>Sua nota comparada com a escala de referência em cada tema.</p>
               </header>
-              <ul className="result-competencies">
-                {[...score.areas].sort((a, b) => b.score - a.score).map((area) => {
-                  const reference = MARKET[area.name] ?? 55;
-                  const difference = area.score - reference;
-                  return (
-                    <li key={area.name} className="result-competency">
-                      <div className="result-competency-heading"><strong>{area.name}</strong><span>{area.score}<small>/100</small></span></div>
-                      <div className="result-competency-track" role="img" aria-label={`${area.name}: sua nota ${area.score} de 100; referência ${reference}`}>
-                        <span className="result-competency-fill" style={{ width: `${Math.max(0, Math.min(100, area.score))}%` }} />
-                        <span className="result-competency-reference" style={{ left: `${reference}%` }} title={`Referência: ${reference}`} />
-                      </div>
-                      <div className="result-competency-footer"><span>Referência {reference}</span><span className="result-competency-difference">Diferença {difference > 0 ? `+${difference}` : difference}</span></div>
-                    </li>
-                  );
-                })}
-              </ul>
-              {nextLine ? <p className="result-next-step"><strong>Próximo passo</strong>{nextLine}</p> : null}
+              {[{ title: "Acima da referência", areas: aboveReferenceAreas }, { title: "Abaixo da referência", areas: belowReferenceAreas }].map((group) => group.areas.length ? (
+                <section className="result-competency-group" key={group.title} aria-label={group.title}>
+                  <h3>{group.title}</h3>
+                  <ul className="result-competencies">
+                    {group.areas.map((area) => {
+                      const reference = MARKET[area.name] ?? 55;
+                      const difference = area.score - reference;
+                      return (
+                        <li key={area.name} className="result-competency">
+                          <div className="result-competency-heading"><strong>{area.name}</strong><span>{area.score}<small>/100</small></span></div>
+                          <div className="result-competency-track" role="img" aria-label={`${area.name}: sua nota ${area.score} de 100; referência ${reference}`}>
+                            <span className="result-competency-fill" style={{ width: `${Math.max(0, Math.min(100, area.score))}%` }} />
+                            <span className="result-competency-reference" style={{ left: `${reference}%` }} title={`Referência: ${reference}`} />
+                          </div>
+                          <div className="result-competency-footer"><span>Referência {reference}</span><span className={`result-competency-difference${difference > 0 ? " is-positive" : ""}`}>Diferença {difference > 0 ? `+${difference}` : difference}</span></div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </section>
+              ) : null)}
+              <aside className="result-next-step">
+                <div><p className="result-section-kicker">Recomendação</p><h3>Próximo passo</h3><p>{nextLine}</p></div>
+                <StudyPathAction hasPath={hasPath} onLocked={() => setPanel("locked")} />
+              </aside>
             </div>
           </section>
 
@@ -602,10 +620,13 @@ function Resultado() {
 
           <section className="result-section" aria-label="Leitura da prova">
             <div className="wrap result-page-shell">
-              <p className="kicker">Leitura da prova</p>
+              <header className="result-section-heading">
+                <p className="result-section-kicker">Leitura da prova</p>
+                <h2>Pontos fortes e de atenção</h2>
+              </header>
               <div className="result-points-grid">
-                <ExpandablePoints title="Pontos fortes" items={strengths} />
-                <ExpandablePoints title="Pontos de atenção" items={weaknesses} />
+                <ExpandablePoints title="Pontos fortes" items={strengths} kind="strength" />
+                <ExpandablePoints title="Pontos de atenção" items={weaknesses} kind="attention" />
               </div>
             </div>
           </section>
@@ -624,7 +645,6 @@ function Resultado() {
 
           <section className="result-section result-footer-actions" aria-label="Próximas ações">
             <div className="wrap result-page-shell">
-              {hasPath ? <a className="btn btn-primary" href="/trilha">Gerar trilha de estudos</a> : <button className="btn btn-primary" type="button" onClick={() => setPanel("locked")}>Gerar trilha de estudos</button>}
               <a className="btn btn-line" href="/home">Voltar</a>
             </div>
           </section>
