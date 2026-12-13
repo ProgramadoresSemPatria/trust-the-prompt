@@ -75,31 +75,49 @@ export default function ContaPage() {
 
   useEffect(() => {
     if (hasScrolledRef.current) return;
-    const targetId = window.location.hash.slice(1);
-    if (targetId !== "certificado" && targetId !== "historico") return;
-    if (account.loading) return;
+    const url = new URL(window.location.href);
+    const certificateId = url.searchParams.get("certificate");
+    const targetId = url.hash.slice(1);
+    if (!certificateId && targetId !== "certificado" && targetId !== "historico") return;
+    if (account.loading || account.certificatesLoading) return;
 
     let frame = 0;
     let attempts = 0;
     const scrollToTarget = () => {
-      const target = document.getElementById(targetId);
+      const target = certificateId
+        ? document.getElementById(`certificado-${certificateId}`)
+        : document.getElementById(targetId);
       if (target) {
         hasScrolledRef.current = true;
-        target.scrollIntoView({ behavior: "smooth", block: "start" });
-        window.history.replaceState(
-          window.history.state,
-          "",
-          `${window.location.pathname}${window.location.search}`,
-        );
+        target.scrollIntoView({ behavior: "smooth", block: certificateId ? "center" : "start" });
+        if (certificateId) {
+          setHighlightedCertificateId(certificateId);
+          highlightTimerRef.current = window.setTimeout(() => {
+            setHighlightedCertificateId(null);
+            highlightTimerRef.current = null;
+          }, 2_500);
+        }
+        url.searchParams.delete("certificate");
+        url.hash = "";
+        window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}`);
         return;
       }
       attempts += 1;
-      if (attempts < 12) frame = window.requestAnimationFrame(scrollToTarget);
+      if (attempts < 12) {
+        frame = window.requestAnimationFrame(scrollToTarget);
+      } else if (certificateId) {
+        hasScrolledRef.current = true;
+        document.getElementById("certificado")?.scrollIntoView({ behavior: "smooth", block: "start" });
+        setCertificateNavigationMessage("Este certificado não está disponível nesta conta.");
+        url.searchParams.delete("certificate");
+        url.hash = "";
+        window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}`);
+      }
     };
 
     frame = window.requestAnimationFrame(scrollToTarget);
     return () => window.cancelAnimationFrame(frame);
-  }, [account.loading, account.user]);
+  }, [account.certificatesLoading, account.loading, account.user]);
 
   useEffect(() => {
     if (!certificateScrollRequest || account.loading || account.certificatesLoading) return;
