@@ -2,6 +2,7 @@
 
 import { Suspense, useEffect, useState } from "react";
 import { AccountBar } from "@/components/account-bar";
+import { InternalBackButton } from "@/components/navigation/route-history";
 import { fetchRanking, publicAvatarUrl } from "@/lib/api";
 
 const DEFAULT_AVATAR = "/images/brand/avatar-default.svg";
@@ -97,10 +98,13 @@ function RankingScreen() {
     <main className="flow exam board-page">
       <header className="exam-bar">
         <div className="wrap exam-bar-inner">
-          <a className="logo" href="/home">
-            <img src="/images/brand/lantern.svg" alt="" width={22} height={22} />
-            Trust the Prompt
-          </a>
+          <div className="exam-bar-brand-group">
+            <a className="logo" href="/home">
+              <img src="/images/brand/lantern.svg" alt="" width={22} height={22} />
+              Trust the Prompt
+            </a>
+            <InternalBackButton />
+          </div>
           <div className="exam-bar-meta">
             <a href="/home">Início</a>
             <a href="/trilha">Trilhas</a>
