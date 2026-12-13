@@ -134,6 +134,20 @@ export function useAccount() {
   } = useKycStart();
   const [busy, setBusy] = useState<Partial<Record<BusyAction, boolean>>>({});
   const initialLoadRef = useRef<Promise<InitialLoad> | null>(null);
+  const avatarStatusTimerRef = useRef<number | null>(null);
+
+  useEffect(() => () => {
+    if (avatarStatusTimerRef.current !== null) window.clearTimeout(avatarStatusTimerRef.current);
+  }, []);
+
+  const showAvatarSuccess = useCallback((message: string) => {
+    if (avatarStatusTimerRef.current !== null) window.clearTimeout(avatarStatusTimerRef.current);
+    setStatus(message);
+    avatarStatusTimerRef.current = window.setTimeout(() => {
+      setStatus((current) => current === message ? "" : current);
+      avatarStatusTimerRef.current = null;
+    }, 2_000);
+  }, []);
 
   const setAvatarSource = useCallback((source: string) => {
     const previous = avatarUrlRef.current;
@@ -410,16 +424,16 @@ export function useAccount() {
     if (!payload) return;
     applyUser(payload as Profile);
     setAvatarSource(URL.createObjectURL(file));
-    setStatus("Foto atualizada.");
-  }, [applyUser, runAction, setAvatarSource]);
+    showAvatarSuccess("Foto atualizada.");
+  }, [applyUser, runAction, setAvatarSource, showAvatarSuccess]);
 
   const removeAvatar = useCallback(async () => {
     const payload = await runAction("avatar", deleteAvatar, "Não foi possível remover a foto.");
     if (!payload) return;
     applyUser(payload as Profile);
     setAvatarSource("");
-    setStatus("Foto removida.");
-  }, [applyUser, runAction, setAvatarSource]);
+    showAvatarSuccess("Foto removida.");
+  }, [applyUser, runAction, setAvatarSource, showAvatarSuccess]);
 
   const saveCv = useCallback(async (file: File) => {
     if (file.size > 5 * 1024 * 1024) {

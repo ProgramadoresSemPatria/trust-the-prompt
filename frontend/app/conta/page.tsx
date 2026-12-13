@@ -19,8 +19,16 @@ export default function ContaPage() {
   const [editPanelOpen, setEditPanelOpen] = useState(false);
   const [checkingDiditReturn, setCheckingDiditReturn] = useState(false);
   const [shouldPollKyc, setShouldPollKyc] = useState(false);
+  const [certificateScrollRequest, setCertificateScrollRequest] = useState<{ id: string } | null>(null);
+  const [highlightedCertificateId, setHighlightedCertificateId] = useState<string | null>(null);
+  const [certificateNavigationMessage, setCertificateNavigationMessage] = useState("");
   const diditReturnHandled = useRef(false);
   const hasScrolledRef = useRef(false);
+  const highlightTimerRef = useRef<number | null>(null);
+
+  useEffect(() => () => {
+    if (highlightTimerRef.current !== null) window.clearTimeout(highlightTimerRef.current);
+  }, []);
 
   useEffect(() => {
     if (diditReturnHandled.current) return;
@@ -92,6 +100,32 @@ export default function ContaPage() {
     frame = window.requestAnimationFrame(scrollToTarget);
     return () => window.cancelAnimationFrame(frame);
   }, [account.loading, account.user]);
+
+  useEffect(() => {
+    if (!certificateScrollRequest || account.loading || account.certificatesLoading) return;
+    const frame = window.requestAnimationFrame(() => {
+      const target = document.getElementById(`certificado-${certificateScrollRequest.id}`);
+      if (target) {
+        target.scrollIntoView({ behavior: "smooth", block: "center" });
+        setHighlightedCertificateId(certificateScrollRequest.id);
+        if (highlightTimerRef.current !== null) window.clearTimeout(highlightTimerRef.current);
+        highlightTimerRef.current = window.setTimeout(() => {
+          setHighlightedCertificateId(null);
+          highlightTimerRef.current = null;
+        }, 2_500);
+      } else {
+        document.getElementById("certificado")?.scrollIntoView({ behavior: "smooth", block: "start" });
+        setCertificateNavigationMessage("Este certificado não está disponível nesta conta.");
+      }
+      setCertificateScrollRequest(null);
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [account.certificatesLoading, account.loading, certificateScrollRequest]);
+
+  const showCertificate = (id: string) => {
+    setCertificateNavigationMessage("");
+    setCertificateScrollRequest({ id });
+  };
 
   const activeAttempt = account.attempts.find((attempt) => attempt.quiz_id === account.activeAssessment?.quizId)
     || account.attempts.find((attempt) => attempt.status === "in_progress");
@@ -187,6 +221,8 @@ export default function ContaPage() {
             />
             <CertificateCard
               certificates={account.certificates}
+              highlightedCertificateId={highlightedCertificateId}
+              navigationMessage={certificateNavigationMessage}
               error={account.certificateError || account.historyError}
               loading={account.certificatesLoading}
               identityVerified={account.user.kyc_verified === true}
@@ -197,7 +233,7 @@ export default function ContaPage() {
             />
             <section className="account-v2-section" id="historico">
               <div className="account-v2-heading">
-                <div><p className="account-v2-kicker">05 / Histórico</p><h2>Cada prova conta.</h2></div>
+                <div><p className="account-v2-kicker">05 / Histórico</p><h2>Histórico de avaliações</h2></div>
                 <p>Todas as tentativas feitas nesta conta, do início ao resultado.</p>
               </div>
               <AssessmentHistory
@@ -209,6 +245,7 @@ export default function ContaPage() {
                 onRetry={account.retryHistory}
                 onResume={account.resumeAttempt}
                 onAbandon={account.abandonAttempt}
+                onShowCertificate={showCertificate}
               />
             </section>
           </>
