@@ -488,6 +488,10 @@ function Resultado() {
     }
   }
 
+  function handleStudyPath() {
+    setPanel("locked");
+  }
+
   if (!resultsAccepted && !score?.areas?.length && !score?.stage_reviews) {
     return (
       <PhaseGate
@@ -562,7 +566,6 @@ function Resultado() {
                 <button className="btn btn-primary" type="button" onClick={handleIssueCertificate} disabled={issuingCertificate}>
                   {issuingCertificate ? "Gerando certificado…" : "Gerar verificação / certificado"}
                 </button>
-                <StudyPathAction hasPath={hasPath} onLocked={() => setPanel("locked")} prominent />
                 <a className="btn btn-line" href="/home">Voltar</a>
               </div>
             </div>
@@ -598,7 +601,7 @@ function Resultado() {
               ) : null)}
               <aside className="result-next-step">
                 <div><p className="result-section-kicker">Recomendação</p><h3>Próximo passo</h3><p>{nextLine}</p></div>
-                <StudyPathAction hasPath={hasPath} onLocked={() => setPanel("locked")} />
+                <StudyPathAction hasPath={hasPath} onLocked={handleStudyPath} prominent />
               </aside>
             </div>
           </section>
@@ -620,9 +623,8 @@ function Resultado() {
 
           <section className="result-section" aria-label="Leitura da prova">
             <div className="wrap result-page-shell">
-              <header className="result-section-heading">
-                <p className="result-section-kicker">Leitura da prova</p>
-                <h2>Pontos fortes e de atenção</h2>
+              <header className="result-section-heading result-points-section-heading">
+                <h2>Leitura da prova</h2>
               </header>
               <div className="result-points-grid">
                 <ExpandablePoints title="Pontos fortes" items={strengths} kind="strength" />
