@@ -167,6 +167,7 @@
 .account-local-action-message { color: var(--muted); font-size: 12px; line-height: 1.35; }
 .account-local-action-message.is-error { color: #ffb6a8; }
 .account-copy-profile-button { min-width: 132px; }
+.account-copy-profile-hint { color: var(--muted); font-size: inherit; line-height: inherit; }
 .account-save-profile-button { min-width: 146px; }
 .account-copy-certificate-button { min-width: 216px; }
 .account-public-profile-form .flow-actions { align-items: flex-start; }

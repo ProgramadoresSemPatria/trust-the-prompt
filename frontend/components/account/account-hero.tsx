@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
 import type { Profile } from "@/lib/auth";
 import { PlanChip } from "@/components/plan-chip";
 import { formatWhen, scoreLabel } from "./account-format";
@@ -28,9 +29,33 @@ export function AccountHero({
   onEditPanelToggle: () => void;
 }) {
   const copyFeedback = useActionFeedback();
+  const [privateCopyMessage, setPrivateCopyMessage] = useState(false);
+  const privateCopyTimerRef = useRef<number | null>(null);
   const joined = formatWhen(user.joined_at || user.created_at);
   const stats = user.stats;
   const published = Boolean(user.card?.is_public && user.card.slug);
+
+  useEffect(() => () => {
+    if (privateCopyTimerRef.current !== null) window.clearTimeout(privateCopyTimerRef.current);
+  }, []);
+
+  function handleCopyLink() {
+    if (privateCopyTimerRef.current !== null) window.clearTimeout(privateCopyTimerRef.current);
+    privateCopyTimerRef.current = null;
+
+    if (!published) {
+      copyFeedback.clear();
+      setPrivateCopyMessage(true);
+      privateCopyTimerRef.current = window.setTimeout(() => {
+        setPrivateCopyMessage(false);
+        privateCopyTimerRef.current = null;
+      }, 2_000);
+      return;
+    }
+
+    setPrivateCopyMessage(false);
+    void copyFeedback.run(onCopyLink, "Link copiado ✓", "Não foi possível copiar o link.");
+  }
 
   return (
     <section className="account-hero">
@@ -47,9 +72,11 @@ export function AccountHero({
           <div className="account-hero-meta">
             <PlanChip plan={user.plan} />
             <span className={`account-chip${published ? " is-on" : ""}`}>{published ? "Público" : "Privado"}</span>
+            {!published && privateCopyMessage ? (
+              <span className="account-copy-profile-hint" role="status" aria-live="polite">É necessário tornar o perfil público para copiar o link.</span>
+            ) : null}
             {user.kyc_verified === true ? <span className="account-chip is-on">Identidade verificada</span> : null}
             {joined ? <span>Entrou em {joined}</span> : null}
-            {user.card?.slug ? <span>/u/{user.card.slug}</span> : null}
           </div>
           <div className="account-hero-actions">
             <a className="btn btn-line" href="/planos">Ver planos</a>
@@ -58,7 +85,7 @@ export function AccountHero({
                 className="btn btn-line account-copy-profile-button"
                 type="button"
                 aria-live="polite"
-                onClick={() => void copyFeedback.run(onCopyLink, "Link copiado ✓", "Não foi possível copiar o link.")}
+                onClick={handleCopyLink}
               >{copyFeedback.feedback?.type === "success" ? "Link copiado ✓" : "Copiar link"}</button>
               {copyFeedback.feedback?.type === "error" ? <span className="account-local-action-message is-error" aria-live="polite">{copyFeedback.feedback.message}</span> : null}
             </span>
