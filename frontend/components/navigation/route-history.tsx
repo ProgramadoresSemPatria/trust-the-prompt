@@ -80,13 +80,12 @@ export function RouteHistoryTracker() {
 
 export function useBackNavigation() {
   const pathname = usePathname();
-  const searchParams = useSearchParams();
   const router = useRouter();
-  const search = searchParams.toString();
-  const currentLocation = `${pathname || ""}${search ? `?${search}` : ""}`;
 
   return function goBack() {
     let destination = "/";
+    const search = window.location.search;
+    const currentLocation = `${pathname || ""}${search}`;
     const stack = readRouteStack();
     const currentIndex = stack.lastIndexOf(currentLocation);
     if (currentIndex > 0) {
