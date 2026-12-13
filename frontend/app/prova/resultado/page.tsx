@@ -8,6 +8,7 @@ import { accessToken, currentUser, loginUrl, saveProfile } from "@/lib/auth";
 import { examPath, rememberExam } from "@/lib/exam-session";
 import { formatWhen, TRACK_LABEL } from "@/components/account/account-format";
 import Link from "next/link";
+import "@/styles/result-redesign.css";
 
 type Area = { name: string; score: number };
 type QuizReviewItem = {
@@ -78,7 +79,7 @@ function StageJustificationsSection({
                 <span>{STAGE_LABELS[key]}</span>
                 <strong>{item.nota}</strong>
               </p>
-              <p className="bubble">{item.justificativa}</p>
+              <p className="stage-justification-copy">{item.justificativa}</p>
             </li>
           );
         })}
@@ -92,40 +93,60 @@ function QuizReviewSection({ items, summary }: { items: QuizReviewItem[]; summar
   const correct = summary?.correct ?? items.filter((item) => item.isCorrect).length;
   const total = summary?.total ?? items.length;
   return (
-    <section className="quiz-review" aria-labelledby="quiz-review-title">
-      <header className="quiz-review-head">
-        <h2 id="quiz-review-title">Quiz · gabarito</h2>
-        <p>
-          Você acertou <strong>{correct}</strong> de <strong>{total}</strong>. A alternativa correta aparece em verde; a sua escolha, quando errada, em vermelho.
-        </p>
-      </header>
+    <details className="result-disclosure quiz-review">
+      <summary className="result-disclosure-summary">
+        <span><span className="result-section-kicker">Gabarito do quiz</span><strong>Você acertou {correct} de {total}</strong></span>
+        <span className="result-disclosure-indicator" aria-hidden="true">＋</span>
+      </summary>
       <ol className="quiz-review-list">
         {items.map((item, index) => (
-          <li key={item.id} className={item.isCorrect ? "is-ok" : "is-miss"}>
-            <p className="quiz-review-meta">
-              <span>{String(index + 1).padStart(2, "0")}</span>
-              {item.characteristic ? <span>{item.characteristic}</span> : null}
-              <span>{item.isCorrect ? "Acertou" : "Errou"}</span>
-            </p>
-            <p className="quiz-review-question">{item.question}</p>
-            <ul>
-              {item.choices.map((choice, choiceIndex) => {
-                const isCorrect = choiceIndex === item.correct;
-                const isPicked = item.picked === choiceIndex;
-                let className = "";
-                if (isCorrect) className = "is-correct";
-                else if (isPicked) className = "is-picked";
-                return (
-                  <li key={`${item.id}-${choiceIndex}`} className={className}>
-                    <span className="quiz-review-mark">{CHOICE_MARKS[choiceIndex] || "?"}</span>
-                    <span>{choice}</span>
-                  </li>
-                );
-              })}
-            </ul>
+          <li key={item.id}>
+            <details className={`quiz-review-item ${item.isCorrect ? "is-ok" : "is-miss"}`}>
+              <summary>
+                <span className="quiz-review-item-number">{String(index + 1).padStart(2, "0")}</span>
+                {item.characteristic ? <span className="quiz-review-item-characteristic">{item.characteristic}</span> : null}
+                <strong>{item.isCorrect ? "✓ Acertou" : "✗ Errou"}</strong>
+              </summary>
+              <p className="quiz-review-question">{item.question}</p>
+              <ul>
+                {item.choices.map((choice, choiceIndex) => {
+                  const isCorrect = choiceIndex === item.correct;
+                  const isPicked = item.picked === choiceIndex;
+                  let className = "";
+                  if (isCorrect) className = "is-correct";
+                  else if (isPicked) className = "is-picked";
+                  return (
+                    <li key={`${item.id}-${choiceIndex}`} className={className}>
+                      <span className="quiz-review-mark">{CHOICE_MARKS[choiceIndex] || "?"}</span>
+                      <span>{choice}</span>
+                      {isCorrect ? <strong>✓ Alternativa correta</strong> : null}
+                      {isPicked && !isCorrect ? <strong>✗ Sua resposta</strong> : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            </details>
           </li>
         ))}
       </ol>
+    </details>
+  );
+}
+
+function ExpandablePoints({ title, items }: { title: string; items: string[] }) {
+  const [expanded, setExpanded] = useState(false);
+  const visibleItems = expanded ? items : items.slice(0, 3);
+  return (
+    <section className="result-points" aria-label={title}>
+      <h2>{title}</h2>
+      <ul>
+        {visibleItems.map((item) => <li key={item}><span aria-hidden="true">✦</span>{item}</li>)}
+      </ul>
+      {items.length > 3 ? (
+        <button className="result-show-all" type="button" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}>
+          {expanded ? "Mostrar menos" : `Ver todos (${items.length})`}
+        </button>
+      ) : null}
     </section>
   );
 }
@@ -205,60 +226,6 @@ const SHORT: Record<string, string> = {
   Performance: "Prf",
   "Comunicação técnica": "Com",
 };
-
-function BarChart({ areas }: { areas: Area[] }) {
-  const [picked, setPicked] = useState<number | null>(null);
-  const width = 560;
-  const height = 268;
-  const left = 32;
-  const top = 18;
-  const bottom = 28;
-  const plotW = width - left - 12;
-  const plotH = height - top - bottom;
-  const group = plotW / areas.length;
-  const y = (value: number) => top + plotH - (value / 100) * plotH;
-  const active = picked === null ? null : areas[picked];
-  const market = active ? MARKET[active.name] ?? 55 : 0;
-  return (
-    <div className="chart-live">
-      <svg viewBox={`0 0 ${width} ${height}`} role="img">
-        {[0, 25, 50, 75, 100].map((mark) => (
-          <g key={mark}>
-            <line x1={left} x2={width - 8} y1={y(mark)} y2={y(mark)} stroke="rgba(242,233,208,0.1)" />
-            <text x={4} y={y(mark) + 4} fill="#8d8678" fontSize="10">{mark}</text>
-          </g>
-        ))}
-        {areas.map((area, index) => {
-          const avg = MARKET[area.name] ?? 55;
-          const x = left + index * group;
-          const bar = Math.max(group * 0.28, 6);
-          const youH = Math.max((area.score / 100) * plotH, 3);
-          const avgH = Math.max((avg / 100) * plotH, 3);
-          const on = picked === index;
-          return (
-            <g
-              key={area.name}
-              className={on ? "is-on" : picked === null ? "" : "is-dim"}
-              onClick={() => setPicked(picked === index ? null : index)}
-            >
-              <rect x={x} y={top} width={group} height={plotH} fill={on ? "rgba(242,233,208,0.08)" : "transparent"} rx="6" />
-              <rect x={x + group * 0.18} y={top + plotH - youH} width={bar} height={youH} fill="#3ddc6a" rx="4" />
-              <rect x={x + group * 0.52} y={top + plotH - avgH} width={bar} height={avgH} fill="#7eb6ff" rx="4" />
-              <text x={x + group * 0.5} y={height - 8} fill={on ? "#F2E9D0" : "#8d8678"} fontSize="10" textAnchor="middle">
-                {SHORT[area.name] || area.name.slice(0, 3)}
-              </text>
-            </g>
-          );
-        })}
-      </svg>
-      <p className="chart-tip">
-        {active
-          ? <><strong>{active.name}</strong>Você {active.score} · média {market} · {active.score - market >= 0 ? `+${active.score - market}` : active.score - market}</>
-          : <>Clique numa barra para ver o nome completo do tema.</>}
-      </p>
-    </div>
-  );
-}
 
 function LevelLines({ areas, you, level }: { areas: Area[]; you: number; level: string }) {
   const [focus, setFocus] = useState(level);
@@ -485,6 +452,31 @@ function Resultado() {
   const nextLine = score && score.next && !looksEnglish(score.next)
     ? score.next
     : "Refaça um fluxo pequeno de ponta a ponta: contrato, validação, erro e um teste.";
+  const lowestArea = score?.areas?.length ? [...score.areas].sort((a, b) => a.score - b.score)[0] : null;
+
+  async function handleIssueCertificate() {
+    setPanel("cert");
+    if (issuingCertificateRef.current) return;
+    issuingCertificateRef.current = true;
+    setIssuingCertificate(true);
+    setCertificateIssueError("");
+    try {
+      const issued = await issueCertificate(quizId);
+      if (issued?.error) {
+        setCertificateIssueError(issued.error);
+      } else if (issued?.id) {
+        setCertId(issued.id);
+        setCertificateSummary(issued.payload || null);
+      } else {
+        setCertificateIssueError("Não foi possível gerar a verificação do certificado.");
+      }
+    } catch (error) {
+      setCertificateIssueError(error instanceof Error ? error.message : "Não foi possível gerar a verificação do certificado.");
+    } finally {
+      issuingCertificateRef.current = false;
+      setIssuingCertificate(false);
+    }
+  }
 
   if (!resultsAccepted && !score?.areas?.length && !score?.stage_reviews) {
     return (
@@ -507,7 +499,7 @@ function Resultado() {
   }
 
   return (
-    <main className="result-flow">
+    <main className="result-flow result-redesigned">
       {!score?.areas?.length && resultsAccepted && (
         <section className="result-slide">
           <div className="wrap wait-loading">
@@ -536,144 +528,108 @@ function Resultado() {
         </section>
       )}
       {score?.areas?.length && (
-        <>
-          <section className="result-slide">
-            <div className="wrap result-hero">
-              <div>
+        <div className="result-content">
+          <section className="result-section result-overview" id="leitura">
+            <div className="wrap result-page-shell">
+              <div className="result-overview-copy">
                 <p className="kicker">Resultado</p>
                 <p className="result-level">{score.level}</p>
-                <h1>{score.average}</h1>
-                <p className="lead">Sua nota em cada tema, ao lado da escala de referência.</p>
-                <table className="result-table">
-                  <thead>
-                    <tr>
-                      <th>Tema</th>
-                      <th>Você</th>
-                      <th>Escala</th>
-                      <th>Diferença</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {score.areas.map((area) => {
-                      const market = MARKET[area.name] ?? 55;
-                      const gap = area.score - market;
-                      return (
-                        <tr key={area.name}>
-                          <td>{area.name}</td>
-                          <td>{area.score}</td>
-                          <td>{market}</td>
-                          <td className={gap >= 0 ? "is-up" : "is-down"}>{gap > 0 ? `+${gap}` : gap}</td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
+                <h1 className="result-score">{score.average}<span>/100</span></h1>
+                <p className="result-message">{note}</p>
+                <details className="result-scale-info">
+                  <summary aria-label="Como a faixa é definida">i</summary>
+                  <p>Até 10: iniciante. Até 55: júnior. Até 85: pleno. Até 95: sênior. Acima disso: tech lead.</p>
+                </details>
               </div>
-              <div className="result-graphs">
-                <figure className="chart-card">
-                  <figcaption>
-                    <span><i className="swatch you" /> Você</span>
-                    <span><i className="swatch avg" /> Escala</span>
-                  </figcaption>
-                  <BarChart areas={score.areas} />
-                </figure>
-                <figure className="chart-card">
-                  <figcaption>
-                    <span><i className="swatch you" /> Você</span>
-                    <span>Clique num cargo para comparar</span>
-                  </figcaption>
-                  <LevelLines areas={score.areas} you={score.average ?? 0} level={score.level ?? ""} />
-                </figure>
-              </div>
-            </div>
-            <a className="discover" href="#leitura">
-              Descubra mais
-              <span aria-hidden="true">↓</span>
-            </a>
-          </section>
-          <section className="result-slide is-roomy" id="leitura">
-            <div className="wrap reading-page">
-              <header className="reading-head">
-                <p className="kicker">Leitura da prova</p>
-                <p className="reading-note">{note}</p>
-                <ul className="reading-stats">
-                  <li><b>{score.level}</b><span>Faixa</span></li>
-                  <li><b>{score.average}</b><span>Média geral</span></li>
-                  <li><b>{score.areas.filter((area) => area.score >= (MARKET[area.name] ?? 55)).length}/{score.areas.length}</b><span>Temas na escala ou acima</span></li>
-                  <li><b>{[...score.areas].sort((a, b) => a.score - b.score)[0]?.name}</b><span>Tema mais baixo</span></li>
-                </ul>
-              </header>
-              <QuizReviewSection items={score.quizReview || []} summary={score.quizSummary} />
-              {score.justificativa_notas ? <StageJustificationsSection blocks={score.justificativa_notas} /> : null}
-              <div className="reading">
-                <div className="reading-side">
-                  <h2>Pontos fortes</h2>
-                  {strengths.map((item) => <p className="bubble" key={item}>{item}</p>)}
-                </div>
-                <div className="reading-mid">
-                  <h2>O que pesou</h2>
-                  <ol>
-                    {[...score.areas].sort((a, b) => a.score - b.score).slice(0, 5).map((area) => (
-                      <li key={area.name}>
-                        <span>{area.name}</span>
-                        <b>{area.score}</b>
-                      </li>
-                    ))}
-                  </ol>
-                  {nextLine && <p className="reading-next">{nextLine}</p>}
-                </div>
-                <div className="reading-side">
-                  <h2>Pontos fracos</h2>
-                  {weaknesses.map((item) => <p className="bubble" key={item}>{item}</p>)}
-                </div>
-              </div>
-              <div className="reading-actions">
-                <button
-                  className="btn btn-primary"
-                  type="button"
-                  onClick={async () => {
-                    setPanel("cert");
-                    if (issuingCertificateRef.current) return;
-                    issuingCertificateRef.current = true;
-                    setIssuingCertificate(true);
-                    setCertificateIssueError("");
-                    try {
-                      const issued = await issueCertificate(quizId);
-                      if (issued?.error) {
-                        setCertificateIssueError(issued.error);
-                      } else if (issued?.id) {
-                        setCertId(issued.id);
-                        setCertificateSummary(issued.payload || null);
-                      } else {
-                        setCertificateIssueError("Não foi possível gerar a verificação do certificado.");
-                      }
-                    } catch (error) {
-                      setCertificateIssueError(error instanceof Error ? error.message : "Não foi possível gerar a verificação do certificado.");
-                    } finally {
-                      issuingCertificateRef.current = false;
-                      setIssuingCertificate(false);
-                    }
-                  }}
-                  disabled={issuingCertificate}
-                >
+              <ul className="result-quick-stats" aria-label="Resumo da avaliação">
+                <li><strong>{score.areas.filter((area) => area.score >= (MARKET[area.name] ?? 55)).length}/{score.areas.length}</strong><span>Temas na escala ou acima</span></li>
+                <li><strong>{lowestArea?.score}/100</strong><span>Tema mais baixo</span></li>
+                {score.quizSummary || score.quizReview?.length ? (
+                  <li><strong>{score.quizSummary?.correct ?? score.quizReview?.filter((item) => item.isCorrect).length}/{score.quizSummary?.total ?? score.quizReview?.length}</strong><span>Acertos do quiz</span></li>
+                ) : null}
+              </ul>
+              <div className="result-primary-actions">
+                <button className="btn btn-primary" type="button" onClick={handleIssueCertificate} disabled={issuingCertificate}>
                   {issuingCertificate ? "Gerando certificado…" : "Gerar verificação / certificado"}
                 </button>
-                {hasPath ? (
-                  <a className="btn btn-line" href="/trilha">
-                    Abrir trilha de estudos
-                  </a>
-                ) : (
-                  <button className="btn btn-line" type="button" onClick={() => setPanel("locked")}>
-                    Gerar trilha de estudos
-                  </button>
-                )}
+                {hasPath ? <a className="btn btn-line" href="/trilha">Gerar trilha de estudos</a> : <button className="btn btn-line" type="button" onClick={() => setPanel("locked")}>Gerar trilha de estudos</button>}
                 <a className="btn btn-line" href="/home">Voltar</a>
               </div>
-              <p className="result-scale">
-                Aviso de faixa. Até 10, iniciante. Até 55, júnior. Até 85, pleno. Até 95, sênior. Acima disso, tech lead.
-              </p>
             </div>
-            {panel && (
+          </section>
+
+          <section className="result-section" aria-labelledby="competencies-title">
+            <div className="wrap result-page-shell">
+              <header className="result-section-heading">
+                <p className="kicker">Desempenho</p>
+                <h2 id="competencies-title">Suas competências</h2>
+                <p>Sua nota comparada com a escala de referência em cada tema.</p>
+              </header>
+              <ul className="result-competencies">
+                {[...score.areas].sort((a, b) => b.score - a.score).map((area) => {
+                  const reference = MARKET[area.name] ?? 55;
+                  const difference = area.score - reference;
+                  return (
+                    <li key={area.name} className="result-competency">
+                      <div className="result-competency-heading"><strong>{area.name}</strong><span>{area.score}<small>/100</small></span></div>
+                      <div className="result-competency-track" role="img" aria-label={`${area.name}: sua nota ${area.score} de 100; referência ${reference}`}>
+                        <span className="result-competency-fill" style={{ width: `${Math.max(0, Math.min(100, area.score))}%` }} />
+                        <span className="result-competency-reference" style={{ left: `${reference}%` }} title={`Referência: ${reference}`} />
+                      </div>
+                      <div className="result-competency-footer"><span>Referência {reference}</span><span className="result-competency-difference">Diferença {difference > 0 ? `+${difference}` : difference}</span></div>
+                    </li>
+                  );
+                })}
+              </ul>
+              {nextLine ? <p className="result-next-step"><strong>Próximo passo</strong>{nextLine}</p> : null}
+            </div>
+          </section>
+
+          <section className="result-section" aria-label="Comparação com cargos">
+            <div className="wrap result-page-shell">
+              <details className="result-disclosure result-comparison">
+                <summary className="result-disclosure-summary">
+                  <span><span className="result-section-kicker">Referência de mercado</span><strong>Comparar com cargos</strong></span>
+                  <span className="result-disclosure-indicator" aria-hidden="true">＋</span>
+                </summary>
+                <figure className="chart-card result-comparison-chart">
+                  <figcaption><span><i className="swatch you" /> Você</span><span>Clique num cargo para comparar</span></figcaption>
+                  <LevelLines areas={score.areas} you={score.average ?? 0} level={score.level ?? ""} />
+                </figure>
+              </details>
+            </div>
+          </section>
+
+          <section className="result-section" aria-label="Leitura da prova">
+            <div className="wrap result-page-shell">
+              <p className="kicker">Leitura da prova</p>
+              <div className="result-points-grid">
+                <ExpandablePoints title="Pontos fortes" items={strengths} />
+                <ExpandablePoints title="Pontos de atenção" items={weaknesses} />
+              </div>
+            </div>
+          </section>
+
+          {score.justificativa_notas ? (
+            <section className="result-section">
+              <div className="wrap result-page-shell"><StageJustificationsSection blocks={score.justificativa_notas} /></div>
+            </section>
+          ) : null}
+
+          {score.quizReview?.length ? (
+            <section className="result-section">
+              <div className="wrap result-page-shell"><QuizReviewSection items={score.quizReview} summary={score.quizSummary} /></div>
+            </section>
+          ) : null}
+
+          <section className="result-section result-footer-actions" aria-label="Próximas ações">
+            <div className="wrap result-page-shell">
+              {hasPath ? <a className="btn btn-primary" href="/trilha">Gerar trilha de estudos</a> : <button className="btn btn-primary" type="button" onClick={() => setPanel("locked")}>Gerar trilha de estudos</button>}
+              <a className="btn btn-line" href="/home">Voltar</a>
+            </div>
+          </section>
+
+          {panel && (
               <div className="result-panel" role="dialog" aria-modal="true" aria-labelledby="result-panel-title" onClick={() => setPanel("")}>
                 <div className={panel === "cert" ? "cert" : "path-card"} onClick={(event) => event.stopPropagation()}>
                   {panel === "locked" ? (
@@ -694,7 +650,6 @@ function Resultado() {
                         <>
                           <p className="cert-confirmation-track">
                             {TRACK_LABEL[certificateSummary?.track || ""] || certificateSummary?.track || "Avaliação"}
-                            {certificateSummary?.level ? ` · ${certificateSummary.level}` : ""}
                           </p>
                           <p className="cert-result-validation">
                             {formatWhen(certificateSummary?.issued_at) || new Date().toLocaleDateString("pt-BR")}
@@ -746,8 +701,7 @@ function Resultado() {
                 </div>
               </div>
             )}
-          </section>
-        </>
+        </div>
       )}
     </main>
   );
