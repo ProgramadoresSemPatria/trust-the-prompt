@@ -4,6 +4,7 @@ import { Suspense, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { useActionFeedback } from "@/components/account/use-action-feedback";
 import { formatWhen, TRACK_LABEL } from "@/components/account/account-format";
+import { InternalBackButton } from "@/components/navigation/route-history";
 import { verifyCertificate } from "@/lib/api";
 import "@/styles/account.css";
 import "@/styles/verification.css";
@@ -163,10 +164,13 @@ function VerifyScreen() {
     <main className="flow exam verify-page">
       <header className="exam-bar">
         <div className="wrap exam-bar-inner">
-          <a className="logo" href="/home">
-            <img src="/images/brand/lantern.svg" alt="" width={22} height={22} />
-            Trust the Prompt
-          </a>
+          <div className="exam-bar-brand-group">
+            <a className="logo" href="/home">
+              <img src="/images/brand/lantern.svg" alt="" width={22} height={22} />
+              Trust the Prompt
+            </a>
+            <InternalBackButton />
+          </div>
           <p>Verificação pública</p>
         </div>
       </header>

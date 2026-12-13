@@ -1,6 +1,9 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
+import { RouteHistoryTracker } from "@/components/navigation/route-history";
 import "./globals.css";
 import "../styles/home.css";
+import "../styles/navigation.css";
 
 export const metadata: Metadata = {
   title: {
@@ -26,7 +29,12 @@ export default function RootLayout({
           rel="stylesheet"
         />
       </head>
-      <body>{children}</body>
+      <body>
+        <Suspense fallback={null}>
+          <RouteHistoryTracker />
+        </Suspense>
+        {children}
+      </body>
     </html>
   );
 }
