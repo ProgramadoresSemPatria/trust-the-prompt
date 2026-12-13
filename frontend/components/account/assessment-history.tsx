@@ -11,6 +11,7 @@ export function AssessmentHistory({
   onRetry,
   onResume,
   onAbandon,
+  onShowCertificate,
 }: {
   attempts: AccountAttempt[];
   locks: Record<string, string>;
@@ -20,6 +21,7 @@ export function AssessmentHistory({
   onRetry: () => Promise<void>;
   onResume: (attempt: AccountAttempt) => Promise<void>;
   onAbandon: (attempt: AccountAttempt) => Promise<void>;
+  onShowCertificate: (certificateId: string) => void;
 }) {
   return (
     <section className="exam-card exam-card-wide">
@@ -40,8 +42,9 @@ export function AssessmentHistory({
       {!attempts.length && !error ? <p>Nenhuma tentativa ainda.</p> : null}
       {attempts.length > 0 && (
         <ul className="account-attempts">
-          {attempts.map((attempt) => (
-            <li key={attempt.quiz_id}>
+          {attempts.map((attempt) => {
+            const certificateId = attempt.certificate_id;
+            return <li key={attempt.quiz_id}>
               <div>
                 <strong>{TRACK_LABEL[attempt.track] || attempt.track}</strong>
                 <p>
@@ -62,12 +65,12 @@ export function AssessmentHistory({
                 {attempt.status === "completed" ? (
                   <a className="btn btn-line" href={`/prova/resultado?quiz=${attempt.quiz_id}`}>Resultado</a>
                 ) : null}
-                {attempt.certificate_id ? (
-                  <a className="btn btn-line" href={`/verificar/${attempt.certificate_id}`}>Certificado</a>
+                {certificateId ? (
+                  <button className="btn btn-line" type="button" onClick={() => onShowCertificate(certificateId)}>Certificado</button>
                 ) : null}
               </div>
             </li>
-          ))}
+          })}
         </ul>
       )}
     </section>

@@ -9,6 +9,7 @@ type CertificateMeta = { label: string; value: ReactNode };
 
 export function CertificateVisual({
   id,
+  highlighted = false,
   track,
   level,
   description,
@@ -21,6 +22,7 @@ export function CertificateVisual({
   onDownloadPdf,
 }: {
   id: string;
+  highlighted?: boolean;
   track?: string | null;
   level?: string | null;
   description: string;
@@ -59,7 +61,7 @@ export function CertificateVisual({
   }
 
   return (
-    <div className="account-v2-certificate-layout">
+    <div id={`certificado-${id}`} className={`account-v2-certificate-layout${highlighted ? " is-highlighted" : ""}`}>
       <article className="account-v2-certificate">
         <div className="account-v2-certificate-title">
           <span className="account-v2-lantern" aria-hidden="true">✦</span>

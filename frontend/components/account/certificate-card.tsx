@@ -9,6 +9,8 @@ export function CertificateCard({
   error,
   loading = false,
   identityVerified = false,
+  highlightedCertificateId = null,
+  navigationMessage = "",
   showPdfDownload = false,
   pdfBusy = false,
   onCopy,
@@ -18,6 +20,8 @@ export function CertificateCard({
   error: string;
   loading?: boolean;
   identityVerified?: boolean;
+  highlightedCertificateId?: string | null;
+  navigationMessage?: string;
   showPdfDownload?: boolean;
   pdfBusy?: boolean;
   onCopy: (id: string, verificationUrl: string) => Promise<string | null>;
@@ -29,6 +33,7 @@ export function CertificateCard({
         <div><p className="account-v2-kicker">04 / Certificado</p><h2>Uma prova que acompanha você.</h2></div>
         <p>Verificável publicamente, apenas com os dados que você escolher compartilhar.</p>
       </div>
+      {navigationMessage ? <p className="account-v2-alert" role="status">{navigationMessage}</p> : null}
       {error ? <p className="account-v2-alert" role="alert">{error}</p> : null}
       {loading ? <p className="account-v2-muted" role="status">Carregando seus certificados…</p> : certificates.length ? (
           <div className="account-v2-certificate-list account-page-certificate-list">
@@ -36,6 +41,7 @@ export function CertificateCard({
             <CertificateVisual
               key={certificate.id}
               id={certificate.id}
+              highlighted={highlightedCertificateId === certificate.id}
               track={certificate.payload?.track}
               level={certificate.payload?.level}
               description={`${certificate.payload?.name ? `${certificate.payload.name} concluiu a avaliação` : "Avaliação concluída"} com nota ${certificate.payload?.score ?? "—"}.`}

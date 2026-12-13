@@ -218,7 +218,10 @@
   border: 1px solid var(--line);
   border-radius: 20px;
   overflow: hidden;
+  scroll-margin-top: 24px;
+  transition: box-shadow 180ms ease, outline-color 180ms ease;
 }
+.account-v2-certificate-layout.is-highlighted { outline: 3px solid var(--lanterna); outline-offset: 4px; box-shadow: 0 0 0 7px rgba(47, 219, 119, 0.16); }
 .account-v2-certificate { padding: clamp(22px, 4vw, 38px); background: var(--pergaminho); color: var(--ink); }
 .account-v2-certificate-list { display: grid; gap: 18px; margin-top: 18px; }
 .account-page-certificate-list { margin-top: 0; }
