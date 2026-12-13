@@ -207,11 +207,9 @@ function VerifyScreen() {
             <div className={`account-v2-validity${verdict === "expired" ? " is-expired" : ""}`}>
               <span>{verdict === "expired" ? "Expirado" : verdict === "valid" ? "Válido" : "Assinatura inválida"}</span>
             </div>
-            {typeof payload.score === "number" ? (
-              <p className="account-v2-cert-description">
-                Concluiu a avaliação de {TRACK_LABEL[payload.track || ""] || payload.track || "sua trilha"} com nota {payload.score}/100.
-              </p>
-            ) : null}
+            <p className="account-v2-cert-description">
+              Concluiu a avaliação de {TRACK_LABEL[payload.track || ""] || payload.track || "sua trilha"}.
+            </p>
             <dl className="account-v2-cert-meta verify-certificate-meta">
               {payload.name ? <div><dt>Nome</dt><dd>{payload.name}</dd></div> : <div><dt>Nome</dt><dd>Candidato</dd></div>}
               {typeof payload.score === "number" ? <div><dt>Nota</dt><dd>{payload.score}/100</dd></div> : null}
