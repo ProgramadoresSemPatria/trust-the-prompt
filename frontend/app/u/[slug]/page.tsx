@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { AccountBar } from "@/components/account-bar";
+import { InternalBackButton } from "@/components/navigation/route-history";
 import { CertificateVisual } from "@/components/account/certificate-visual";
 import { selectPublicCertificates, type PublicCertificate } from "@/components/account/select-public-certificates";
 import { fetchPublicProfile, publicAvatarUrl, publicCvUrl } from "@/lib/api";
@@ -109,10 +110,13 @@ function PublicScreen() {
     <main className="flow exam">
       <header className="exam-bar">
         <div className="wrap exam-bar-inner">
-          <a className="logo" href="/home">
-            <img src="/images/brand/lantern.svg" alt="" width={22} height={22} />
-            Trust the Prompt
-          </a>
+          <div className="exam-bar-brand-group">
+            <a className="logo" href="/home">
+              <img src="/images/brand/lantern.svg" alt="" width={22} height={22} />
+              Trust the Prompt
+            </a>
+            <InternalBackButton />
+          </div>
           <AccountBar compact />
         </div>
       </header>

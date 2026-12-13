@@ -50,6 +50,26 @@ type CertificateSummary = {
 };
 
 const CHOICE_MARKS = ["A", "B", "C", "D"];
+const acceptedResultStorageKey = (quizId: string) => `ttp:accepted-result:${quizId}`;
+const resultScoreStorageKey = (quizId: string) => `ttp:result-score:${quizId}`;
+
+function readSavedScore(quizId: string): Score | null {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(resultScoreStorageKey(quizId)) || "null") as Score | null;
+    return saved && Array.isArray(saved.areas) && saved.areas.length ? saved : null;
+  } catch {
+    return null;
+  }
+}
+
+function storeSavedScore(quizId: string, score: Score) {
+  if (!score.areas?.length) return;
+  try {
+    sessionStorage.setItem(resultScoreStorageKey(quizId), JSON.stringify(score));
+  } catch {
+    // A página pode continuar usando o resultado mantido em memória.
+  }
+}
 
 const STAGE_LABELS: Record<"debug" | "defesa" | "lab", string> = {
   debug: "Debug",
@@ -321,6 +341,8 @@ function Resultado() {
   const [status, setStatus] = useState("");
   const [panel, setPanel] = useState<"cert" | "path" | "locked" | "">("");
   const [making, setMaking] = useState(false);
+  const [checkingSavedScore, setCheckingSavedScore] = useState(false);
+  const [restoringSessionState, setRestoringSessionState] = useState(true);
   const [resultsAccepted, setResultsAccepted] = useState(false);
   const [certId, setCertId] = useState("");
   const [certificateSummary, setCertificateSummary] = useState<CertificateSummary | null>(null);
@@ -353,12 +375,32 @@ function Resultado() {
       window.location.href = loginUrl(`/prova/resultado?quiz=${quizId}`);
       return;
     }
-    if (!quizId) return;
+    if (!quizId) {
+      setRestoringSessionState(false);
+      return;
+    }
+    let savedScore: Score | null = null;
+    try {
+      if (sessionStorage.getItem(acceptedResultStorageKey(quizId)) === "true") {
+        setResultsAccepted(true);
+      }
+      savedScore = readSavedScore(quizId);
+    } catch {
+      // O aceite continua válido durante esta montagem, mesmo sem sessionStorage.
+    }
+    if (savedScore) {
+      setScore(savedScore);
+      setResultsAccepted(true);
+    } else {
+      setCheckingSavedScore(true);
+    }
+    setRestoringSessionState(false);
     fetchMe().then((payload) => {
       if (payload.error) return;
       saveProfile(payload);
       setHasPath(Boolean(payload.has_study_path));
     });
+    if (savedScore) return;
     progress(quizId).then((state) => {
       if (state?.token) rememberExam(quizId, state.token, state.area);
       if (state?.phase && state.phase !== "score" && state.phase !== "done") {
@@ -367,14 +409,26 @@ function Resultado() {
       }
       return loadScore({ quizId });
     }).then((payload) => {
-      if (payload?.areas) setScore(payload);
-    }).catch(() => undefined);
+      if (payload?.areas) {
+        storeSavedScore(quizId, payload as Score);
+        setScore(payload);
+      }
+    }).catch(() => undefined).finally(() => setCheckingSavedScore(false));
   }, [quizId]);
 
   useEffect(() => {
-    if (!quizId || score || !resultsAccepted) return;
+    if (!quizId || score || !resultsAccepted || checkingSavedScore || restoringSessionState) return;
     void generate();
-  }, [quizId, score, resultsAccepted]);
+  }, [quizId, score, resultsAccepted, checkingSavedScore, restoringSessionState]);
+
+  function acceptResults() {
+    try {
+      sessionStorage.setItem(acceptedResultStorageKey(quizId), "true");
+    } catch {
+      // A geração continua disponível mesmo sem armazenamento de sessão.
+    }
+    setResultsAccepted(true);
+  }
 
   async function waitConsolidationPipeline(id: string) {
     const POLL_ATTEMPTS = 20;
@@ -421,11 +475,13 @@ function Resultado() {
           return;
         }
         if (payload?.areas) {
+          storeSavedScore(quizId, payload as Score);
           setScore(payload);
           return;
         }
         const cached = await loadScore({ quizId }).catch(() => null);
         if (cached?.areas) {
+          storeSavedScore(quizId, cached as Score);
           setScore(cached);
           return;
         }
@@ -492,7 +548,22 @@ function Resultado() {
     setPanel("locked");
   }
 
-  if (!resultsAccepted && !score?.areas?.length && !score?.stage_reviews) {
+  if (!restoringSessionState && !quizId) {
+    return (
+      <main className="result-flow result-redesigned">
+        <section className="result-slide">
+          <div className="wrap wait-loading">
+            <p className="kicker">Resultado</p>
+            <h1>Não encontramos esta prova.</h1>
+            <p>Volte à página inicial e abra o resultado novamente pelo histórico da conta.</p>
+            <a className="btn btn-primary" href="/home">Ir para o início</a>
+          </div>
+        </section>
+      </main>
+    );
+  }
+
+  if (!restoringSessionState && !resultsAccepted && !score?.areas?.length && !score?.stage_reviews) {
     return (
       <PhaseGate
         step="Próxima fase · Resultado"
@@ -507,7 +578,7 @@ function Resultado() {
         accepted={false}
         pending={false}
         loadingText="Preparando suas notas."
-        onAgree={() => setResultsAccepted(true)}
+        onAgree={acceptResults}
       />
     );
   }
@@ -517,10 +588,10 @@ function Resultado() {
       {!score?.areas?.length && resultsAccepted && (
         <section className="result-slide">
           <div className="wrap wait-loading">
-            {making && <span className="spinner" aria-hidden="true" />}
+            {(making || checkingSavedScore) && <span className="spinner" aria-hidden="true" />}
             <p className="kicker">Resultado</p>
-            <h1>Preparando seus resultados.</h1>
-            <p>Consolidando quiz, debug, laboratório, terminal, chat e defesa. Isso pode levar um minuto.</p>
+            <h1>{checkingSavedScore ? "Carregando seus resultados." : "Preparando seus resultados."}</h1>
+            <p>{checkingSavedScore ? "Buscando a nota já consolidada desta prova." : "Consolidando quiz, debug, laboratório, terminal, chat e defesa. Isso pode levar um minuto."}</p>
             {score?.stage_reviews && (
               <ul className="result-partial">
                 {Object.entries(score.stage_reviews).map(([stage, review]) => (

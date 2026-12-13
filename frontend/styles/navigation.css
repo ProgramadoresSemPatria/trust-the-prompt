@@ -1,0 +1,33 @@
+.exam-bar-brand-group {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 14px;
+}
+
+.internal-back-button {
+  display: inline-flex;
+  min-height: 34px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 0 12px;
+  border-radius: 999px;
+  color: var(--pergaminho);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.internal-back-button:focus-visible {
+  outline: 2px solid var(--lanterna);
+  outline-offset: 3px;
+}
+
+@media (max-width: 560px) {
+  .exam-bar { height: auto; min-height: var(--header); }
+  .exam-bar-inner { height: auto; min-height: var(--header); flex-wrap: wrap; padding-top: 8px; padding-bottom: 8px; }
+  .exam-bar-brand-group { gap: 8px; }
+  .exam-bar-brand-group .logo { gap: 7px; font-size: 14px; }
+  .internal-back-button { min-height: 32px; gap: 5px; padding: 0 9px; font-size: 12px; }
+}

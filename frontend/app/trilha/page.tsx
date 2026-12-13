@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { AccountBar } from "@/components/account-bar";
+import { InternalBackButton } from "@/components/navigation/route-history";
 import {
   completeStudyStep,
   fetchStudyResource,
@@ -206,10 +207,13 @@ export default function TrilhaPage() {
     <main className="flow exam trail-page">
       <header className="exam-bar">
         <div className="wrap exam-bar-inner">
-          <a className="logo" href="/home">
-            <img src="/images/brand/lantern.svg" alt="" width={22} height={22} />
-            Trust the Prompt
-          </a>
+          <div className="exam-bar-brand-group">
+            <a className="logo" href="/home">
+              <img src="/images/brand/lantern.svg" alt="" width={22} height={22} />
+              Trust the Prompt
+            </a>
+            <InternalBackButton />
+          </div>
           <div className="exam-bar-meta">
             <a href="/ranking">Ranking</a>
             <a href="/trilha" aria-current="page">
