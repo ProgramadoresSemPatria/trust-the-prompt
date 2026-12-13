@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
-const ROUTE_HISTORY_KEY = "ttp:internal-route-stack";
+const ROUTE_HISTORY_KEY = "ttp:internal-route-stack:v2";
 
 function isInternalPath(value: unknown): value is string {
   return typeof value === "string" && value.startsWith("/") && !value.startsWith("//");
@@ -28,29 +28,34 @@ function writeRouteStack(stack: string[]) {
 
 export function RouteHistoryTracker() {
   const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const search = searchParams.toString();
   const routeStack = useRef<string[] | null>(null);
+  const currentLocation = `${pathname || ""}${search ? `?${search}` : ""}`;
 
   useEffect(() => {
-    if (!pathname) return;
+    if (!pathname || !currentLocation) return;
 
     if (routeStack.current === null) {
       let stack = readRouteStack();
       try {
         const referrer = document.referrer ? new URL(document.referrer) : null;
-        const internalReferrer = referrer?.origin === window.location.origin ? referrer.pathname : null;
+        const internalReferrer = referrer?.origin === window.location.origin
+          ? `${referrer.pathname}${referrer.search}${referrer.hash}`
+          : null;
 
-        if (internalReferrer && internalReferrer !== pathname) {
-          const sameRecordedVisit = stack.at(-1) === pathname && stack.at(-2) === internalReferrer;
+        if (internalReferrer && internalReferrer !== currentLocation) {
+          const sameRecordedVisit = stack.at(-1) === currentLocation && stack.at(-2) === internalReferrer;
           if (!sameRecordedVisit) {
             const referrerIndex = stack.lastIndexOf(internalReferrer);
             stack = referrerIndex >= 0 ? stack.slice(0, referrerIndex + 1) : [internalReferrer];
-            stack.push(pathname);
+            stack.push(currentLocation);
           }
         } else {
-          stack = [pathname];
+          stack = [currentLocation];
         }
       } catch {
-        stack = [pathname];
+        stack = [currentLocation];
       }
       routeStack.current = stack;
       writeRouteStack(stack);
@@ -59,31 +64,34 @@ export function RouteHistoryTracker() {
 
     const currentStack = routeStack.current;
     const lastPath = currentStack[currentStack.length - 1];
-    if (lastPath === pathname) return;
+    if (lastPath === currentLocation) return;
 
-    if (currentStack.length > 1 && currentStack[currentStack.length - 2] === pathname) {
+    if (currentStack.length > 1 && currentStack[currentStack.length - 2] === currentLocation) {
       currentStack.pop();
     } else {
-      currentStack.push(pathname);
+      currentStack.push(currentLocation);
     }
     routeStack.current = currentStack;
     writeRouteStack(currentStack);
-  }, [pathname]);
+  }, [pathname, currentLocation]);
 
   return null;
 }
 
 export function useBackNavigation() {
   const pathname = usePathname();
+  const searchParams = useSearchParams();
   const router = useRouter();
+  const search = searchParams.toString();
+  const currentLocation = `${pathname || ""}${search ? `?${search}` : ""}`;
 
   return function goBack() {
     let destination = "/";
     const stack = readRouteStack();
-    const currentIndex = stack.lastIndexOf(pathname || "");
+    const currentIndex = stack.lastIndexOf(currentLocation);
     if (currentIndex > 0) {
       const previousPath = stack[currentIndex - 1];
-      if (isInternalPath(previousPath) && previousPath !== pathname) destination = previousPath;
+      if (isInternalPath(previousPath) && previousPath !== currentLocation) destination = previousPath;
     }
     router.push(destination);
   };

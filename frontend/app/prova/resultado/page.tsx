@@ -375,7 +375,10 @@ function Resultado() {
       window.location.href = loginUrl(`/prova/resultado?quiz=${quizId}`);
       return;
     }
-    if (!quizId) return;
+    if (!quizId) {
+      setRestoringSessionState(false);
+      return;
+    }
     let savedScore: Score | null = null;
     try {
       if (sessionStorage.getItem(acceptedResultStorageKey(quizId)) === "true") {
@@ -543,6 +546,21 @@ function Resultado() {
 
   function handleStudyPath() {
     setPanel("locked");
+  }
+
+  if (!restoringSessionState && !quizId) {
+    return (
+      <main className="result-flow result-redesigned">
+        <section className="result-slide">
+          <div className="wrap wait-loading">
+            <p className="kicker">Resultado</p>
+            <h1>Não encontramos esta prova.</h1>
+            <p>Volte à página inicial e abra o resultado novamente pelo histórico da conta.</p>
+            <a className="btn btn-primary" href="/home">Ir para o início</a>
+          </div>
+        </section>
+      </main>
+    );
   }
 
   if (!restoringSessionState && !resultsAccepted && !score?.areas?.length && !score?.stage_reviews) {
