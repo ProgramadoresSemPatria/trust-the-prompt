@@ -73,7 +73,7 @@ export function PublicProfileForm({
           <input value={draft.linkedin} onChange={(event) => onDraftChange("linkedin", event.target.value)} placeholder="https://www.linkedin.com/in/..." />
         </label>
         <label className="account-public-headline">
-          O que faz
+          Descrição do perfil
           <textarea value={draft.headline} onChange={(event) => onDraftChange("headline", event.target.value)} maxLength={400} rows={3} />
         </label>
       </div>
