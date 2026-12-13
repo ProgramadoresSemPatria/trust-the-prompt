@@ -233,7 +233,7 @@ export default function ContaPage() {
             />
             <section className="account-v2-section" id="historico">
               <div className="account-v2-heading">
-                <div><p className="account-v2-kicker">05 / Histórico</p><h2>Cada prova conta.</h2></div>
+                <div><p className="account-v2-kicker">05 / Histórico</p><h2>Histórico de avaliações</h2></div>
                 <p>Todas as tentativas feitas nesta conta, do início ao resultado.</p>
               </div>
               <AssessmentHistory

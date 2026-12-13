@@ -42,8 +42,7 @@ export function AssessmentHistory({
 
   return (
     <section className="exam-card exam-card-wide">
-      <p className="exam-card-kicker">Histórico</p>
-      <h2>Provas desta conta</h2>
+      <h2>Tentativas</h2>
       {error ? (
         <p className="account-history-error" role="alert">
           {error} <button className="btn btn-line" type="button" onClick={() => void onRetry()} disabled={historyBusy}>{historyBusy ? "Carregando" : "Tentar novamente"}</button>
