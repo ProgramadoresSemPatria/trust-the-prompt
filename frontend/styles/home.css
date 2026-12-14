@@ -2221,7 +2221,13 @@ html:has(.result-flow) { scroll-snap-type: y mandatory !important; }
 .trail-next-step h2 { margin: 0; font-family: var(--serif); font-size: clamp(22px, 3vw, 30px); line-height: 1.15; }
 .trail-next-step p:last-child { margin: 8px 0 0; color: var(--muted); font-size: 14px; }
 .trail-next-step .exam-card-kicker { margin: 0 0 6px; color: var(--lanterna); }
+.trail-next-step h2 { max-width: 34ch; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.trail-next-resource { display: block; max-width: 72ch; margin-top: 5px; overflow: hidden; color: var(--muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .trail-map { margin-top: 0; gap: 12px; }
+.trail-locked-group { margin-top: 14px; border: 1px solid var(--line); border-radius: 18px; background: var(--cadeado-2); }
+.trail-locked-group > summary { padding: 16px 20px; color: var(--muted); font-weight: 600; cursor: pointer; }
+.trail-locked-group > summary:focus-visible { outline: 2px solid var(--lanterna); outline-offset: -3px; border-radius: 18px; }
+.trail-locked-group > .trail-map { padding: 0 12px 12px; }
 .trail-mod { padding: 0; overflow: hidden; }
 .trail-mod.is-locked { opacity: .62; }
 .trail-module-toggle {
@@ -2281,6 +2287,8 @@ html:has(.result-flow) { scroll-snap-type: y mandatory !important; }
   .trail-progress { min-width: 0; width: 100%; }
   .trail-next-step { align-items: stretch; flex-direction: column; padding: 18px; }
   .trail-next-step .btn { width: 100%; }
+  .trail-next-step h2 { max-width: none; }
+  .trail-locked-group > summary { padding: 14px; }
   .trail-module-toggle { grid-template-columns: 32px minmax(0, 1fr) 20px; gap: 10px; padding: 14px; }
   .trail-module-state { grid-column: 2; justify-self: start; }
   .trail-module-count { grid-column: 2; }
