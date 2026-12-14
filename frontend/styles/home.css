@@ -2207,7 +2207,7 @@ html:has(.result-flow) { scroll-snap-type: y mandatory !important; }
     min-height: 0;
     flex-direction: column;
     overflow: hidden;
-    padding: calc(var(--header) + 8px) 0 12px;
+    padding: calc(var(--header) + 24px) 0 12px;
   }
   .lab-page:has(.bench) > .wrap { display: flex; height: 100%; min-height: 0; flex-direction: column; }
   .lab-page:has(.bench) > .wrap > .kicker { flex: 0 0 auto; margin: 0 0 3px; }
@@ -2223,9 +2223,9 @@ html:has(.result-flow) { scroll-snap-type: y mandatory !important; }
     -webkit-line-clamp: 2;
   }
   .lab-page:has(.bench) .bench {
-    flex: 1 1 auto;
-    height: calc(100svh - var(--header) - 124px);
-    min-height: 320px;
+    flex: 1 1 0;
+    height: auto;
+    min-height: 0;
     max-height: 100%;
     margin-top: 8px;
     grid-template-columns: minmax(0, 40fr) minmax(0, 60fr);
@@ -2325,6 +2325,7 @@ html:has(.result-flow) { scroll-snap-type: y mandatory !important; }
     font-size: 14px;
   }
   .lab-page:has(.bench) .bench-terminal { flex: 0 0 auto; margin-top: 0; }
+  .lab-page:has(.bench) .bench-terminal { border-top: 0; }
   .lab-page:has(.bench) .terminal-log { max-height: 110px; }
   .lab-page:has(.bench) .lab-phase-status { position: static; margin: -12px -14px 12px; }
   .lab-page:has(.bench) .bench-go { position: sticky; bottom: -1px; z-index: 5; flex: 0 0 auto; margin: 0; padding: 12px 0 4px; background: var(--cadeado); }
