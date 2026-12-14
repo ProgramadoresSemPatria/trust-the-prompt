@@ -607,8 +607,8 @@ function ProjectScreen() {
                   {project.examples.map((example, index) => (
                     <article key={`${index}-${example.input}`}>
                       <p><strong>{index === 0 ? "Simples" : "Caso de borda"}</strong></p>
-                      <p><strong>Entrada:</strong> {example.input}</p>
-                      <p><strong>Saída:</strong> {example.output}</p>
+                      <p><strong>Entrada:</strong><code className="bench-example-code">{example.input}</code></p>
+                      <p><strong>Saída:</strong><code className="bench-example-code">{example.output}</code></p>
                       <p>{example.reasoning}</p>
                     </article>
                   ))}
@@ -632,9 +632,9 @@ function ProjectScreen() {
                       <span>{String(index + 1).padStart(2, "0")}</span>
                       <div>
                         <strong>{piece.file || piece.name}</strong>
-                        <p>
+                        <p className={piece.function ? "bench-signature-wrap" : undefined}>
                           {piece.function
-                            ? `${piece.function}(${(piece.variables || []).join(", ")})`
+                            ? <code className="bench-signature">{`${piece.function}(${(piece.variables || []).join(", ")})`}</code>
                             : piece.job}
                         </p>
                         {piece.must && <p>{piece.must}</p>}
