@@ -1,80 +1,136 @@
-# Trust the Prompt
+# ✦ Trust the Prompt
 
-Prova técnica das trilhas **Full Stack**, **AI Engineer** e **Data Engineer**. A pessoa cria uma conta, escolhe a trilha e as linguagens, responde um quiz, corrige dois códigos, monta um mini laboratório com uma IA e defende o que escreveu.
+> **Avaliação técnica prática e certificados criptograficamente verificáveis em que empresas podem confiar.**
 
-Participantes do hackathon Bordeless 2026: Estevão Castanhar, Maria Porto, Gustavo Henrique.
+[![Demo Online](https://img.shields.io/badge/Demo-Online%20na%20Vercel-000000?style=for-the-badge&logo=vercel)](https://trust-the-prompt-fhp3-three.vercel.app)
+[![Backend](https://img.shields.io/badge/API-FastAPI%20%2B%20Python-009688?style=for-the-badge&logo=fastapi&logoColor=white)](https://trust-the-prompt.onrender.com/docs)
+[![Frontend](https://img.shields.io/badge/Frontend-Next.js%2016%20%2B%20React%2019-111111?style=for-the-badge&logo=nextdotjs)](https://nextjs.org/)
 
-## Como o sistema funciona
+Projeto desenvolvido para o **Hackathon Borderless 2026** por **Estevão Castanhar**, **Maria Porto** e **Gustavo Henrique**.
 
-Dois processos, um banco e um modelo.
+---
 
-1. **Site** (`frontend/`, Next.js na porta 3000). Só desenha a tela. Login, prova, conta e perfil público chamam a API.
-2. **API** (`backend/`, FastAPI na porta 8000). Conta, JWT, trilhas, motor da prova, nota e certificado. O motor em `backend/assessment/` é importado pela API — não há um segundo servidor da prova.
-3. **Banco.** Em desenvolvimento local o padrão é SQLite (`backend/trust_the_prompt_dev.db`). Postgres entra quando `DATABASE_URL` aponta para ele. A sessão da prova em andamento fica à parte, em `backend/var/attempts.db`.
-4. **Modelo.** Quiz, debug, laboratório, defesa e nota usam um endpoint OpenAI-compatible configurável. O exemplo padrão usa Gemini (`LLM_API_KEY`, `gemini-3.5-flash-lite`); xAI Grok também pode ser configurado.
+## 🎯 O Desafio
 
-Fluxo da prova: `/entrar` → `/avaliacao` → quiz → debug → laboratório → defesa → `/prova/resultado`. A conta fica em `/conta`. O cartão público, se ligado, abre em `/u/{slug}`.
+> Construir do zero um sistema que avalia profissionais de tech e emite um certificado em que uma empresa possa confiar.
 
-Regras que valem hoje:
+Provas tradicionais de múltipla escolha são fáceis de colar com IA e não provam capacidade prática. O **Trust the Prompt** resolve isso avaliando o candidato em um fluxo prático completo — usando **IA dentro do produto** para gerar desafios personalizados, atuar como copiloto controlado no laboratório e conduzir uma **defesa técnica** sobre o próprio código entregue.
 
-- Um JWT de acesso (3 h) e um de refresh (7 dias). Sair ou trocar a senha sobe `token_version` e mata os tokens antigos.
-- Uma prova `in_progress` por pessoa. **Desistir** em `/conta` libera outra trilha e não conta os 7 dias de espera.
-- Debug: **Rodar** executa o arquivo. Só passa se o programa sair 0 **e** a stdout (sem o prefixo `código de saída`) for exatamente a saída esperada. Mudar o código depois de passar obriga a rodar de novo.
-- A nota dos 13 temas é gerada uma vez. O log do terminal do laboratório fica no servidor. A coluna “Escala” no resultado é referência visual, não média da turma.
-- Perfil público não mostra o e-mail de login. Sem consentimento de nome, o H1 vira “Candidato” e certificados com nome real saem da página.
+---
 
-## Como está organizado
+## 🧭 Trilhas de Certificação
 
+O candidato escolhe **uma única trilha por certificação** (e suas linguagens principais):
+
+| Trilha | Foco da Avaliação |
+| --- | --- |
+| **Full Stack Engineer** | Arquitetura web, APIs, estado, depuração e entrega ponta a ponta |
+| **AI Engineer** | Contexto, modelos, prompts, avaliação, raciocínio e integração de IA |
+| **Data Engineer** | Pipelines, modelagem, qualidade de dados e confiabilidade |
+
+---
+
+## ⚙️ Como a Avaliação Funciona (4 Etapas)
+
+```mermaid
+flowchart LR
+    A["1. Quiz Adaptativo"] --> B["2. Debug Real (2 códigos)"]
+    B --> C["3. Mini Projeto com IA"]
+    C --> D["4. Defesa Técnica (6 perguntas)"]
+    D --> E["Resultado + Certificado Verificável"]
 ```
-frontend/                 Next.js (porta 3000)
-backend/src/              FastAPI: conta, trilhas, prova, certificado
-backend/assessment/       motor da prova (quiz, debug, lab, nota)
-backend/assessment/corpus textos das três trilhas
-backend/infra/            Postgres local (Docker), se quiser
-backend/var/              SQLite da sessão da prova (não vai para o git)
+
+1. **Quiz Adaptativo:** perguntas geradas dinamicamente por IA com base na trilha selecionada.
+2. **Debug Real:** dois códigos com **erros de lógica** (não de sintaxe) validados por **3 testes ocultos** em sandbox (limite de 3 execuções por desafio; saída fixa ou `print` não passa).
+3. **Mini Projeto (Laboratório com IA):** implementação do zero em editor próprio com **assistente de IA com orçamento de tokens**, testes ocultos e uma **mudança inesperada de requisito** no meio da entrega.
+4. **Defesa Técnica:** 6 perguntas abertas geradas pela IA a partir das respostas, edições de código e decisões reais do candidato — medindo **confiança da validação** separadamente da nota técnica.
+
+---
+
+## 🔐 Por que uma Empresa Pode Confiar no Certificado?
+
+- **Assinatura Criptográfica Assimétrica (Ed25519):** cada certificado é assinado no servidor e pode ser auditado publicamente (inclusive offline) usando a chave pública em `GET /api/v1/certificates/public-key`.
+- **Verificação Pública + QR Code:** página dedicada `/verificar/{id}` e **PDF oficial** (`GET /api/v1/verify/{id}/pdf`) com QR Code verificável e competências validadas (sem expor notas numéricas brutas).
+- **Validade Real (180 dias):** certificados expirados são marcados automaticamente como inválidos na verificação, com alertas preventivos aos 30 e 7 dias do vencimento.
+- **Privacidade & KYC (LGPD):** nome público controlado por consentimento do usuário e integração pronta com **Didit KYC** via feature flag (`DIDIT_ENABLED`), gerando uma prova criptográfica de identidade (`kyc_commitment`) sem armazenar CPF ou RG.
+- **Anti-Fraude:** testes ocultos isolados com `nonce` por execução, defesa personalizada sobre o código escrito e período de espera entre tentativas.
+
+---
+
+## 🤖 Uso de IA (Produto e Desenvolvimento)
+
+- **Dentro do produto:** geração de questões, desafios de debug, briefing e mudança de escopo do laboratório, assistente com limite de tokens, perguntas personalizadas da defesa técnica e consolidação do parecer final.
+- **Provedor flexível (OpenAI-compatible):** funciona com **OpenRouter (Claude Sonnet 5.5)**, **Google AI Studio (Gemini)** ou **xAI (Grok)** apenas trocando variáveis de ambiente (`LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY`).
+- **No desenvolvimento:** arquitetura, revisão de segurança, testes automatizados e refatorações assistidos por agentes de IA.
+
+---
+
+## 🏗️ Arquitetura e Stack
+
+| Camada | Tecnologias |
+| --- | --- |
+| **Frontend** (`frontend/`) | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS |
+| **Backend** (`backend/`) | FastAPI, Python 3.12+, SQLAlchemy 2.0, Alembic, SQLite (dev) / PostgreSQL (prod) |
+| **Segurança & PDF** | JWT (access + refresh com `token_version`), Argon2 (`pwdlib`), Ed25519 (`cryptography`), `fpdf2`, `qrcode` |
+| **Deploy** | Frontend na **Vercel** · Backend no **Render** |
+
+```text
+trust-the-prompt/
+├── frontend/                 # Aplicação Next.js (porta 3000)
+└── backend/
+    ├── src/                  # API FastAPI (auth, contas, trilhas, certificados, PDF, KYC)
+    ├── assessment/           # Motor da prova (quiz, debug runner, laboratório, defesa e nota)
+    ├── alembic/              # Migrações de banco de dados
+    ├── infra/                # Docker Compose (PostgreSQL opcional)
+    └── tests/                # Testes automatizados (pytest)
 ```
 
-## Como rodar no Linux
+---
 
-Python 3.12+, Node 20+ e dois terminais. Os comandos abaixo são da raiz do repositório.
+## 🚀 Como Rodar Localmente
 
-### 1. API
+**Pré-requisitos:** Python 3.12+, Node.js 20+ e uma chave de API OpenAI-compatible (OpenRouter, Google AI Studio ou xAI).
+
+### 1. Backend (porta `8000`)
 
 ```bash
 cd backend
-python3 -m venv .venv
+python -m venv .venv
+
+# Linux / macOS:
 source .venv/bin/activate
+# Windows (PowerShell):
+.\.venv\Scripts\Activate.ps1
+
 pip install -r requirements.txt
 cp .env.example .env
 ```
 
-No `.env`, deixe `APP_ENV=development` e `DATABASE_URL=sqlite:///./trust_the_prompt_dev.db` para o primeiro boot. O `backend/.env.example` já inclui o endpoint Gemini. Para usar outra cópia do modelo, configure a chave e as variáveis no `.env` da raiz **ou** no de `backend`:
+Edite `backend/.env` e adicione sua chave de IA (exemplo com **OpenRouter / Claude Sonnet 5.5** ou **Gemini**):
 
-```bash
-LLM_API_KEY=sua-chave-do-google-ai-studio
-LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai
-LLM_MODEL=gemini-3.5-flash-lite
-LLM_HELPER_MODEL=gemini-3.5-flash-lite
+```env
+# Exemplo OpenRouter (Claude Sonnet 5.5)
+LLM_API_KEY=sk-or-v1-sua-chave
+LLM_BASE_URL=https://openrouter.ai/api/v1
+LLM_MODEL=anthropic/claude-sonnet-5.5
+LLM_HELPER_MODEL=anthropic/claude-sonnet-5.5
+
+# Ou Google AI Studio (Gemini)
+# LLM_API_KEY=sua-chave-ai-studio
+# LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai
+# LLM_MODEL=gemini-3.5-flash-lite
 ```
 
-Suba a API:
+Inicie a API:
 
 ```bash
-source .venv/bin/activate
 uvicorn src.app.main:app --reload --port 8000
 ```
 
-Health: http://localhost:8000/health  
-Swagger: http://localhost:8000/docs
+- Health check: http://localhost:8000/health
+- Documentação Swagger: http://localhost:8000/docs
 
-Tabelas (opcional no SQLite local; o boot ainda cria o que faltar):
-
-```bash
-source .venv/bin/activate
-alembic upgrade head
-```
-
-### 2. Site
+### 2. Frontend (porta `3000`)
 
 Em outro terminal:
 
@@ -84,34 +140,15 @@ npm install
 npm run dev
 ```
 
-Abre em http://localhost:3000. Entre em `/entrar`, depois comece a prova. O browser chama `http://localhost:8000` direto (CORS já libera essa origem). Se a API estiver em outro endereço:
+Acesse http://localhost:3000 (o proxy do Next.js redireciona `/api/v1/*` automaticamente para `http://localhost:8000`).
 
-```bash
-export NEXT_PUBLIC_API_URL=http://localhost:8000
-npm run dev
-```
+---
 
-### Postgres (opcional)
-
-```bash
-cd backend/infra
-docker compose up -d
-```
-
-Ajuste `DATABASE_URL` no `.env` para o Postgres e rode `alembic upgrade head`.
-
-### Contexto compartilhado da tentativa
-
-No início da tentativa, a recuperação busca até 10 chunks (dois por tema) e os salva na sessão. Quiz, debugger, laboratório, defesa e nota reutilizam esse contexto; o debugger gera dois códigos na hora (um chamada LLM por desafio), com validação em sandbox.
-
-### Testes da API
+## 🧪 Testes Automatizados
 
 ```bash
 cd backend
-source .venv/bin/activate
 pytest -v
 ```
 
-Em produção (`APP_ENV` diferente de `development`) a API recusa o `JWT_SECRET_KEY` padrão. Troque por um segredo com pelo menos 32 caracteres.
-
-O uso da API do modelo pode consumir créditos do provedor configurado. Para Gemini, confira uso e cobrança no [Google AI Studio](https://aistudio.google.com/).
+*(As integrações externas como CAPTCHA Turnstile, SMTP e Didit KYC ficam desligadas por padrão em `.env.example` para que qualquer avaliador rode o projeto imediatamente sem chaves extras.)*
