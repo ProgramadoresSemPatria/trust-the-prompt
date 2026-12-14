@@ -239,6 +239,12 @@
 .account-attempt-next-date { margin: 8px 0 0; color: var(--muted); font-size: 12px; }
 .account-attempt-actions { justify-content: flex-end; margin: 0; }
 .account-attempt-actions .btn { min-width: 96px; justify-content: center; }
+.account-confirm-backdrop { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 20px; background: rgba(0, 0, 0, 0.72); }
+.account-confirm-dialog { width: min(100%, 500px); max-height: calc(100dvh - 40px); overflow-y: auto; overscroll-behavior: contain; padding: clamp(24px, 5vw, 36px); border: 1px solid var(--line); border-radius: 20px; background: var(--cadeado-2); color: var(--pergaminho); box-shadow: 0 24px 80px rgba(0, 0, 0, 0.4); }
+.account-confirm-dialog h2 { margin: 8px 0 12px; font-family: var(--serif); font-size: clamp(28px, 5vw, 36px); line-height: 1.08; }
+.account-confirm-dialog > p:not(.account-v2-kicker) { margin: 0; color: var(--muted); line-height: 1.6; }
+.account-confirm-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 24px; }
+.account-confirm-actions .btn { justify-content: center; }
 .account-v2-certificate { padding: clamp(22px, 4vw, 38px); background: var(--pergaminho); color: var(--ink); }
 .account-v2-certificate-list { display: grid; gap: 18px; margin-top: 18px; }
 .account-page-certificate-list { margin-top: 0; }
@@ -289,4 +295,6 @@
   .account-attempts li { grid-template-columns: 1fr; gap: 12px; padding: 14px; }
   .account-attempt-actions { display: flex; flex-wrap: wrap; justify-content: flex-start; width: 100%; }
   .account-attempt-actions .btn { flex: 1 1 120px; }
+  .account-confirm-actions { flex-direction: column-reverse; }
+  .account-confirm-actions .btn { width: 100%; }
 }
