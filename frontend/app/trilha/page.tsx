@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AccountBar } from "@/components/account-bar";
 import { InternalBackButton } from "@/components/navigation/route-history";
 import {
@@ -58,20 +58,28 @@ type Resource = {
   summary: string;
   body: string;
   duration_min: number;
-  extra?: { cards?: { front: string; back: string }[]; questions?: { prompt: string; choices: string[] }[] };
+  extra?: {
+    cards?: { front: string; back: string }[];
+    questions?: { prompt: string; choices: string[] }[];
+    key_points?: string[];
+  };
 };
 
 const KIND_LABEL: Record<string, string> = {
   diagnose: "Diagnóstico",
-  concept: "Vídeo",
+  concept: "Aula",
   reading: "Leitura",
   flashcards: "Flashcards",
   practice: "Prática",
   checkpoint: "Checkpoint",
   reinforce: "Reforço",
   project: "Desafio",
-  video: "Vídeo",
+  video: "Aula",
 };
+
+function displayResourceTitle(title: string) {
+  return title.replace(/^Vídeo\b/i, "Aula");
+}
 
 function statusOf(value?: string) {
   if (value === "done") return "Concluído";
@@ -92,10 +100,21 @@ export default function TrilhaPage() {
   const [answers, setAnswers] = useState<Record<number, number>>({});
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
+  const [openModuleId, setOpenModuleId] = useState<string | null>(null);
+  const moduleChoiceMadeRef = useRef(false);
+  const primaryActionRef = useRef<HTMLButtonElement | null>(null);
+  const modalReturnFocusRef = useRef<HTMLElement | null>(null);
 
   function applyTrail(payload: Trail) {
     setTrail(payload);
     setHours(payload.weekly_hours || 5);
+    if (!moduleChoiceMadeRef.current) {
+      setOpenModuleId(
+        payload.modules.find((module) => module.status === "open")?.id ||
+        payload.modules.find((module) => module.status !== "locked")?.id ||
+        null,
+      );
+    }
     setState("ready");
   }
 
@@ -142,8 +161,25 @@ export default function TrilhaPage() {
     });
   }, []);
 
+  useEffect(() => {
+    if (!open || !resource) return;
+    primaryActionRef.current?.focus();
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") setOpen(null);
+    }
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+      modalReturnFocusRef.current?.focus();
+      modalReturnFocusRef.current = null;
+    };
+  }, [open, resource]);
+
   async function openStep(step: Step) {
     if (step.locked) return;
+    if (typeof document !== "undefined" && document.activeElement instanceof HTMLElement) {
+      modalReturnFocusRef.current = document.activeElement;
+    }
     setBusy(true);
     setNote("");
     setAnswers({});
@@ -197,10 +233,64 @@ export default function TrilhaPage() {
 
   const cards = resource?.extra?.cards || [];
   const questions = resource?.extra?.questions || [];
+  const videoDescription = resource?.summary || resource?.body.split("\n\n")[0] || "";
+  const videoSupplement = resource?.body
+    .split("\n\n")
+    .filter((paragraph) => paragraph.trim() && paragraph.trim() !== videoDescription) || [];
   const next = trail?.next;
   const blurModules = useMemo(
     () => ["Arquitetura", "Testes", "API e contrato", "Segurança", "Performance"].map((name, index) => ({ name, n: index + 1 })),
     [],
+  );
+  const renderModule = (module: Module, index: number) => (
+    <li key={module.id} className={`trail-mod is-${module.status} ${openModuleId === module.id ? "is-expanded" : ""}`}>
+      <button
+        className="trail-module-toggle"
+        type="button"
+        aria-expanded={openModuleId === module.id}
+        aria-controls={`trail-module-${index}`}
+        onClick={() => {
+          moduleChoiceMadeRef.current = true;
+          setOpenModuleId((current) => current === module.id ? null : module.id);
+        }}
+      >
+        <span className="trail-module-number">{String(index + 1).padStart(2, "0")}</span>
+        <span className="trail-module-main">
+          <strong>{module.theme}</strong>
+          <span className="trail-module-goal">{module.goal}{module.kind === "review" ? " · opcional" : ""}</span>
+        </span>
+        <span className="trail-module-state">{statusOf(module.status)}</span>
+        <span className="trail-module-count">{module.steps.filter((step) => step.status === "done").length}/{module.steps.length} etapas</span>
+        <span className="trail-module-chevron" aria-hidden="true">{openModuleId === module.id ? "−" : "+"}</span>
+      </button>
+      <div id={`trail-module-${index}`} className="trail-module-content" hidden={openModuleId !== module.id}>
+        {module.status !== "locked" && module.confidence === "baixa" ? <p className="trail-module-note">Poucas questões na prova.</p> : null}
+        {module.status !== "locked" ? (
+          <ul className="trail-step-list">
+            {module.steps.map((step) => {
+              const locked = Boolean(step.locked || module.status === "locked");
+              const done = step.status === "done";
+              return (
+                <li key={step.id} className={`${locked ? "is-locked" : ""} ${done ? "is-done" : ""}`}>
+                  <span className="trail-step-icon" aria-hidden="true">{done ? "✓" : locked ? "🔒" : "●"}</span>
+                  <span className="trail-step-name">{KIND_LABEL[step.type] || step.type}</span>
+                  <span className="trail-step-duration">
+                    {step.duration_min} min{step.score != null ? ` · ${Math.round(step.score)}%` : ""}
+                  </span>
+                  {!locked ? (
+                    <button type="button" className="trail-step-open" onClick={() => void openStep(step)} disabled={busy}>
+                      Abrir
+                    </button>
+                  ) : (
+                    <span className="trail-step-locked-label">Bloqueado</span>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        ) : null}
+      </div>
+    </li>
   );
 
   return (
@@ -215,10 +305,7 @@ export default function TrilhaPage() {
             <InternalBackButton />
           </div>
           <div className="exam-bar-meta">
-            <a href="/ranking">Ranking</a>
-            <a href="/trilha" aria-current="page">
-              Trilhas
-            </a>
+            <a className="exam-nav-pill" href="/ranking">Ranking</a>
             <AccountBar compact />
           </div>
         </div>
@@ -299,44 +386,61 @@ export default function TrilhaPage() {
             <header className="trail-head">
               <p className="kicker">Trilha de estudos</p>
               <h1>{trail.message}</h1>
-              <ul className="trail-pills">
-                {trail.strengths.map((item) => (
-                  <li key={item}>{item}</li>
-                ))}
-              </ul>
-              <p className="trail-meta">
-                Prioridade: {trail.priorities.join(" · ") || "revisão"} · {trail.weeks}{" "}
-                {trail.weeks === 1 ? "semana" : "semanas"} ·{" "}
-                <label>
-                  {hours} h / semana
-                  <input
-                    type="range"
-                    min={2}
-                    max={20}
-                    value={hours}
-                    onChange={(event) => setHours(Number(event.target.value))}
-                    onPointerUp={(event) =>
-                      void setStudyHours(Number(event.currentTarget.value)).then((payload) => payload.modules && applyTrail(payload))
-                    }
-                    onKeyUp={(event) =>
-                      void setStudyHours(Number(event.currentTarget.value)).then((payload) => payload.modules && applyTrail(payload))
-                    }
-                  />
-                </label>
-              </p>
-              <div className="trail-bar" aria-label="Progresso">
-                <span style={{ width: `${trail.progress}%` }} />
-              </div>
-              <p className="trail-pct">{trail.progress}% concluído</p>
+              <section className="trail-summary" aria-label="Resumo da trilha">
+                <div className="trail-summary-top">
+                  <div>
+                    <p className="trail-summary-label">Temas prioritários</p>
+                    <ul className="trail-pills">
+                      {trail.priorities.map((item) => (
+                        <li key={item}>{item}</li>
+                      ))}
+                    </ul>
+                  </div>
+                  <p className="trail-weeks">
+                    <span>Estimativa</span>
+                    <strong>{trail.weeks} {trail.weeks === 1 ? "semana" : "semanas"}</strong>
+                  </p>
+                </div>
+                <div className="trail-summary-bottom">
+                  <label className="trail-hours">
+                    <span>Ritmo de estudo</span>
+                    <strong>{hours} h por semana</strong>
+                    <input
+                      type="range"
+                      min={2}
+                      max={20}
+                      value={hours}
+                      aria-label="Horas de estudo por semana"
+                      onChange={(event) => setHours(Number(event.target.value))}
+                      onPointerUp={(event) =>
+                        void setStudyHours(Number(event.currentTarget.value)).then((payload) => payload.modules && applyTrail(payload))
+                      }
+                      onKeyUp={(event) =>
+                        void setStudyHours(Number(event.currentTarget.value)).then((payload) => payload.modules && applyTrail(payload))
+                      }
+                    />
+                  </label>
+                  <div className="trail-progress">
+                    <div className="trail-progress-copy">
+                      <span>Progresso</span>
+                      <strong>{trail.progress}% concluído</strong>
+                    </div>
+                    <div className="trail-bar" role="progressbar" aria-label="Progresso da trilha" aria-valuemin={0} aria-valuemax={100} aria-valuenow={trail.progress}>
+                      <span style={{ width: `${trail.progress}%` }} />
+                    </div>
+                  </div>
+                </div>
+              </section>
             </header>
 
             {next ? (
-              <section className="trail-today exam-card">
-                <p className="exam-card-kicker">Continuar</p>
-                <h2>
-                  {KIND_LABEL[next.type] || next.type} · {next.theme || next.title}
-                </h2>
-                <p>{next.title}</p>
+              <section className="trail-today trail-next-step">
+                <div>
+                  <p className="exam-card-kicker">Continuar</p>
+                  <h2>Próximo passo: {KIND_LABEL[next.type] || next.type}</h2>
+                  <p>{next.theme || "Trilha de estudos"} · {next.duration_min} min</p>
+                  <span className="trail-next-resource" title={displayResourceTitle(next.title)}>{displayResourceTitle(next.title)}</span>
+                </div>
                 <button className="btn btn-primary" type="button" onClick={() => void openStep(next)} disabled={busy}>
                   Continuar de onde parou
                 </button>
@@ -363,50 +467,39 @@ export default function TrilhaPage() {
             {note ? <p className="account-toast">{note}</p> : null}
 
             <ol className="trail-map">
-              {trail.modules.map((module, index) => (
-                <li key={module.id} className={`trail-mod is-${module.status}`}>
-                  <header>
-                    <span>{String(index + 1).padStart(2, "0")}</span>
-                    <div>
-                      <strong>{module.theme}</strong>
-                      <p>
-                        {module.goal} · {statusOf(module.status)}
-                        {module.kind === "review" ? " · opcional" : ""}
-                        {module.confidence === "baixa" ? " · poucas questões na prova" : ""}
-                      </p>
-                    </div>
-                  </header>
-                  <ul>
-                    {module.steps.map((step) => (
-                      <li key={step.id}>
-                        <button type="button" className={step.status === "done" ? "is-done" : undefined} disabled={step.locked || module.status === "locked"} onClick={() => void openStep(step)}>
-                          <b>{KIND_LABEL[step.type] || step.type}</b>
-                          <span>
-                            {step.duration_min} min · {step.status === "done" ? "feito" : step.locked || module.status === "locked" ? "bloqueado" : "abrir"}
-                            {step.score != null ? ` · ${Math.round(step.score)}%` : ""}
-                          </span>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                </li>
-              ))}
+              {trail.modules.map((module, index) => module.status !== "locked" ? renderModule(module, index) : null)}
             </ol>
+            {trail.modules.some((module) => module.status === "locked") ? (
+              <details className="trail-locked-group">
+                <summary>Próximos módulos ({trail.modules.filter((module) => module.status === "locked").length})</summary>
+                <ol className="trail-map">
+                  {trail.modules.map((module, index) => module.status === "locked" ? renderModule(module, index) : null)}
+                </ol>
+              </details>
+            ) : null}
           </>
         ) : null}
       </div>
 
       {open && resource ? (
-        <div className="result-panel" role="dialog" onClick={() => setOpen(null)}>
+        <div className="result-panel" role="dialog" aria-modal="true" aria-labelledby="trail-resource-title" onClick={() => setOpen(null)}>
           <div className="path-card trail-viewer" onClick={(event) => event.stopPropagation()}>
             <p className="kicker">{KIND_LABEL[open.type] || resource.kind}</p>
-            <h2>{resource.title}</h2>
+            <h2 id="trail-resource-title">{displayResourceTitle(resource.title)}</h2>
             {resource.summary && resource.summary !== resource.body.split("\n")[0] ? <p>{resource.summary}</p> : null}
             {resource.kind === "video" ? (
-              <div className="trail-player">
-                <span>Vídeo do catálogo</span>
-                <p>{resource.body}</p>
-              </div>
+              <section className="trail-video-script" aria-label="Roteiro da aula">
+                <p className="trail-video-script-label">Roteiro da aula</p>
+                <p className="trail-video-description">{resource.summary || resource.body.split("\n\n")[0]}</p>
+                {videoSupplement.map((paragraph, index) => (
+                  <p className="trail-video-description" key={index}>{paragraph}</p>
+                ))}
+                {resource.extra?.key_points?.length ? (
+                  <ul className="trail-video-points">
+                    {resource.extra.key_points.map((point) => <li key={point}>{point}</li>)}
+                  </ul>
+                ) : null}
+              </section>
             ) : null}
             {resource.kind === "flashcard" && cards.length ? (
               <div className="trail-card">
@@ -464,11 +557,11 @@ export default function TrilhaPage() {
             {note ? <p>{note}</p> : null}
             <div className="flow-actions">
               {resource.kind === "checkpoint" ? (
-                <button className="btn btn-primary" type="button" onClick={() => void sendCheckpoint()} disabled={busy}>
+                <button ref={primaryActionRef} className="btn btn-primary" type="button" onClick={() => void sendCheckpoint()} disabled={busy}>
                   Enviar checkpoint
                 </button>
               ) : (
-                <button className="btn btn-primary" type="button" onClick={() => void markDone()} disabled={busy || open.status === "done"}>
+                <button ref={primaryActionRef} className="btn btn-primary" type="button" onClick={() => void markDone()} disabled={busy || open.status === "done"}>
                   {open.status === "done" ? "Já feito" : "Marcar como feito"}
                 </button>
               )}
