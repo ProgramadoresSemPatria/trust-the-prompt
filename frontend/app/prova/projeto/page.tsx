@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { NoCopy } from "@/components/no-copy";
 import { PhaseGate } from "@/components/phase-gate";
 import { chatProject, fetchGenerationStatus, loadProject, progress, saveDefense, saveDraft, saveProject } from "@/lib/api";
@@ -82,6 +82,7 @@ function ProjectScreen() {
   const [tokenLimit, setTokenLimit] = useState(7000);
   const [busy, setBusy] = useState(false);
   const [project, setProject] = useState<Project | null>(null);
+  const [briefTab, setBriefTab] = useState<"statement" | "examples" | "files">("statement");
   const [files, setFiles] = useState<Source[]>([]);
   const [open, setOpen] = useState(0);
   const [chat, setChat] = useState<Line[]>([]);
@@ -463,6 +464,24 @@ function ProjectScreen() {
   const defenseQuestion = defenseAccepted ? defense[defenseStep] : undefined;
   const changeAvailable = Boolean(change && change !== "O plano mudou.");
   const changeComplete = Boolean(project?.changeCompleted || project?.changeExhausted);
+  const briefTabs = [
+    { id: "statement", label: "Enunciado" },
+    { id: "examples", label: "Exemplos" },
+    { id: "files", label: "Arquivos" },
+  ] as const;
+
+  function handleBriefTabKeyDown(event: ReactKeyboardEvent<HTMLButtonElement>) {
+    const currentIndex = briefTabs.findIndex((tab) => tab.id === briefTab);
+    let nextIndex = currentIndex;
+    if (event.key === "ArrowRight") nextIndex = (currentIndex + 1) % briefTabs.length;
+    else if (event.key === "ArrowLeft") nextIndex = (currentIndex - 1 + briefTabs.length) % briefTabs.length;
+    else if (event.key === "Home") nextIndex = 0;
+    else if (event.key === "End") nextIndex = briefTabs.length - 1;
+    else return;
+    event.preventDefault();
+    setBriefTab(briefTabs[nextIndex].id);
+    document.getElementById(`brief-tab-${briefTabs[nextIndex].id}`)?.focus();
+  }
 
   if (defenseGate && !(defenseAccepted && defense.length)) {
     return (
@@ -586,69 +605,134 @@ function ProjectScreen() {
             </div>
           )}
           <div className="bench">
-            <NoCopy className="bench-brief" as="aside">
-              <p className="exam-card-kicker">O que entregar</p>
-              <p className="bench-lead">
-                Comece com o arquivo vazio e implemente a função pedida. Rodar dispara 3 testes ocultos. Você tem até 4 rodagens no objetivo e mais 4 quando o requisito mudar. Print da resposta não passa.
-              </p>
-              {project.scenario && <p>{project.scenario}</p>}
-              <p>{project.brief}</p>
-              {project.client && Object.values(project.client).some(Boolean) && (
-                <section className="bench-client" aria-label="Contexto do cliente">
-                  {project.client.sistema && <p><strong>Sistema:</strong> {project.client.sistema}</p>}
-                  {project.client.o_que_o_cliente_quer && <p><strong>Pedido do cliente:</strong> {project.client.o_que_o_cliente_quer}</p>}
-                  {project.client.desafio && <p><strong>Desafio:</strong> {project.client.desafio}</p>}
-                  {project.client.uso_no_mundo_real && <p><strong>Uso real:</strong> {project.client.uso_no_mundo_real}</p>}
-                </section>
-              )}
-              {!!project.examples?.length && (
-                <section className="bench-examples" aria-label="Exemplos de entrada e saída">
-                  <p className="exam-card-kicker">Exemplos</p>
-                  {project.examples.map((example, index) => (
-                    <article key={`${index}-${example.input}`}>
-                      <p><strong>{index === 0 ? "Simples" : "Caso de borda"}</strong></p>
-                      <p><strong>Entrada:</strong><code className="bench-example-code">{example.input}</code></p>
-                      <p><strong>Saída:</strong><code className="bench-example-code">{example.output}</code></p>
-                      <p>{example.reasoning}</p>
-                    </article>
+            <div className="bench-left">
+              <NoCopy className="bench-brief" as="aside" aria-label="Enunciado do desafio">
+                <div className="bench-brief-tabs" role="tablist" aria-label="Seções do enunciado">
+                  {briefTabs.map((tab) => (
+                    <button
+                      key={tab.id}
+                      id={`brief-tab-${tab.id}`}
+                      type="button"
+                      role="tab"
+                      aria-selected={briefTab === tab.id}
+                      aria-controls={`brief-panel-${tab.id}`}
+                      tabIndex={briefTab === tab.id ? 0 : -1}
+                      onClick={() => setBriefTab(tab.id)}
+                      onKeyDown={handleBriefTabKeyDown}
+                    >
+                      {tab.label}
+                    </button>
                   ))}
-                </section>
-              )}
-              {change && change !== "O plano mudou." && (
-                <div className="bench-change">
-                  <p className="exam-card-kicker">Mudança do desafio</p>
-                  <p>{change}</p>
-                  {!!project.changeAcceptance?.length && (
-                    <ul className="bench-checks">
-                      {project.changeAcceptance.map((item) => <li key={item}>{item}</li>)}
-                    </ul>
-                  )}
                 </div>
-              )}
-              {!!project.pieces?.length && (
-                <ol className="bench-pieces">
-                  {project.pieces.map((piece, index) => (
-                    <li key={piece.name}>
-                      <span>{String(index + 1).padStart(2, "0")}</span>
-                      <div>
-                        <strong>{piece.file || piece.name}</strong>
-                        <p className={piece.function ? "bench-signature-wrap" : undefined}>
-                          {piece.function
-                            ? <code className="bench-signature">{`${piece.function}(${(piece.variables || []).join(", ")})`}</code>
-                            : piece.job}
-                        </p>
-                        {piece.must && <p>{piece.must}</p>}
+                <div id="brief-panel-statement" className="bench-brief-panel" role="tabpanel" aria-labelledby="brief-tab-statement" tabIndex={0} hidden={briefTab !== "statement"}>
+                    <p className="exam-card-kicker">O que entregar</p>
+                    <p className="bench-lead">
+                      Comece com o arquivo vazio e implemente a função pedida. Rodar dispara 3 testes ocultos. Você tem até 4 rodagens no objetivo e mais 4 quando o requisito mudar. Print da resposta não passa.
+                    </p>
+                    {project.scenario && <p>{project.scenario}</p>}
+                    <p>{project.brief}</p>
+                    {project.client && Object.values(project.client).some(Boolean) && (
+                      <section className="bench-client" aria-label="Contexto do cliente">
+                        {project.client.sistema && <p><strong>Sistema:</strong> {project.client.sistema}</p>}
+                        {project.client.o_que_o_cliente_quer && <p><strong>Pedido do cliente:</strong> {project.client.o_que_o_cliente_quer}</p>}
+                        {project.client.desafio && <p><strong>Desafio:</strong> {project.client.desafio}</p>}
+                        {project.client.uso_no_mundo_real && <p><strong>Uso real:</strong> {project.client.uso_no_mundo_real}</p>}
+                      </section>
+                    )}
+                </div>
+                <div id="brief-panel-examples" className="bench-brief-panel" role="tabpanel" aria-labelledby="brief-tab-examples" tabIndex={0} hidden={briefTab !== "examples"}>
+                    {!!project.examples?.length && (
+                      <section className="bench-examples" aria-label="Exemplos de entrada e saída">
+                        <p className="exam-card-kicker">Exemplos</p>
+                        {project.examples.map((example, index) => (
+                          <article key={`${index}-${example.input}`}>
+                            <p><strong>{index === 0 ? "Simples" : "Caso de borda"}</strong></p>
+                            <p><strong>Entrada:</strong><code className="bench-example-code">{example.input}</code></p>
+                            <p><strong>Saída:</strong><code className="bench-example-code">{example.output}</code></p>
+                            <p>{example.reasoning}</p>
+                          </article>
+                        ))}
+                      </section>
+                    )}
+                </div>
+                <div id="brief-panel-files" className="bench-brief-panel" role="tabpanel" aria-labelledby="brief-tab-files" tabIndex={0} hidden={briefTab !== "files"}>
+                    {change && change !== "O plano mudou." && (
+                      <div className="bench-change">
+                        <p className="exam-card-kicker">Mudança do desafio</p>
+                        <p>{change}</p>
+                        {!!project.changeAcceptance?.length && (
+                          <ul className="bench-checks">
+                            {project.changeAcceptance.map((item) => <li key={item}>{item}</li>)}
+                          </ul>
+                        )}
                       </div>
-                    </li>
+                    )}
+                    {!!project.pieces?.length && (
+                      <ol className="bench-pieces">
+                        {project.pieces.map((piece, index) => (
+                          <li key={piece.name}>
+                            <span>{String(index + 1).padStart(2, "0")}</span>
+                            <div>
+                              <strong>{piece.file || piece.name}</strong>
+                              <p className={piece.function ? "bench-signature-wrap" : undefined}>
+                                {piece.function
+                                  ? <code className="bench-signature">{`${piece.function}(${(piece.variables || []).join(", ")})`}</code>
+                                  : piece.job}
+                              </p>
+                              {piece.must && <p>{piece.must}</p>}
+                            </div>
+                          </li>
+                        ))}
+                      </ol>
+                    )}
+                    <ul className="bench-checks">
+                      {project.acceptance.map((item) => <li key={item}>{item}</li>)}
+                    </ul>
+                </div>
+              </NoCopy>
+              <NoCopy className="bench-chat" as="aside" aria-label="IA do laboratório">
+                <div className="bench-ask-head">
+                  <span>IA</span>
+                  <span>{Math.min(tokens, tokenLimit).toLocaleString("pt-BR")} / {tokenLimit.toLocaleString("pt-BR")}</span>
+                </div>
+                <div className="helper-log">
+                  {chat.length === 0 && !asking && (
+                    <p className="helper-line">Peça uma peça. A resposta vem curta.</p>
+                  )}
+                  {chat.map((line, index) => (
+                    <p className={line.role === "user" ? "helper-line is-you" : "helper-line"} key={`${line.role}-${index}`}>
+                      <strong>{line.role === "user" ? "Você" : "IA"}</strong>
+                      {line.text}
+                    </p>
                   ))}
-                </ol>
-              )}
-              <ul className="bench-checks">
-                {project.acceptance.map((item) => (
-                  <li key={item}>{item}</li>
-                ))}
-              </ul>
-            </NoCopy>
+                </div>
+                {asking && <p className="lab-wait">{WAITING[waitIndex]}</p>}
+                {tokens >= tokenLimit && <p className="lab-wait">Limite atingido. Você perdeu o uso da IA nesta prova.</p>}
+                <form
+                  className="bench-compose copy-ok"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    ask();
+                  }}
+                >
+                  <textarea
+                    value={draft}
+                    disabled={tokens >= tokenLimit}
+                    placeholder="Peça a próxima peça"
+                    onChange={(event) => setDraft(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" && !event.shiftKey) {
+                        event.preventDefault();
+                        ask();
+                      }
+                    }}
+                  />
+                  <button className="btn btn-primary" type="submit" disabled={asking || busy || tokens >= tokenLimit}>
+                    {asking ? "..." : "Pedir"}
+                  </button>
+                </form>
+              </NoCopy>
+            </div>
             <section className="bench-stage">
                 <div className="ide-bar">
                   <span>Montagem</span>
@@ -720,7 +804,7 @@ function ProjectScreen() {
                   className="bench-code copy-ok"
                   spellCheck={false}
                   value={files[open]?.code || ""}
-                  placeholder="Escreva aqui a função pedida no enunciado. Você pode pedir peças à IA ao lado."
+                  placeholder="Escreva aqui a função pedida no enunciado. Peça peças à IA ao lado."
                   onChange={(event) => {
                     const value = event.target.value;
                     setFiles((current) => {
@@ -802,48 +886,6 @@ function ProjectScreen() {
                 </button>
               </div>
             </section>
-            <NoCopy className="bench-chat" as="aside" aria-label="IA do laboratório">
-              <div className="bench-ask-head">
-                <span>IA</span>
-                <span>{Math.min(tokens, tokenLimit).toLocaleString("pt-BR")} / {tokenLimit.toLocaleString("pt-BR")}</span>
-              </div>
-              <div className="helper-log">
-                {chat.length === 0 && !asking && (
-                  <p className="helper-line">Peça uma peça. A resposta vem curta.</p>
-                )}
-                {chat.map((line, index) => (
-                  <p className={line.role === "user" ? "helper-line is-you" : "helper-line"} key={`${line.role}-${index}`}>
-                    <strong>{line.role === "user" ? "Você" : "IA"}</strong>
-                    {line.text}
-                  </p>
-                ))}
-              </div>
-              {asking && <p className="lab-wait">{WAITING[waitIndex]}</p>}
-              {tokens >= tokenLimit && <p className="lab-wait">Limite atingido. Você perdeu o uso da IA nesta prova.</p>}
-              <form
-                className="bench-compose copy-ok"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  ask();
-                }}
-              >
-                <textarea
-                  value={draft}
-                  disabled={tokens >= tokenLimit}
-                  placeholder="Peça a próxima peça"
-                  onChange={(event) => setDraft(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter" && !event.shiftKey) {
-                      event.preventDefault();
-                      ask();
-                    }
-                  }}
-                />
-                <button className="btn btn-primary" type="submit" disabled={asking || busy || tokens >= tokenLimit}>
-                  {asking ? "..." : "Pedir"}
-                </button>
-              </form>
-            </NoCopy>
           </div>
           </>
         )}
