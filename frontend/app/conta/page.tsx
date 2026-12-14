@@ -78,7 +78,7 @@ export default function ContaPage() {
     const url = new URL(window.location.href);
     const certificateId = url.searchParams.get("certificate");
     const targetId = url.hash.slice(1);
-    if (!certificateId && targetId !== "certificado" && targetId !== "historico") return;
+    if (!certificateId && targetId !== "certificado" && targetId !== "historico" && targetId !== "avaliacao-em-andamento") return;
     if (account.loading || account.certificatesLoading) return;
 
     let frame = 0;
