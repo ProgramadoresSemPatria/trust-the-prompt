@@ -274,10 +274,7 @@ export default function TrilhaPage() {
             <InternalBackButton />
           </div>
           <div className="exam-bar-meta">
-            <a href="/ranking">Ranking</a>
-            <a href="/trilha" aria-current="page">
-              Trilhas
-            </a>
+            <a className="exam-nav-pill" href="/ranking">Ranking</a>
             <AccountBar compact />
           </div>
         </div>

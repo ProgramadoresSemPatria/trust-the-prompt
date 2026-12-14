@@ -625,14 +625,14 @@ html:has(.result-flow) { scroll-snap-type: y mandatory !important; }
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 32px;
-  padding: 0 12px;
+  height: 30px;
+  padding: 0 11px;
   border-radius: 999px;
   border: 1px solid var(--line);
   background: transparent;
   color: inherit;
   text-decoration: none;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -643,6 +643,20 @@ html:has(.result-flow) { scroll-snap-type: y mandatory !important; }
   border-color: #e0b15c;
   color: #1a1408;
 }
+.account-bar.is-compact .plan-chip { height: 28px; padding: 0 10px; }
+.exam-bar-meta .exam-nav-pill {
+  display: inline-flex;
+  min-height: 34px;
+  align-items: center;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: var(--pergaminho);
+  color: var(--ink);
+  font-size: 14px;
+  transition: background 150ms ease;
+}
+.exam-bar-meta .exam-nav-pill:hover { background: var(--pergaminho-2); }
+.exam-bar-meta .exam-nav-pill:focus-visible { outline: 2px solid var(--lanterna); outline-offset: 3px; }
 .header.is-light .plan-chip:not(.is-member) {
   border-color: rgba(20, 27, 23, 0.16);
   color: var(--ink);
