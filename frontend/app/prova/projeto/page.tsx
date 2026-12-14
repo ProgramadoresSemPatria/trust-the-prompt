@@ -718,7 +718,7 @@ function ProjectScreen() {
                   </div>
                   <NoCopy className="bench-chat" as="aside" aria-label="IA do laboratório">
                     <div className="bench-ask-head">
-                      <span>IA</span>
+                      <span className="bench-token-label" title="Limite de uso da IA nesta etapa">IA · Tokens usados</span>
                       <span>{Math.min(tokens, tokenLimit).toLocaleString("pt-BR")} / {tokenLimit.toLocaleString("pt-BR")}</span>
                     </div>
                     <div className="helper-log">
