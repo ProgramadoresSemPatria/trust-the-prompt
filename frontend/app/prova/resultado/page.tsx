@@ -3,6 +3,7 @@
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { PhaseGate } from "@/components/phase-gate";
+import { useBackNavigation } from "@/components/navigation/route-history";
 import { fetchGenerationStatus, fetchMe, issueCertificate, loadScore, progress } from "@/lib/api";
 import { accessToken, currentUser, loginUrl, saveProfile } from "@/lib/auth";
 import { examPath, rememberExam } from "@/lib/exam-session";
@@ -337,6 +338,7 @@ function LevelLines({ areas, you, level }: { areas: Area[]; you: number; level: 
 
 function Resultado() {
   const quizId = useSearchParams().get("quiz") || "";
+  const goBack = useBackNavigation();
   const [score, setScore] = useState<Score | null>(null);
   const [status, setStatus] = useState("");
   const [panel, setPanel] = useState<"cert" | "path" | "locked" | "">("");
@@ -637,7 +639,7 @@ function Resultado() {
                 <button className="btn btn-primary" type="button" onClick={handleIssueCertificate} disabled={issuingCertificate}>
                   {issuingCertificate ? "Gerando certificado…" : "Gerar verificação / certificado"}
                 </button>
-                <a className="btn btn-line" href="/home">Voltar</a>
+                <button className="btn btn-line" type="button" onClick={goBack} aria-label="Voltar à página anterior">Voltar</button>
               </div>
             </div>
           </section>
@@ -718,7 +720,7 @@ function Resultado() {
 
           <section className="result-section result-footer-actions" aria-label="Próximas ações">
             <div className="wrap result-page-shell">
-              <a className="btn btn-line" href="/home">Voltar</a>
+              <button className="btn btn-line" type="button" onClick={goBack} aria-label="Voltar à página anterior">Voltar</button>
             </div>
           </section>
 
