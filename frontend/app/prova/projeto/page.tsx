@@ -720,7 +720,7 @@ function ProjectScreen() {
                   className="bench-code copy-ok"
                   spellCheck={false}
                   value={files[open]?.code || ""}
-                  placeholder=""
+                  placeholder="Escreva aqui a função pedida no enunciado. Você pode pedir peças à IA ao lado."
                   onChange={(event) => {
                     const value = event.target.value;
                     setFiles((current) => {
