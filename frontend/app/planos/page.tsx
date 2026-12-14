@@ -334,8 +334,7 @@ export default function PlanosPage() {
 
                 {method === "pix" ? (
                   <div className="plan-pay-box">
-                    <p>Identificador ilustrativo — não é um código Pix válido e não processa uma transferência.</p>
-                    <code>TTP-MEMBRO-{interval === "year" ? "ANO" : "MES"}-{money(price).replace(/\s/g, "")}</code>
+                    <p>Esta demonstração não fornece um código Pix nem processa transferências.</p>
                   </div>
                 ) : null}
                 {method === "boleto" ? (
