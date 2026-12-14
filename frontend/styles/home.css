@@ -2139,23 +2139,25 @@ html:has(.result-flow) { scroll-snap-type: y mandatory !important; }
 .trail-mod ul { list-style: none; padding: 12px 0 8px; margin: 0; display: grid; gap: 6px; }
 .exam-bar-meta a[aria-current="page"] { color: var(--lanterna); }
 .trail-viewer { max-width: 640px; }
-.trail-player {
-  margin: 16px 0;
-  min-height: 180px;
-  border-radius: 16px;
-  background: #0a0e0c;
-  display: grid;
-  place-items: center;
-  padding: 24px;
-  text-align: center;
-}
+.trail-viewer { max-height: min(90vh, 900px); overflow-y: auto; }
+.trail-video-script { margin: 18px 0; padding: 20px; border: 1px solid rgba(20, 27, 23, .14); border-radius: 16px; background: var(--pergaminho-2); color: var(--ink); }
+.trail-video-script-label { margin: 0 0 12px; color: var(--muted-ink); font-family: var(--mono); font-size: 12px; letter-spacing: .1em; text-transform: uppercase; }
+.trail-video-description { margin: 0 0 12px; color: var(--ink); font-size: 16px; line-height: 1.65; }
+.trail-video-description:last-child { margin-bottom: 0; }
+.trail-video-points { margin: 12px 0 0; padding-left: 22px; color: var(--ink); font-size: 15px; line-height: 1.6; }
+.trail-read { margin-top: 16px; color: var(--ink); font-size: 16px; line-height: 1.65; }
+.trail-read p { margin: 0 0 12px; color: var(--ink); }
+.trail-read p:last-child { margin-bottom: 0; }
+.trail-quiz { color: var(--ink); }
+.trail-quiz li > p,
+.trail-quiz label { color: var(--ink); }
 .trail-flip {
   width: 100%;
   min-height: 140px;
   border-radius: 16px;
   border: 1px solid var(--line);
-  background: var(--cadeado-2);
-  color: inherit;
+  background: var(--pergaminho-2);
+  color: var(--ink);
   font: inherit;
   padding: 24px;
   cursor: pointer;

@@ -58,7 +58,11 @@ type Resource = {
   summary: string;
   body: string;
   duration_min: number;
-  extra?: { cards?: { front: string; back: string }[]; questions?: { prompt: string; choices: string[] }[] };
+  extra?: {
+    cards?: { front: string; back: string }[];
+    questions?: { prompt: string; choices: string[] }[];
+    key_points?: string[];
+  };
 };
 
 const KIND_LABEL: Record<string, string> = {
@@ -94,6 +98,8 @@ export default function TrilhaPage() {
   const [note, setNote] = useState("");
   const [openModuleId, setOpenModuleId] = useState<string | null>(null);
   const moduleChoiceMadeRef = useRef(false);
+  const primaryActionRef = useRef<HTMLButtonElement | null>(null);
+  const modalReturnFocusRef = useRef<HTMLElement | null>(null);
 
   function applyTrail(payload: Trail) {
     setTrail(payload);
@@ -151,8 +157,25 @@ export default function TrilhaPage() {
     });
   }, []);
 
+  useEffect(() => {
+    if (!open || !resource) return;
+    primaryActionRef.current?.focus();
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") setOpen(null);
+    }
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+      modalReturnFocusRef.current?.focus();
+      modalReturnFocusRef.current = null;
+    };
+  }, [open, resource]);
+
   async function openStep(step: Step) {
     if (step.locked) return;
+    if (typeof document !== "undefined" && document.activeElement instanceof HTMLElement) {
+      modalReturnFocusRef.current = document.activeElement;
+    }
     setBusy(true);
     setNote("");
     setAnswers({});
@@ -206,6 +229,10 @@ export default function TrilhaPage() {
 
   const cards = resource?.extra?.cards || [];
   const questions = resource?.extra?.questions || [];
+  const videoDescription = resource?.summary || resource?.body.split("\n\n")[0] || "";
+  const videoSupplement = resource?.body
+    .split("\n\n")
+    .filter((paragraph) => paragraph.trim() && paragraph.trim() !== videoDescription) || [];
   const next = trail?.next;
   const blurModules = useMemo(
     () => ["Arquitetura", "Testes", "API e contrato", "Segurança", "Performance"].map((name, index) => ({ name, n: index + 1 })),
@@ -451,16 +478,24 @@ export default function TrilhaPage() {
       </div>
 
       {open && resource ? (
-        <div className="result-panel" role="dialog" onClick={() => setOpen(null)}>
+        <div className="result-panel" role="dialog" aria-modal="true" aria-labelledby="trail-resource-title" onClick={() => setOpen(null)}>
           <div className="path-card trail-viewer" onClick={(event) => event.stopPropagation()}>
             <p className="kicker">{KIND_LABEL[open.type] || resource.kind}</p>
-            <h2>{resource.title}</h2>
+            <h2 id="trail-resource-title">{resource.title}</h2>
             {resource.summary && resource.summary !== resource.body.split("\n")[0] ? <p>{resource.summary}</p> : null}
             {resource.kind === "video" ? (
-              <div className="trail-player">
-                <span>Vídeo do catálogo</span>
-                <p>{resource.body}</p>
-              </div>
+              <section className="trail-video-script" aria-label="Roteiro da aula">
+                <p className="trail-video-script-label">Roteiro da aula</p>
+                <p className="trail-video-description">{resource.summary || resource.body.split("\n\n")[0]}</p>
+                {videoSupplement.map((paragraph, index) => (
+                  <p className="trail-video-description" key={index}>{paragraph}</p>
+                ))}
+                {resource.extra?.key_points?.length ? (
+                  <ul className="trail-video-points">
+                    {resource.extra.key_points.map((point) => <li key={point}>{point}</li>)}
+                  </ul>
+                ) : null}
+              </section>
             ) : null}
             {resource.kind === "flashcard" && cards.length ? (
               <div className="trail-card">
@@ -518,11 +553,11 @@ export default function TrilhaPage() {
             {note ? <p>{note}</p> : null}
             <div className="flow-actions">
               {resource.kind === "checkpoint" ? (
-                <button className="btn btn-primary" type="button" onClick={() => void sendCheckpoint()} disabled={busy}>
+                <button ref={primaryActionRef} className="btn btn-primary" type="button" onClick={() => void sendCheckpoint()} disabled={busy}>
                   Enviar checkpoint
                 </button>
               ) : (
-                <button className="btn btn-primary" type="button" onClick={() => void markDone()} disabled={busy || open.status === "done"}>
+                <button ref={primaryActionRef} className="btn btn-primary" type="button" onClick={() => void markDone()} disabled={busy || open.status === "done"}>
                   {open.status === "done" ? "Já feito" : "Marcar como feito"}
                 </button>
               )}
