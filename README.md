@@ -10,7 +10,7 @@ Sistema de avaliação técnica prática e emissão de certificados verificávei
 
 ## O problema e a proposta
 
-Avaliações tradicionais de múltipla escolha são vulneráveis ao uso indiscriminado de IA e não comprovam capacidade real de entrega. O **Trust the Prompt** avalia o candidato em um fluxo prático completo — do diagnóstico de bugs à implementação e defesa técnica do próprio código — e emite um certificado auditável criptograficamente.
+Avaliações tradicionais de múltipla escolha são vulneráveis ao uso indiscriminado de IA e não comprovam capacidade real de entrega. O **Trust the Prompt** avalia o candidato em um fluxo prático completo do diagnóstico de bugs à implementação e defesa técnica do próprio código e emite um certificado auditável criptograficamente.
 
 ### Perfis certificados
 
