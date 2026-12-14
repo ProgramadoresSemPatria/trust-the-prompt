@@ -82,7 +82,9 @@ function ProjectScreen() {
   const [tokenLimit, setTokenLimit] = useState(7000);
   const [busy, setBusy] = useState(false);
   const [project, setProject] = useState<Project | null>(null);
-  const [briefTab, setBriefTab] = useState<"statement" | "examples" | "files">("statement");
+  const [briefTab, setBriefTab] = useState<"statement" | "examples" | "files-ai">("statement");
+  const [hasUnreadAssistantMessage, setHasUnreadAssistantMessage] = useState(false);
+  const lastAssistantMessageRef = useRef<string | null>(null);
   const [files, setFiles] = useState<Source[]>([]);
   const [open, setOpen] = useState(0);
   const [chat, setChat] = useState<Line[]>([]);
@@ -220,6 +222,22 @@ function ProjectScreen() {
     }, 800);
     return () => window.clearTimeout(timer);
   }, [files, quizId]);
+
+  useEffect(() => {
+    const assistantMessages = chat.filter((line) => line.role === "assistant");
+    const latestMessage = assistantMessages[assistantMessages.length - 1];
+    if (!latestMessage) return;
+
+    const signature = `${assistantMessages.length}:${latestMessage.text}`;
+    if (lastAssistantMessageRef.current === null) {
+      lastAssistantMessageRef.current = signature;
+      return;
+    }
+    if (lastAssistantMessageRef.current !== signature) {
+      lastAssistantMessageRef.current = signature;
+      if (briefTab !== "files-ai") setHasUnreadAssistantMessage(true);
+    }
+  }, [briefTab, chat]);
 
   async function ask() {
     const message = draft.trim();
@@ -467,8 +485,13 @@ function ProjectScreen() {
   const briefTabs = [
     { id: "statement", label: "Enunciado" },
     { id: "examples", label: "Exemplos" },
-    { id: "files", label: "Arquivos" },
+    { id: "files-ai", label: "Arquivos e IA" },
   ] as const;
+
+  function selectBriefTab(tabId: (typeof briefTabs)[number]["id"]) {
+    setBriefTab(tabId);
+    if (tabId === "files-ai") setHasUnreadAssistantMessage(false);
+  }
 
   function handleBriefTabKeyDown(event: ReactKeyboardEvent<HTMLButtonElement>) {
     const currentIndex = briefTabs.findIndex((tab) => tab.id === briefTab);
@@ -479,7 +502,7 @@ function ProjectScreen() {
     else if (event.key === "End") nextIndex = briefTabs.length - 1;
     else return;
     event.preventDefault();
-    setBriefTab(briefTabs[nextIndex].id);
+    selectBriefTab(briefTabs[nextIndex].id);
     document.getElementById(`brief-tab-${briefTabs[nextIndex].id}`)?.focus();
   }
 
@@ -617,10 +640,13 @@ function ProjectScreen() {
                       aria-selected={briefTab === tab.id}
                       aria-controls={`brief-panel-${tab.id}`}
                       tabIndex={briefTab === tab.id ? 0 : -1}
-                      onClick={() => setBriefTab(tab.id)}
+                      onClick={() => selectBriefTab(tab.id)}
                       onKeyDown={handleBriefTabKeyDown}
                     >
                       {tab.label}
+                      {tab.id === "files-ai" && hasUnreadAssistantMessage && (
+                        <span className="bench-unread-dot" aria-hidden="true" />
+                      )}
                     </button>
                   ))}
                 </div>
@@ -655,7 +681,8 @@ function ProjectScreen() {
                       </section>
                     )}
                 </div>
-                <div id="brief-panel-files" className="bench-brief-panel" role="tabpanel" aria-labelledby="brief-tab-files" tabIndex={0} hidden={briefTab !== "files"}>
+                <div id="brief-panel-files-ai" className="bench-brief-panel bench-files-panel" role="tabpanel" aria-labelledby="brief-tab-files-ai" tabIndex={0} hidden={briefTab !== "files-ai"}>
+                  <div className="bench-files-content">
                     {change && change !== "O plano mudou." && (
                       <div className="bench-change">
                         <p className="exam-card-kicker">Mudança do desafio</p>
@@ -688,49 +715,50 @@ function ProjectScreen() {
                     <ul className="bench-checks">
                       {project.acceptance.map((item) => <li key={item}>{item}</li>)}
                     </ul>
-                </div>
-              </NoCopy>
-              <NoCopy className="bench-chat" as="aside" aria-label="IA do laboratório">
-                <div className="bench-ask-head">
-                  <span>IA</span>
-                  <span>{Math.min(tokens, tokenLimit).toLocaleString("pt-BR")} / {tokenLimit.toLocaleString("pt-BR")}</span>
-                </div>
-                <div className="helper-log">
-                  {chat.length === 0 && !asking && (
-                    <p className="helper-line">Peça uma peça. A resposta vem curta.</p>
-                  )}
-                  {chat.map((line, index) => (
-                    <p className={line.role === "user" ? "helper-line is-you" : "helper-line"} key={`${line.role}-${index}`}>
-                      <strong>{line.role === "user" ? "Você" : "IA"}</strong>
-                      {line.text}
-                    </p>
-                  ))}
-                </div>
-                {asking && <p className="lab-wait">{WAITING[waitIndex]}</p>}
-                {tokens >= tokenLimit && <p className="lab-wait">Limite atingido. Você perdeu o uso da IA nesta prova.</p>}
-                <form
-                  className="bench-compose copy-ok"
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    ask();
-                  }}
-                >
-                  <textarea
-                    value={draft}
-                    disabled={tokens >= tokenLimit}
-                    placeholder="Peça a próxima peça"
-                    onChange={(event) => setDraft(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter" && !event.shiftKey) {
+                  </div>
+                  <NoCopy className="bench-chat" as="aside" aria-label="IA do laboratório">
+                    <div className="bench-ask-head">
+                      <span>IA</span>
+                      <span>{Math.min(tokens, tokenLimit).toLocaleString("pt-BR")} / {tokenLimit.toLocaleString("pt-BR")}</span>
+                    </div>
+                    <div className="helper-log">
+                      {chat.length === 0 && !asking && (
+                        <p className="helper-line">Peça uma peça. A resposta vem curta.</p>
+                      )}
+                      {chat.map((line, index) => (
+                        <p className={line.role === "user" ? "helper-line is-you" : "helper-line"} key={`${line.role}-${index}`}>
+                          <strong>{line.role === "user" ? "Você" : "IA"}</strong>
+                          {line.text}
+                        </p>
+                      ))}
+                    </div>
+                    {asking && <p className="lab-wait">{WAITING[waitIndex]}</p>}
+                    {tokens >= tokenLimit && <p className="lab-wait">Limite atingido. Você perdeu o uso da IA nesta prova.</p>}
+                    <form
+                      className="bench-compose copy-ok"
+                      onSubmit={(event) => {
                         event.preventDefault();
                         ask();
-                      }
-                    }}
-                  />
-                  <button className="btn btn-primary" type="submit" disabled={asking || busy || tokens >= tokenLimit}>
-                    {asking ? "..." : "Pedir"}
-                  </button>
-                </form>
+                      }}
+                    >
+                      <textarea
+                        value={draft}
+                        disabled={tokens >= tokenLimit}
+                        placeholder="Peça a próxima peça"
+                        onChange={(event) => setDraft(event.target.value)}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter" && !event.shiftKey) {
+                            event.preventDefault();
+                            ask();
+                          }
+                        }}
+                      />
+                      <button className="btn btn-primary" type="submit" disabled={asking || busy || tokens >= tokenLimit}>
+                        {asking ? "..." : "Pedir"}
+                      </button>
+                    </form>
+                  </NoCopy>
+                </div>
               </NoCopy>
             </div>
             <section className="bench-stage">

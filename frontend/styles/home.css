@@ -2232,9 +2232,8 @@ html:has(.result-flow) { scroll-snap-type: y mandatory !important; }
     gap: 16px;
   }
   .bench-left {
-    display: grid;
-    grid-template-rows: minmax(0, 55fr) minmax(0, 45fr);
-    gap: 16px;
+    display: block;
+    height: 100%;
     min-width: 0;
     min-height: 0;
   }
@@ -2302,6 +2301,15 @@ html:has(.result-flow) { scroll-snap-type: y mandatory !important; }
   .bench-examples article { overflow-wrap: anywhere; }
   .bench-example-code,
   .bench-signature { white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; overflow-x: visible; }
+  .bench-files-panel { display: flex; flex-direction: column; gap: 8px; overflow: hidden; padding: 12px 16px 14px; }
+  .bench-files-panel[hidden] { display: none; }
+  .bench-files-content { flex: 0 1 42%; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 2px 4px 10px 2px; scrollbar-width: thin; scrollbar-color: transparent transparent; }
+  .bench-files-content:hover,
+  .bench-files-content:focus-within { scrollbar-color: rgba(20, 27, 23, .35) transparent; }
+  .bench-files-content::-webkit-scrollbar { width: 7px; }
+  .bench-files-content::-webkit-scrollbar-thumb { border-radius: 999px; background: transparent; }
+  .bench-files-content:hover::-webkit-scrollbar-thumb,
+  .bench-files-content:focus-within::-webkit-scrollbar-thumb { background: rgba(20, 27, 23, .35); }
   .lab-page:has(.bench) .bench-stage {
     display: flex;
     flex-direction: column;
@@ -2330,6 +2338,7 @@ html:has(.result-flow) { scroll-snap-type: y mandatory !important; }
   .lab-page:has(.bench) .lab-phase-status { position: static; margin: -12px -14px 12px; }
   .lab-page:has(.bench) .bench-go { position: sticky; bottom: -1px; z-index: 5; flex: 0 0 auto; margin: 0; padding: 12px 0 4px; background: var(--cadeado); }
   .lab-page:has(.bench) .bench-chat { display: flex; flex-direction: column; gap: 8px; padding: 12px; }
+  .lab-page:has(.bench) .bench-files-panel .bench-chat { flex: 1 1 0; width: auto; height: auto; min-height: 0; max-height: none; padding: 8px 4px 0; border-radius: 0; background: transparent; }
   .lab-page:has(.bench) .bench-ask-head { flex: 0 0 auto; color: var(--muted-ink); font-size: 10px; letter-spacing: .08em; }
   .lab-page:has(.bench) .bench-chat .helper-log { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 8px 5px; scrollbar-width: thin; scrollbar-color: transparent transparent; }
   .lab-page:has(.bench) .bench-chat .helper-log:hover,
@@ -2343,16 +2352,20 @@ html:has(.result-flow) { scroll-snap-type: y mandatory !important; }
   .lab-page:has(.bench) .bench { display: flex; height: auto; min-height: 0; flex-direction: column; overflow: visible; }
   .bench-left,
   .lab-page:has(.bench) .bench-stage { display: contents; }
-  .lab-page:has(.bench) .bench-brief { display: flex; order: 1; min-height: 360px; height: auto; overflow: hidden; }
+  .lab-page:has(.bench) .bench-brief { display: flex; order: 1; height: min(680px, 78svh); min-height: min(500px, 78svh); overflow: hidden; }
   .bench-brief-tabs { flex-wrap: wrap; padding: 8px; }
   .bench-brief-tabs button { min-height: 34px; padding: 0 9px; border: 1px solid transparent; border-radius: 999px; background: transparent; color: var(--muted-ink); font: inherit; font-size: 13px; }
   .bench-brief-tabs button[aria-selected="true"] { background: var(--pergaminho-2); color: var(--ink); }
   .bench-brief-panel { min-height: 0; overflow-y: auto; padding: 16px; }
+  .bench-files-panel { display: flex; flex-direction: column; gap: 8px; overflow: hidden; padding: 12px 16px 14px; }
+  .bench-files-panel[hidden] { display: none; }
+  .bench-files-content { flex: 0 1 35%; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 2px 4px 10px 2px; }
   .lab-page:has(.bench) .ide-bar { order: 2; }
   .lab-page:has(.bench) .bench-tabs { order: 3; }
   .lab-page:has(.bench) .bench-code { order: 4; min-height: 360px; resize: vertical; font-size: 14px; }
   .lab-page:has(.bench) .bench-terminal { order: 5; margin-top: 0; }
   .lab-page:has(.bench) .bench-chat { order: 6; display: flex; min-height: 420px; height: 70svh; max-height: 620px; overflow: hidden; }
+  .lab-page:has(.bench) .bench-files-panel .bench-chat { order: initial; flex: 1 1 0; width: auto; height: auto; min-height: 0; max-height: none; padding: 8px 4px 0; border-radius: 0; background: transparent; }
   .lab-page:has(.bench) .bench-chat .helper-log { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
   .lab-page:has(.bench) .bench-stage > .status { order: 7; }
   .lab-page:has(.bench) .bench-go { order: 8; position: static; justify-content: flex-end; margin: 0; padding: 12px 0 0; }
@@ -2360,6 +2373,7 @@ html:has(.result-flow) { scroll-snap-type: y mandatory !important; }
 }
 .bench-example-code,
 .bench-signature { white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; overflow-x: visible; }
+.bench-unread-dot { display: inline-block; width: 7px; height: 7px; margin-left: 7px; border-radius: 50%; background: var(--lanterna); vertical-align: middle; }
 .bench-brief-panel,
 .bench-stage,
 .bench-chat .helper-log { scrollbar-width: thin; scrollbar-color: transparent transparent; }
