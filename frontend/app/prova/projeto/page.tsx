@@ -485,7 +485,7 @@ function ProjectScreen() {
   const briefTabs = [
     { id: "statement", label: "Enunciado" },
     { id: "examples", label: "Exemplos" },
-    { id: "files-ai", label: "Arquivos e IA" },
+    { id: "files-ai", label: "IA" },
   ] as const;
 
   function selectBriefTab(tabId: (typeof briefTabs)[number]["id"]) {
@@ -682,40 +682,6 @@ function ProjectScreen() {
                     )}
                 </div>
                 <div id="brief-panel-files-ai" className="bench-brief-panel bench-files-panel" role="tabpanel" aria-labelledby="brief-tab-files-ai" tabIndex={0} hidden={briefTab !== "files-ai"}>
-                  <div className="bench-files-content">
-                    {change && change !== "O plano mudou." && (
-                      <div className="bench-change">
-                        <p className="exam-card-kicker">Mudança do desafio</p>
-                        <p>{change}</p>
-                        {!!project.changeAcceptance?.length && (
-                          <ul className="bench-checks">
-                            {project.changeAcceptance.map((item) => <li key={item}>{item}</li>)}
-                          </ul>
-                        )}
-                      </div>
-                    )}
-                    {!!project.pieces?.length && (
-                      <ol className="bench-pieces">
-                        {project.pieces.map((piece, index) => (
-                          <li key={piece.name}>
-                            <span>{String(index + 1).padStart(2, "0")}</span>
-                            <div>
-                              <strong>{piece.file || piece.name}</strong>
-                              <p className={piece.function ? "bench-signature-wrap" : undefined}>
-                                {piece.function
-                                  ? <code className="bench-signature">{`${piece.function}(${(piece.variables || []).join(", ")})`}</code>
-                                  : piece.job}
-                              </p>
-                              {piece.must && <p>{piece.must}</p>}
-                            </div>
-                          </li>
-                        ))}
-                      </ol>
-                    )}
-                    <ul className="bench-checks">
-                      {project.acceptance.map((item) => <li key={item}>{item}</li>)}
-                    </ul>
-                  </div>
                   <NoCopy className="bench-chat" as="aside" aria-label="IA do laboratório">
                     <div className="bench-ask-head">
                       <span className="bench-token-label" title="Limite de uso da IA nesta etapa">IA · Tokens usados</span>
