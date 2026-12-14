@@ -92,10 +92,12 @@ export default function TrilhaPage() {
   const [answers, setAnswers] = useState<Record<number, number>>({});
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
+  const [openModuleId, setOpenModuleId] = useState<string | null>(null);
 
   function applyTrail(payload: Trail) {
     setTrail(payload);
     setHours(payload.weekly_hours || 5);
+    setOpenModuleId(payload.modules.find((module) => module.status === "open")?.id || null);
     setState("ready");
   }
 
@@ -299,44 +301,60 @@ export default function TrilhaPage() {
             <header className="trail-head">
               <p className="kicker">Trilha de estudos</p>
               <h1>{trail.message}</h1>
-              <ul className="trail-pills">
-                {trail.strengths.map((item) => (
-                  <li key={item}>{item}</li>
-                ))}
-              </ul>
-              <p className="trail-meta">
-                Prioridade: {trail.priorities.join(" · ") || "revisão"} · {trail.weeks}{" "}
-                {trail.weeks === 1 ? "semana" : "semanas"} ·{" "}
-                <label>
-                  {hours} h / semana
-                  <input
-                    type="range"
-                    min={2}
-                    max={20}
-                    value={hours}
-                    onChange={(event) => setHours(Number(event.target.value))}
-                    onPointerUp={(event) =>
-                      void setStudyHours(Number(event.currentTarget.value)).then((payload) => payload.modules && applyTrail(payload))
-                    }
-                    onKeyUp={(event) =>
-                      void setStudyHours(Number(event.currentTarget.value)).then((payload) => payload.modules && applyTrail(payload))
-                    }
-                  />
-                </label>
-              </p>
-              <div className="trail-bar" aria-label="Progresso">
-                <span style={{ width: `${trail.progress}%` }} />
-              </div>
-              <p className="trail-pct">{trail.progress}% concluído</p>
+              <section className="trail-summary" aria-label="Resumo da trilha">
+                <div className="trail-summary-top">
+                  <div>
+                    <p className="trail-summary-label">Temas prioritários</p>
+                    <ul className="trail-pills">
+                      {trail.priorities.map((item) => (
+                        <li key={item}>{item}</li>
+                      ))}
+                    </ul>
+                  </div>
+                  <p className="trail-weeks">
+                    <span>Estimativa</span>
+                    <strong>{trail.weeks} {trail.weeks === 1 ? "semana" : "semanas"}</strong>
+                  </p>
+                </div>
+                <div className="trail-summary-bottom">
+                  <label className="trail-hours">
+                    <span>Ritmo de estudo</span>
+                    <strong>{hours} h por semana</strong>
+                    <input
+                      type="range"
+                      min={2}
+                      max={20}
+                      value={hours}
+                      aria-label="Horas de estudo por semana"
+                      onChange={(event) => setHours(Number(event.target.value))}
+                      onPointerUp={(event) =>
+                        void setStudyHours(Number(event.currentTarget.value)).then((payload) => payload.modules && applyTrail(payload))
+                      }
+                      onKeyUp={(event) =>
+                        void setStudyHours(Number(event.currentTarget.value)).then((payload) => payload.modules && applyTrail(payload))
+                      }
+                    />
+                  </label>
+                  <div className="trail-progress">
+                    <div className="trail-progress-copy">
+                      <span>Progresso</span>
+                      <strong>{trail.progress}% concluído</strong>
+                    </div>
+                    <div className="trail-bar" role="progressbar" aria-label="Progresso da trilha" aria-valuemin={0} aria-valuemax={100} aria-valuenow={trail.progress}>
+                      <span style={{ width: `${trail.progress}%` }} />
+                    </div>
+                  </div>
+                </div>
+              </section>
             </header>
 
             {next ? (
-              <section className="trail-today exam-card">
-                <p className="exam-card-kicker">Continuar</p>
-                <h2>
-                  {KIND_LABEL[next.type] || next.type} · {next.theme || next.title}
-                </h2>
-                <p>{next.title}</p>
+              <section className="trail-today trail-next-step">
+                <div>
+                  <p className="exam-card-kicker">Continuar</p>
+                  <h2>Próximo passo: {next.title}</h2>
+                  <p>{KIND_LABEL[next.type] || next.type} · {next.theme || "Trilha de estudos"} · {next.duration_min} min</p>
+                </div>
                 <button className="btn btn-primary" type="button" onClick={() => void openStep(next)} disabled={busy}>
                   Continuar de onde parou
                 </button>
@@ -364,31 +382,50 @@ export default function TrilhaPage() {
 
             <ol className="trail-map">
               {trail.modules.map((module, index) => (
-                <li key={module.id} className={`trail-mod is-${module.status}`}>
-                  <header>
-                    <span>{String(index + 1).padStart(2, "0")}</span>
-                    <div>
+                <li key={module.id} className={`trail-mod is-${module.status} ${openModuleId === module.id ? "is-expanded" : ""}`}>
+                  <button
+                    className="trail-module-toggle"
+                    type="button"
+                    aria-expanded={openModuleId === module.id}
+                    aria-controls={`trail-module-${index}`}
+                    onClick={() => setOpenModuleId((current) => current === module.id ? null : module.id)}
+                  >
+                    <span className="trail-module-number">{String(index + 1).padStart(2, "0")}</span>
+                    <span className="trail-module-main">
                       <strong>{module.theme}</strong>
-                      <p>
-                        {module.goal} · {statusOf(module.status)}
-                        {module.kind === "review" ? " · opcional" : ""}
-                        {module.confidence === "baixa" ? " · poucas questões na prova" : ""}
-                      </p>
-                    </div>
-                  </header>
-                  <ul>
-                    {module.steps.map((step) => (
-                      <li key={step.id}>
-                        <button type="button" className={step.status === "done" ? "is-done" : undefined} disabled={step.locked || module.status === "locked"} onClick={() => void openStep(step)}>
-                          <b>{KIND_LABEL[step.type] || step.type}</b>
-                          <span>
-                            {step.duration_min} min · {step.status === "done" ? "feito" : step.locked || module.status === "locked" ? "bloqueado" : "abrir"}
-                            {step.score != null ? ` · ${Math.round(step.score)}%` : ""}
-                          </span>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
+                      <span className="trail-module-goal">{module.goal}{module.kind === "review" ? " · opcional" : ""}</span>
+                    </span>
+                    <span className="trail-module-state">{statusOf(module.status)}</span>
+                    <span className="trail-module-count">{module.steps.filter((step) => step.status === "done").length}/{module.steps.length} etapas</span>
+                    <span className="trail-module-chevron" aria-hidden="true">{openModuleId === module.id ? "−" : "+"}</span>
+                  </button>
+                  <div id={`trail-module-${index}`} className="trail-module-content" hidden={openModuleId !== module.id}>
+                    {module.status !== "locked" && module.confidence === "baixa" ? <p className="trail-module-note">Poucas questões na prova.</p> : null}
+                    {module.status !== "locked" ? (
+                      <ul className="trail-step-list">
+                        {module.steps.map((step) => {
+                          const locked = Boolean(step.locked || module.status === "locked");
+                          const done = step.status === "done";
+                          return (
+                            <li key={step.id} className={`${locked ? "is-locked" : ""} ${done ? "is-done" : ""}`}>
+                              <span className="trail-step-icon" aria-hidden="true">{done ? "✓" : locked ? "🔒" : "●"}</span>
+                              <span className="trail-step-name">{KIND_LABEL[step.type] || step.type}</span>
+                              <span className="trail-step-duration">
+                                {step.duration_min} min{step.score != null ? ` · ${Math.round(step.score)}%` : ""}
+                              </span>
+                              {!locked ? (
+                                <button type="button" className="trail-step-open" onClick={() => void openStep(step)} disabled={busy}>
+                                  Abrir
+                                </button>
+                              ) : (
+                                <span className="trail-step-locked-label">Bloqueado</span>
+                              )}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    ) : null}
+                  </div>
                 </li>
               ))}
             </ol>
