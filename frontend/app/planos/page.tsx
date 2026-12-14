@@ -24,6 +24,22 @@ function money(cents: number) {
   return (cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 }
 
+function alignedPlanFeatures(plan: CatalogPlan) {
+  const intervalFeature = plan.features.find((feature) => /avaliação por trilha/i.test(feature));
+  const certificateFeature = plan.features.find((feature) => /certificado e ranking/i.test(feature));
+  const profileFeature = plan.features.find((feature) => /perfil público/i.test(feature));
+  const studyFeature = plan.features.find((feature) => /trilha de estudos/i.test(feature));
+  const aligned = [
+    intervalFeature ? `Uma avaliação por trilha a cada ${plan.wait_days} dias` : null,
+    certificateFeature ? "Certificado e ranking" : null,
+    profileFeature ? "Perfil público, foto e currículo" : null,
+    studyFeature ? plan.study_path ? "Trilha de estudos após a avaliação" : "Sem trilha de estudos após a nota" : null,
+  ].filter((feature): feature is string => Boolean(feature));
+  const knownFeature = (feature: string) =>
+    /avaliação por trilha|certificado e ranking|perfil público|trilha de estudos/i.test(feature);
+  return [...aligned, ...plan.features.filter((feature) => !knownFeature(feature))];
+}
+
 function CardFields({
   label,
   onReady,
@@ -43,7 +59,7 @@ function CardFields({
 
   return (
     <div className="plan-pay-form">
-      <p>Os dados do {label.toLowerCase()} não saem deste navegador. Só a forma de pagamento vai para a conta.</p>
+      <p>Demonstração: os dados digitados no {label.toLowerCase()} não são enviados nem usados para cobrança.</p>
       <label>
         Nome no cartão
         <input value={name} onChange={(event) => setName(event.target.value)} autoComplete="cc-name" />
@@ -229,7 +245,7 @@ export default function PlanosPage() {
                     </p>
                   ) : <p className="plan-year">Sem cobrança</p>}
                   <ul>
-                    {item.features.map((feature) => <li key={feature}>{feature}</li>)}
+                    {alignedPlanFeatures(item).map((feature) => <li key={feature}>{feature}</li>)}
                   </ul>
                   <div className="plan-card-actions">
                     {on && item.id === "member" ? (
@@ -250,79 +266,81 @@ export default function PlanosPage() {
           </div>
         </section>
 
-        <section className="plan-pay exam-card" id="pagar" aria-labelledby="plan-checkout-title">
-          <div className="plan-checkout-heading">
-            <p className="exam-card-kicker">02 / Assinatura</p>
-            <h2 id="plan-checkout-title">Configure o Membro.</h2>
+        <section className="plan-checkout-section" aria-labelledby="plan-checkout-title">
+          <div className="plan-section-heading">
+            <div><p className="kicker">02 / Assinatura</p><h2 id="plan-checkout-title">Configure o Membro.</h2></div>
             <p>Escolha o ciclo e a forma de pagamento. Confira o resumo antes de ativar.</p>
           </div>
-          <div className="plan-checkout-grid">
-            <div className="plan-checkout-options">
-              <section className="plan-step" aria-labelledby="billing-step-title">
-                <p className="plan-step-kicker" id="billing-step-title">01 · Ciclo de cobrança</p>
-                <div className="plan-intervals" role="group" aria-label="Ciclo de cobrança">
-                  {intervals.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      aria-pressed={interval === item.id}
-                      className={interval === item.id ? "is-on" : undefined}
-                      onClick={() => setInterval(item.id as "month" | "year")}
-                    >
-                      <strong>{item.label}</strong>
-                      <span>{item.hint}</span>
-                    </button>
-                  ))}
-                </div>
-              </section>
-              <section className="plan-step" aria-labelledby="payment-step-title">
-                <p className="plan-step-kicker" id="payment-step-title">02 · Forma de pagamento</p>
-                <div className="plan-methods" role="radiogroup" aria-label="Forma de pagamento">
-                  {methods.map((item) => (
-                    <label key={item.id} className={method === item.id ? "is-on" : undefined}>
-                      <input type="radio" name="method" checked={method === item.id} onChange={() => setMethod(item.id)} />
-                      <strong>{item.label}</strong>
-                      <span>{item.hint}</span>
-                    </label>
-                  ))}
-                </div>
-              </section>
-            </div>
-
-            <aside className="plan-summary" aria-label="Resumo e ativação do plano">
-              <p className="plan-card-kicker">03 · Revisar e ativar</p>
-              <h3>Membro</h3>
-              <p className="plan-summary-price">{money(price)} <span>/ {interval === "year" ? "ano" : "mês"}</span></p>
-              <p className="plan-summary-cycle">
-                {interval === "year"
-                  ? "Cobrança anual. Equivale a 12 meses pelo preço de 10."
-                  : "Cobrança mensal, renovada a cada 30 dias."}
-              </p>
-
-              {method === "pix" ? (
-                <div className="plan-pay-box">
-                  <p>Pix copia e cola. Depois de pagar, confirme abaixo para ativar o Membro nesta conta.</p>
-                  <code>TTP-MEMBRO-{interval === "year" ? "ANO" : "MES"}-{money(price).replace(/\s/g, "")}</code>
-                </div>
-              ) : null}
-              {method === "boleto" ? (
-                <div className="plan-pay-box">
-                  <p>Boleto com vencimento em 3 dias úteis. Confirme quando o pagamento entrar.</p>
-                  <code>34191.79001 01043.510047 91020.150008 1 75870000{String(price).padStart(8, "0")}</code>
-                </div>
-              ) : null}
-              {method === "paypal" ? (
-                <div className="plan-pay-box"><p>Você confirma aqui e a cobrança segue pelo PayPal no valor do ciclo escolhido.</p></div>
-              ) : null}
-              {needsCard ? <CardFields label={method === "debit" ? "Cartão de débito" : "Cartão de crédito"} onReady={setCardOk} /> : null}
-
-              {status ? <p className="plan-feedback" role="status">{status}</p> : null}
-              <div className="flow-actions plan-summary-actions">
-                <button className="btn btn-primary" type="button" onClick={() => void pay()} disabled={busy}>
-                  {busy ? "Ativando…" : member ? "Trocar cobrança" : `Ativar Membro · ${money(price)}`}
-                </button>
+          <div className="plan-pay exam-card" id="pagar">
+            <p className="plan-payment-demo-note"><strong>Modo de demonstração</strong> · Nenhuma cobrança real é processada. Ao ativar, o plano é atualizado apenas nesta demonstração.</p>
+            <div className="plan-checkout-grid">
+              <div className="plan-checkout-options">
+                <section className="plan-step" aria-labelledby="billing-step-title">
+                  <p className="plan-step-kicker" id="billing-step-title">01 · Ciclo de cobrança</p>
+                  <div className="plan-intervals" role="group" aria-label="Ciclo de cobrança">
+                    {intervals.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        aria-pressed={interval === item.id}
+                        className={interval === item.id ? "is-on" : undefined}
+                        onClick={() => setInterval(item.id as "month" | "year")}
+                      >
+                        <strong>{item.label}</strong>
+                        <span>{item.hint}</span>
+                      </button>
+                    ))}
+                  </div>
+                </section>
+                <section className="plan-step" aria-labelledby="payment-step-title">
+                  <p className="plan-step-kicker" id="payment-step-title">02 · Forma de pagamento</p>
+                  <div className="plan-methods" role="radiogroup" aria-label="Forma de pagamento">
+                    {methods.map((item) => (
+                      <label key={item.id} className={method === item.id ? "is-on" : undefined}>
+                        <input type="radio" name="method" checked={method === item.id} onChange={() => setMethod(item.id)} />
+                        <strong>{item.label}</strong>
+                        <span>{item.hint}</span>
+                      </label>
+                    ))}
+                  </div>
+                </section>
               </div>
-            </aside>
+
+              <aside className="plan-summary" aria-label="Resumo e ativação do plano">
+                <p className="plan-card-kicker">03 · Revisar e ativar</p>
+                <h3>Membro</h3>
+                <p className="plan-summary-price">{money(price)} <span>/ {interval === "year" ? "ano" : "mês"}</span></p>
+                <p className="plan-summary-cycle">
+                  {interval === "year"
+                    ? "Cobrança anual. Equivale a 12 meses pelo preço de 10."
+                    : "Cobrança mensal, renovada a cada 30 dias."}
+                </p>
+
+                {method === "pix" ? (
+                  <div className="plan-pay-box">
+                    <p>Identificador ilustrativo — não é um código Pix válido e não processa uma transferência.</p>
+                    <code>TTP-MEMBRO-{interval === "year" ? "ANO" : "MES"}-{money(price).replace(/\s/g, "")}</code>
+                  </div>
+                ) : null}
+                {method === "boleto" ? (
+                  <div className="plan-pay-box">
+                    <p>Referência ilustrativa — não é um boleto pagável.</p>
+                    <code>34191.79001 01043.510047 91020.150008 1 75870000{String(price).padStart(8, "0")}</code>
+                  </div>
+                ) : null}
+                {method === "paypal" ? (
+                  <div className="plan-pay-box"><p>Demonstração: nenhuma cobrança é enviada ao PayPal.</p></div>
+                ) : null}
+                {needsCard ? <CardFields label={method === "debit" ? "Cartão de débito" : "Cartão de crédito"} onReady={setCardOk} /> : null}
+
+                {status ? <p className="plan-feedback" role="status">{status}</p> : null}
+                <div className="flow-actions plan-summary-actions">
+                  <button className="btn btn-primary" type="button" onClick={() => void pay()} disabled={busy}>
+                    {busy ? "Ativando…" : member ? "Trocar cobrança" : `Ativar Membro · ${money(price)}`}
+                  </button>
+                </div>
+              </aside>
+            </div>
           </div>
         </section>
       </div>

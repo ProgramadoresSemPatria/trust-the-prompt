@@ -2214,8 +2214,8 @@ html:has(.result-flow) { scroll-snap-type: y mandatory !important; }
 .plan-card-actions .btn:disabled { opacity: 1; cursor: default; color: var(--lanterna); border-color: var(--line); }
 .plan-card.is-member .plan-card-actions .btn-primary { background: #e0b15c; color: #17140e; }
 .plan-card.is-member .plan-card-actions .btn-primary:hover { background: #edc577; }
-.plan-card ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; }
-.plan-card li { color: var(--muted); padding-left: 18px; position: relative; }
+.plan-card ul { margin: 0; padding: 0; list-style: none; display: grid; align-content: start; gap: 10px; }
+.plan-card li { min-height: 1.6em; color: var(--muted); padding-left: 18px; position: relative; }
 .plan-card li::before {
   content: "";
   width: 7px;
@@ -2278,10 +2278,10 @@ html:has(.result-flow) { scroll-snap-type: y mandatory !important; }
 }
 .plan-pay-split { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .plan-pay { scroll-margin-top: 24px; }
-.plan-checkout-heading { max-width: 58ch; margin-bottom: 24px; }
-.plan-checkout-heading .exam-card-kicker { color: var(--lanterna); }
-.plan-checkout-heading h2 { margin: 0 0 8px; }
-.plan-checkout-heading > p:last-child { color: var(--muted); }
+.plan-checkout-section { margin-top: clamp(52px, 8vw, 88px); }
+.plan-checkout-section > .plan-section-heading { margin-bottom: 22px; }
+.plan-payment-demo-note { max-width: none !important; margin: 0 0 20px !important; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.plan-payment-demo-note strong { color: var(--pergaminho); }
 .plan-checkout-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(320px, 0.9fr); gap: 20px; align-items: start; }
 .plan-checkout-options { display: grid; gap: 22px; }
 .plan-step-kicker { margin: 0 0 10px; color: var(--pergaminho); font-size: 14px; font-weight: 650; }
@@ -2312,6 +2312,7 @@ html:has(.result-flow) { scroll-snap-type: y mandatory !important; }
   .plan-grid, .plan-intervals, .plan-methods, .plan-pay-split { grid-template-columns: 1fr; }
   .plan-checkout-grid { gap: 24px; }
   .plan-comparison { margin-top: 48px; }
+  .plan-checkout-section { margin-top: 52px; }
 }
 .no-copy, .no-copy * { user-select: none; -webkit-user-select: none; }
 .no-copy .copy-ok, .no-copy .copy-ok * { user-select: text !important; }
