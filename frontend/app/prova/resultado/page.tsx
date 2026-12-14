@@ -754,7 +754,7 @@ function Resultado() {
                       {certificateIssueError ? <p className="cert-result-error" role="alert">{certificateIssueError}</p> : null}
                       <div className="flow-actions cert-result-actions">
                         {certId ? (
-                          <Link ref={(element) => { certificatePrimaryActionRef.current = element; }} className="btn btn-primary" href="/conta#certificado">Ver certificado</Link>
+                          <Link ref={(element) => { certificatePrimaryActionRef.current = element; }} className="btn btn-primary" href={`/conta?certificate=${encodeURIComponent(certId)}#certificado`}>Ver certificado</Link>
                         ) : (
                           <button
                             ref={(element) => { certificatePrimaryActionRef.current = element; }}
