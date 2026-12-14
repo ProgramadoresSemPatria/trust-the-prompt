@@ -85,7 +85,6 @@ function ProvaScreen() {
     const normalized = normalizeTrack(openArea);
     const label = TRACKS[normalized]?.label || normalized;
     setOtherOpen({ quizId, area: normalized, phase: phase || "quiz", label });
-    setStatus(`Você já tem a trilha ${label} em andamento. Só é possível fazer uma prova por vez.`);
     setLanguages([]);
     setQuizId("");
     setQuestions([]);
@@ -410,7 +409,6 @@ function ProvaScreen() {
                 Abrir conta
               </Link>
             </div>
-            {status ? <p className="status" role="status">{status}</p> : null}
           </section>
         )}
 
