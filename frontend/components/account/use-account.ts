@@ -520,7 +520,6 @@ export function useAccount() {
   }, []);
 
   const abandonAttempt = useCallback(async (attempt: AccountAttempt) => {
-    if (!window.confirm("Desistir desta prova? Você pode começar outra trilha. O que já foi feito nesta tentativa não vira certificado.")) return;
     const payload = await runAction("abandon", () => abandonAssessment(attempt.quiz_id), "Não foi possível encerrar a prova.");
     if (!payload) return;
     setAttempts((current) => current.map((item) => item.quiz_id === attempt.quiz_id
