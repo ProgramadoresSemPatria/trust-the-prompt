@@ -2221,11 +2221,9 @@ html:has(.result-flow) { scroll-snap-type: y mandatory !important; }
 .plan-card li { display: grid; grid-template-columns: 18px minmax(0, 1fr); align-items: start; gap: 0; min-height: 1.6em; color: var(--muted); }
 .plan-card li::before { content: none; }
 .plan-feature-marker { color: var(--muted); font-size: 17px; font-weight: 650; line-height: 1.2; }
-.plan-feature-marker.is-shared { color: var(--pergaminho); }
 .plan-feature-marker.is-improvement { color: var(--lanterna); }
 .plan-feature-marker.is-bullet { color: var(--lanterna); font-size: 12px; }
 .plan-card.is-member .plan-feature-marker.is-improvement { color: #e0b15c; }
-.plan-card li.is-difference-start { margin-top: 5px; padding-top: 12px; border-top: 1px solid var(--line); }
 .plan-intervals { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 18px 0 22px; }
 .plan-intervals button {
   text-align: left;
