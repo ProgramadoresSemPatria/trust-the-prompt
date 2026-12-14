@@ -2164,6 +2164,9 @@ html:has(.result-flow) { scroll-snap-type: y mandatory !important; }
 .trail-quiz { padding: 0; margin: 16px 0 0; display: grid; gap: 16px; }
 .trail-quiz label { display: flex; gap: 8px; align-items: flex-start; margin-top: 6px; }
 .plan-page { padding: 48px 0 96px; max-width: 1120px; }
+.plan-account-link { display: inline-flex; min-height: 40px; align-items: center; justify-content: center; padding: 0 18px; border: 1px solid var(--pergaminho); border-radius: 999px; background: var(--pergaminho); color: var(--ink) !important; font-size: 14px; font-weight: 550; text-decoration: none; transition: background 150ms ease, border-color 150ms ease; }
+.plan-account-link:hover { border-color: var(--pergaminho-2); background: var(--pergaminho-2); }
+.plan-account-link:focus-visible { outline: 2px solid var(--lanterna); outline-offset: 3px; }
 .plan-overview { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(250px, 0.65fr); gap: 40px; align-items: end; }
 .plan-head { max-width: 62ch; }
 .plan-head h1 { max-width: 13ch; font-size: clamp(48px, 7vw, 76px); }
@@ -2215,18 +2218,11 @@ html:has(.result-flow) { scroll-snap-type: y mandatory !important; }
 .plan-card.is-member .plan-card-actions .btn-primary { background: #e0b15c; color: #17140e; }
 .plan-card.is-member .plan-card-actions .btn-primary:hover { background: #edc577; }
 .plan-card ul { margin: 0; padding: 0; list-style: none; display: grid; align-content: start; gap: 10px; }
-.plan-card li { min-height: 1.6em; color: var(--muted); padding-left: 18px; position: relative; }
-.plan-card li::before {
-  content: "";
-  width: 7px;
-  height: 7px;
-  border-radius: 99px;
-  background: var(--lanterna);
-  position: absolute;
-  left: 0;
-  top: 0.55em;
-}
-.plan-card.is-member li::before { background: #e0b15c; }
+.plan-card li { display: grid; grid-template-columns: 18px minmax(0, 1fr); align-items: start; gap: 0; min-height: 1.6em; color: var(--muted); }
+.plan-card li::before { content: none; }
+.plan-feature-marker { color: var(--muted); font-size: 17px; font-weight: 650; line-height: 1.2; }
+.plan-feature-marker.is-improvement { color: var(--lanterna); }
+.plan-card.is-member .plan-feature-marker.is-improvement { color: #e0b15c; }
 .plan-intervals { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 18px 0 22px; }
 .plan-intervals button {
   text-align: left;
@@ -2308,6 +2304,7 @@ html:has(.result-flow) { scroll-snap-type: y mandatory !important; }
   .plan-overview, .plan-section-heading, .plan-checkout-grid { grid-template-columns: 1fr; }
   .plan-overview { gap: 24px; }
   .plan-current { max-width: 100%; }
+  .exam-bar-meta > a.plan-account-link { display: inline-flex; }
   .plan-section-heading { align-items: start; gap: 12px; }
   .plan-grid, .plan-intervals, .plan-methods, .plan-pay-split { grid-template-columns: 1fr; }
   .plan-checkout-grid { gap: 24px; }

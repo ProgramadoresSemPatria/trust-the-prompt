@@ -30,14 +30,23 @@ function alignedPlanFeatures(plan: CatalogPlan) {
   const profileFeature = plan.features.find((feature) => /perfil público/i.test(feature));
   const studyFeature = plan.features.find((feature) => /trilha de estudos/i.test(feature));
   const aligned = [
-    intervalFeature ? `Uma avaliação por trilha a cada ${plan.wait_days} dias` : null,
-    certificateFeature ? "Certificado e ranking" : null,
-    profileFeature ? "Perfil público, foto e currículo" : null,
-    studyFeature ? plan.study_path ? "Trilha de estudos após a avaliação" : "Sem trilha de estudos após a nota" : null,
-  ].filter((feature): feature is string => Boolean(feature));
+    certificateFeature ? { id: "certificate-ranking", label: "Certificado e ranking", improved: false } : null,
+    profileFeature ? { id: "public-profile", label: "Perfil público, foto e currículo", improved: false } : null,
+    intervalFeature ? { id: "assessment-frequency", label: `Uma avaliação por trilha a cada ${plan.wait_days} dias`, improved: plan.study_path } : null,
+    studyFeature ? {
+      id: "study-path",
+      label: plan.study_path ? "Trilha de estudos após a avaliação" : "Sem trilha de estudos após a nota",
+      improved: plan.study_path,
+    } : null,
+  ].filter((feature): feature is { id: string; label: string; improved: boolean } => Boolean(feature));
   const knownFeature = (feature: string) =>
     /avaliação por trilha|certificado e ranking|perfil público|trilha de estudos/i.test(feature);
-  return [...aligned, ...plan.features.filter((feature) => !knownFeature(feature))];
+  return [
+    ...aligned,
+    ...plan.features
+      .filter((feature) => !knownFeature(feature))
+      .map((feature, index) => ({ id: `other-${index}`, label: feature, improved: false })),
+  ];
 }
 
 function CardFields({
@@ -184,7 +193,7 @@ export default function PlanosPage() {
             <InternalBackButton />
           </div>
           <div className="exam-bar-meta">
-            <a href="/conta">Conta</a>
+            <a className="plan-account-link" href="/conta">Conta</a>
             <AccountBar compact />
           </div>
         </div>
@@ -245,7 +254,14 @@ export default function PlanosPage() {
                     </p>
                   ) : <p className="plan-year">Sem cobrança</p>}
                   <ul>
-                    {alignedPlanFeatures(item).map((feature) => <li key={feature}>{feature}</li>)}
+                    {alignedPlanFeatures(item).map((feature) => (
+                      <li key={feature.id}>
+                        <span className={`plan-feature-marker${feature.improved ? " is-improvement" : ""}`} aria-hidden="true">
+                          {feature.improved ? "+" : "−"}
+                        </span>
+                        <span>{feature.label}</span>
+                      </li>
+                    ))}
                   </ul>
                   <div className="plan-card-actions">
                     {on && item.id === "member" ? (
