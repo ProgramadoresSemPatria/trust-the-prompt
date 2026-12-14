@@ -30,22 +30,28 @@ function alignedPlanFeatures(plan: CatalogPlan) {
   const profileFeature = plan.features.find((feature) => /perfil público/i.test(feature));
   const studyFeature = plan.features.find((feature) => /trilha de estudos/i.test(feature));
   const aligned = [
-    certificateFeature ? { id: "certificate-ranking", label: "Certificado e ranking", improved: false } : null,
-    profileFeature ? { id: "public-profile", label: "Perfil público, foto e currículo", improved: false } : null,
-    intervalFeature ? { id: "assessment-frequency", label: `Uma avaliação por trilha a cada ${plan.wait_days} dias`, improved: plan.study_path } : null,
+    certificateFeature ? { id: "certificate-ranking", label: "Certificado e ranking", marker: "=", startsDifference: false } : null,
+    profileFeature ? { id: "public-profile", label: "Perfil público, foto e currículo", marker: "=", startsDifference: false } : null,
+    intervalFeature ? {
+      id: "assessment-frequency",
+      label: `Uma avaliação por trilha a cada ${plan.wait_days} dias`,
+      marker: plan.study_path ? "+" : "•",
+      startsDifference: true,
+    } : null,
     studyFeature ? {
       id: "study-path",
       label: plan.study_path ? "Trilha de estudos após a avaliação" : "Sem trilha de estudos após a nota",
-      improved: plan.study_path,
+      marker: plan.study_path ? "+" : "•",
+      startsDifference: false,
     } : null,
-  ].filter((feature): feature is { id: string; label: string; improved: boolean } => Boolean(feature));
+  ].filter((feature): feature is { id: string; label: string; marker: string; startsDifference: boolean } => Boolean(feature));
   const knownFeature = (feature: string) =>
     /avaliação por trilha|certificado e ranking|perfil público|trilha de estudos/i.test(feature);
   return [
     ...aligned,
     ...plan.features
       .filter((feature) => !knownFeature(feature))
-      .map((feature, index) => ({ id: `other-${index}`, label: feature, improved: false })),
+      .map((feature, index) => ({ id: `other-${index}`, label: feature, marker: "•", startsDifference: false })),
   ];
 }
 
@@ -255,9 +261,9 @@ export default function PlanosPage() {
                   ) : <p className="plan-year">Sem cobrança</p>}
                   <ul>
                     {alignedPlanFeatures(item).map((feature) => (
-                      <li key={feature.id}>
-                        <span className={`plan-feature-marker${feature.improved ? " is-improvement" : ""}`} aria-hidden="true">
-                          {feature.improved ? "+" : "−"}
+                      <li key={feature.id} className={feature.startsDifference ? "is-difference-start" : undefined}>
+                        <span className={`plan-feature-marker${feature.marker === "+" ? " is-improvement" : feature.marker === "=" ? " is-shared" : " is-bullet"}`} aria-hidden="true">
+                          {feature.marker}
                         </span>
                         <span>{feature.label}</span>
                       </li>
