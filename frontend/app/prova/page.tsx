@@ -85,7 +85,6 @@ function ProvaScreen() {
     const normalized = normalizeTrack(openArea);
     const label = TRACKS[normalized]?.label || normalized;
     setOtherOpen({ quizId, area: normalized, phase: phase || "quiz", label });
-    setStatus(`Você já tem a trilha ${label} em andamento. Só é possível fazer uma prova por vez.`);
     setLanguages([]);
     setQuizId("");
     setQuestions([]);
@@ -403,14 +402,13 @@ function ProvaScreen() {
             <h2>Você já está em {otherOpen.label}</h2>
             <p>Conclua essa trilha ou abandone a tentativa na conta antes de abrir outra.</p>
             <div className="flow-actions">
-              <a className="btn btn-primary" href={examPath(otherOpen.phase, otherOpen.quizId, otherOpen.area)}>
+              <a className="btn btn-primary exam-open-assessment" href={examPath(otherOpen.phase, otherOpen.quizId, otherOpen.area)}>
                 Continuar {otherOpen.label} <span aria-hidden="true">→</span>
               </a>
-              <Link className="btn btn-line" href="/conta">
+              <Link className="btn btn-line" href="/conta#avaliacao-em-andamento">
                 Abrir conta
               </Link>
             </div>
-            {status ? <p className="status" role="status">{status}</p> : null}
           </section>
         )}
 
