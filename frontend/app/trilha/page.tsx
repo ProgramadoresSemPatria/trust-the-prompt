@@ -67,15 +67,19 @@ type Resource = {
 
 const KIND_LABEL: Record<string, string> = {
   diagnose: "Diagnóstico",
-  concept: "Vídeo",
+  concept: "Aula",
   reading: "Leitura",
   flashcards: "Flashcards",
   practice: "Prática",
   checkpoint: "Checkpoint",
   reinforce: "Reforço",
   project: "Desafio",
-  video: "Vídeo",
+  video: "Aula",
 };
+
+function displayResourceTitle(title: string) {
+  return title.replace(/^Vídeo\b/i, "Aula");
+}
 
 function statusOf(value?: string) {
   if (value === "done") return "Concluído";
@@ -435,7 +439,7 @@ export default function TrilhaPage() {
                   <p className="exam-card-kicker">Continuar</p>
                   <h2>Próximo passo: {KIND_LABEL[next.type] || next.type}</h2>
                   <p>{next.theme || "Trilha de estudos"} · {next.duration_min} min</p>
-                  <span className="trail-next-resource" title={next.title}>{next.title}</span>
+                  <span className="trail-next-resource" title={displayResourceTitle(next.title)}>{displayResourceTitle(next.title)}</span>
                 </div>
                 <button className="btn btn-primary" type="button" onClick={() => void openStep(next)} disabled={busy}>
                   Continuar de onde parou
@@ -481,7 +485,7 @@ export default function TrilhaPage() {
         <div className="result-panel" role="dialog" aria-modal="true" aria-labelledby="trail-resource-title" onClick={() => setOpen(null)}>
           <div className="path-card trail-viewer" onClick={(event) => event.stopPropagation()}>
             <p className="kicker">{KIND_LABEL[open.type] || resource.kind}</p>
-            <h2 id="trail-resource-title">{resource.title}</h2>
+            <h2 id="trail-resource-title">{displayResourceTitle(resource.title)}</h2>
             {resource.summary && resource.summary !== resource.body.split("\n")[0] ? <p>{resource.summary}</p> : null}
             {resource.kind === "video" ? (
               <section className="trail-video-script" aria-label="Roteiro da aula">
